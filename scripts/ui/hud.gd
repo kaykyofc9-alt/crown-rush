@@ -87,7 +87,7 @@ func _text(pos: Vector2, t: String, size: int, color := Color.WHITE, center := f
 	var p := pos
 	if center:
 		p.x -= font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x * 0.5
-	draw_string_outline(font, p, t, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 6, Color(0, 0, 0, 0.6))
+	draw_string_outline(font, p, t, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 4, Color(0, 0, 0, 0.55))
 	draw_string(font, p, t, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
 
 func _draw() -> void:
@@ -110,8 +110,8 @@ func _draw() -> void:
 		draw_circle(c, 2.5, Color(1, 0.2, 0.2))
 
 	# Vinheta vermelha de dano / vida baixa.
-	if _damage_t > 0.0 or (p.alive and p.health < 30.0):
-		var a := maxf(_damage_t * 0.5, (0.25 if p.health < 30.0 else 0.0))
+	if _damage_t > 0.0 or (p.alive and p.health < p.max_health * 0.25):
+		var a := maxf(_damage_t * 0.5, (0.25 if p.health < p.max_health * 0.25 else 0.0))
 		draw_rect(Rect2(Vector2.ZERO, s), Color(1, 0, 0, a * 0.35))
 		if _damage_t > 0.0:
 			var dirv := Vector2(sin(-_damage_dir), -cos(-_damage_dir))
@@ -145,46 +145,9 @@ func _draw() -> void:
 		draw_rect(Rect2(c.x - w * 0.5, c.y + 60 * k, w * prog, 8 * k), Color(1, 0.85, 0.3))
 		_text(Vector2(c.x, c.y + 54 * k), what, int(18 * k), Color.WHITE, true)
 
-	# Vida e escudo (embaixo, no centro).
-	var bw := 300.0 * k
-	var bx := c.x - bw * 0.5
-	var by := s.y - 46.0 * k
-	draw_rect(Rect2(bx, by - 14 * k, bw, 10 * k), Color(0, 0, 0, 0.45))
-	draw_rect(Rect2(bx, by - 14 * k, bw * p.shield / p.max_shield, 10 * k), Color(0.3, 0.7, 1))
-	draw_rect(Rect2(bx, by, bw, 16 * k), Color(0, 0, 0, 0.45))
-	draw_rect(Rect2(bx, by, bw * p.health / p.max_health, 16 * k), Color(0.35, 0.95, 0.45))
-	_text(Vector2(bx + 6 * k, by + 14 * k), "%d" % ceili(p.health), int(16 * k))
-	if p.shield > 0.0:
-		_text(Vector2(bx + bw - 40 * k, by - 4 * k), "%d" % ceili(p.shield), int(14 * k), Color(0.75, 0.9, 1))
-
-	# Armas (slots) acima das barras.
-	var inv := p.inventory
-	var sw := 92.0 * k
-	var sx := c.x - (sw * 4 + 12 * k) * 0.5
-	var sy := by - 78 * k
-	for i in range(-1, Inventory.SLOTS):
-		var rect := Rect2(sx + (i + 1) * (sw + 4 * k), sy, sw, 54 * k)
-		var sel := inv.current == i
-		draw_rect(rect, Color(1, 0.55, 0.17, 0.55) if sel else Color(0, 0, 0, 0.4))
-		if sel:
-			draw_rect(rect, Color.WHITE, false, 2.0)
-		var wi: WeaponInstance = inv.melee if i == -1 else inv.slots[i]
-		if wi != null:
-			_text(rect.position + Vector2(6, 20) * k, wi.data.display_name, int(13 * k), wi.data.color.lightened(0.3))
-			if not wi.is_melee():
-				_text(rect.position + Vector2(6, 44) * k, "%d | %d" % [wi.mag, inv.ammo.get(wi.data.ammo_type, 0)], int(17 * k))
-		else:
-			_text(rect.position + Vector2(6, 34) * k, "—", int(16 * k), Color(1, 1, 1, 0.4))
-	_text(Vector2(sx + 4 * (sw + 4 * k) + 6 * k, sy + 22 * k), "Cura %d  Esc %d" % [inv.bandages + inv.medkits, inv.shield_potions], int(15 * k))
-
-	# Topo: vivos, abates, zona.
-	_text(Vector2(c.x, 34 * k), "VIVOS %d   •   ABATES %d" % [arena.alive_count, p.kills], int(24 * k), Color.WHITE, true)
-	var zs := arena.zone.status_text()
-	if zs != "":
-		var zc := Color(0.85, 0.6, 1) if arena.zone.phase == ZoneController.Phase.SHRINK else Color.WHITE
-		_text(Vector2(c.x, 64 * k), zs, int(19 * k), zc, true)
-	if p.alive and not arena.zone.is_inside(p.global_position) and arena.zone.phase_index >= 0:
-		_text(Vector2(c.x, 92 * k), "VOCÊ ESTÁ NA TEMPESTADE! (-%d/s)" % int(arena.zone.current_damage()), int(20 * k), Color(1, 0.4, 0.9), true)
+	_draw_status(s, k, c, p)
+	_draw_armas(s, k, p)
+	_draw_topo(s, k, c, p)
 
 	# Mensagem central e itens coletados.
 	if _message_t > 0.0:
@@ -206,6 +169,123 @@ func _draw() -> void:
 	if _show_fps:
 		_text(Vector2(84 * k, s.y - 150 * k), "FPS %d  (%.1f ms)" % [roundi(_fps_smooth), _frame_ms], int(18 * k), Color(0.6, 1, 0.6))
 		_text(Vector2(84 * k, s.y - 128 * k), "draw %d  obj %d" % [Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)], int(15 * k), Color(0.6, 1, 0.6))
+
+# ---------------------------------------------------------------- HUD tático
+const PAINEL := Color(0.04, 0.05, 0.07, 0.62)
+const BORDA := Color(1, 1, 1, 0.16)
+const ACENTO := Color(1.0, 0.72, 0.25)
+
+## Painel com cantos chanfrados (estilo tático).
+func _painel(r: Rect2, cor := PAINEL, chanfro := 8.0) -> void:
+	var c := chanfro
+	var pts := PackedVector2Array([r.position + Vector2(c, 0), Vector2(r.end.x, r.position.y), Vector2(r.end.x, r.end.y - c),
+		Vector2(r.end.x - c, r.end.y), Vector2(r.position.x, r.end.y), r.position + Vector2(0, c)])
+	draw_colored_polygon(pts, cor)
+	pts.append(pts[0])
+	draw_polyline(pts, BORDA, 1.0)
+
+## Barra em segmentos (um a cada "passo" pontos), com cor que muda com o valor.
+func _barra(r: Rect2, valor: float, maximo: float, passo: float, cor: Color) -> void:
+	draw_rect(r, Color(0, 0, 0, 0.5))
+	var frac := clampf(valor / maximo, 0.0, 1.0)
+	var cheio := Rect2(r.position, Vector2(r.size.x * frac, r.size.y))
+	draw_rect(cheio, cor)
+	draw_rect(Rect2(cheio.position, Vector2(cheio.size.x, r.size.y * 0.35)), Color(1, 1, 1, 0.18))
+	var n := int(ceil(maximo / passo))
+	for i in range(1, n):
+		var x := r.position.x + r.size.x * (i * passo / maximo)
+		draw_line(Vector2(x, r.position.y), Vector2(x, r.end.y), Color(0, 0, 0, 0.55), 2.0)
+
+func _draw_status(s: Vector2, k: float, c: Vector2, p: Actor) -> void:
+	var w := 340.0 * k
+	var r := Rect2(c.x - w * 0.5, s.y - 74 * k, w, 60 * k)
+	_painel(r, PAINEL, 10 * k)
+	var frac := p.health / p.max_health
+	var cor_vida := Color(0.35, 0.9, 0.45) if frac > 0.5 else (Color(0.95, 0.8, 0.25) if frac > 0.25 else Color(0.95, 0.3, 0.25))
+	var bx := r.position.x + 44 * k
+	var bw := w - 56 * k
+	if p.max_shield > 0.0:
+		_barra(Rect2(bx, r.position.y + 10 * k, bw, 9 * k), p.shield, p.max_shield, 25.0, Color(0.3, 0.65, 1.0))
+	_barra(Rect2(bx, r.position.y + 25 * k, bw, 16 * k), p.health, p.max_health, 50.0, cor_vida)
+	# ícones: escudo e cruz
+	var ic := Vector2(r.position.x + 22 * k, r.position.y + 15 * k)
+	draw_colored_polygon(PackedVector2Array([ic + Vector2(-7, -6) * k, ic + Vector2(7, -6) * k, ic + Vector2(6, 2) * k, ic + Vector2(0, 7) * k, ic + Vector2(-6, 2) * k]), Color(0.45, 0.75, 1, 0.9))
+	var cr := Vector2(r.position.x + 22 * k, r.position.y + 33 * k)
+	draw_rect(Rect2(cr - Vector2(7, 2.5) * k, Vector2(14, 5) * k), cor_vida)
+	draw_rect(Rect2(cr - Vector2(2.5, 7) * k, Vector2(5, 14) * k), cor_vida)
+	_text(Vector2(bx, r.end.y - 6 * k), "%d / %d" % [ceili(p.health), int(p.max_health)], int(14 * k), Color(1, 1, 1, 0.9))
+	if p.shield > 0.0:
+		_text(Vector2(bx + bw - 64 * k, r.end.y - 6 * k), "ESC %d" % ceili(p.shield), int(13 * k), Color(0.7, 0.88, 1))
+	var inv := p.inventory
+	_text(Vector2(bx + bw * 0.42, r.end.y - 6 * k), "CURA %d   POÇÃO %d" % [inv.bandages + inv.medkits, inv.shield_potions], int(12 * k), Color(1, 1, 1, 0.6))
+
+func _draw_armas(s: Vector2, k: float, p: Actor) -> void:
+	var inv := p.inventory
+	var held := inv.held()
+	# arma atual em destaque (canto inferior direito, acima dos botões de toque no PC)
+	var w := 250.0 * k
+	var r := Rect2(s.x - w - 18 * k, s.y - 150 * k, w, 62 * k) if not Settings.is_touch() else Rect2(s.x * 0.5 + 190 * k, s.y - 74 * k, w * 0.8, 60 * k)
+	_painel(r, PAINEL, 10 * k)
+	var rc: Color = [Color(0.75, 0.75, 0.78), Color(0.35, 0.85, 0.4), Color(0.3, 0.6, 1), Color(0.72, 0.4, 1), Color(1, 0.72, 0.2)][clampi(held.data.rarity, 0, 4)]
+	draw_rect(Rect2(r.position + Vector2(0, r.size.y - 3 * k), Vector2(r.size.x, 3 * k)), rc)
+	_text(r.position + Vector2(12, 22) * k, held.data.display_name.to_upper(), int(14 * k), Color(1, 1, 1, 0.85))
+	if not held.is_melee():
+		var reserva: int = inv.ammo.get(held.data.ammo_type, 0)
+		var cor_mun := Color.WHITE if held.mag > held.data.magazine * 0.25 else Color(1, 0.45, 0.35)
+		_text(r.position + Vector2(12, 52) * k, "%d" % held.mag, int(28 * k), cor_mun)
+		_text(r.position + Vector2(12 + 18 * str(held.mag).length() + 10, 52) * k, "/ %d" % reserva, int(16 * k), Color(1, 1, 1, 0.6))
+	else:
+		_text(r.position + Vector2(12, 50) * k, "CORPO A CORPO", int(14 * k), Color(1, 1, 1, 0.55))
+	# fileira de slots (pequenos) acima
+	var sw := 50.0 * k
+	var sy := r.position.y - 40 * k
+	for i in range(-1, Inventory.SLOTS):
+		var sr := Rect2(r.position.x + (i + 1) * (sw + 4 * k), sy, sw, 34 * k)
+		var sel := inv.current == i
+		_painel(sr, Color(0.04, 0.05, 0.07, 0.75 if sel else 0.5), 5 * k)
+		if sel:
+			draw_rect(Rect2(sr.position, Vector2(sr.size.x, 2 * k)), ACENTO)
+		var wi: WeaponInstance = inv.melee if i == -1 else inv.slots[i]
+		_text(sr.position + Vector2(4, 12) * k, str(i + 2) if i >= 0 else "1", int(10 * k), Color(1, 1, 1, 0.45))
+		if wi != null:
+			var nome := wi.data.display_name.split(" ")[0]
+			_text(sr.position + Vector2(4, 28) * k, nome.substr(0, 7), int(11 * k), wi.data.color.lightened(0.35))
+
+func _draw_topo(s: Vector2, k: float, c: Vector2, p: Actor) -> void:
+	# bússola
+	var w := 360.0 * k
+	var r := Rect2(c.x - w * 0.5, 10 * k, w, 30 * k)
+	_painel(r, Color(0.04, 0.05, 0.07, 0.45), 6 * k)
+	var rumo := fposmod(rad_to_deg(-arena.rig.yaw), 360.0)
+	var nomes := {0: "N", 45: "NE", 90: "L", 135: "SE", 180: "S", 225: "SO", 270: "O", 315: "NO"}
+	var px_por_grau := w / 120.0
+	for g in range(0, 360, 15):
+		var d := fposmod(g - rumo + 180.0, 360.0) - 180.0
+		if absf(d) > 58.0:
+			continue
+		var x := c.x + d * px_por_grau
+		var alto := 8.0 if g % 45 == 0 else 4.0
+		draw_line(Vector2(x, r.end.y - alto * k), Vector2(x, r.end.y - 1), Color(1, 1, 1, 0.6), 1.0)
+		if nomes.has(g):
+			_text(Vector2(x, r.position.y + 15 * k), nomes[g], int((14 if g % 90 == 0 else 11) * k), ACENTO if g == 0 else Color.WHITE, true)
+	draw_colored_polygon(PackedVector2Array([Vector2(c.x - 5 * k, r.end.y + 6 * k), Vector2(c.x + 5 * k, r.end.y + 6 * k), Vector2(c.x, r.end.y)]), ACENTO)
+	_text(Vector2(c.x, r.end.y + 20 * k), "%03d°" % int(rumo), int(11 * k), Color(1, 1, 1, 0.6), true)
+	# vivos e abates (ao lado do minimapa)
+	var mx := s.x - 186 * k - 16 * k
+	for i in 2:
+		var br := Rect2(mx - (i + 1) * 74 * k, 16 * k, 68 * k, 40 * k)
+		_painel(br, PAINEL, 6 * k)
+		var rot: String = "VIVOS" if i == 1 else "ABATES"
+		var val := arena.alive_count if i == 1 else p.kills
+		_text(br.position + Vector2(34, 14) * k, rot, int(10 * k), Color(1, 1, 1, 0.55), true)
+		_text(br.position + Vector2(34, 34) * k, str(val), int(19 * k), ACENTO if i == 0 else Color.WHITE, true)
+	# zona
+	var zs := arena.zone.status_text()
+	if zs != "":
+		var zc := Color(0.85, 0.6, 1) if arena.zone.phase == ZoneController.Phase.SHRINK else Color(1, 1, 1, 0.9)
+		_text(Vector2(c.x, r.end.y + 40 * k), zs, int(15 * k), zc, true)
+	if p.alive and not arena.zone.is_inside(p.global_position) and arena.zone.phase_index >= 0:
+		_text(Vector2(c.x, r.end.y + 62 * k), "VOCÊ ESTÁ NA TEMPESTADE  -%d/s" % int(arena.zone.current_damage()), int(17 * k), Color(1, 0.4, 0.9), true)
 
 var _map_tex: Texture2D
 var _map_tex_checked := false
@@ -254,7 +334,9 @@ func _draw_minimap(s: Vector2, k: float) -> void:
 	var fwd := Vector2(-sin(yaw), -cos(yaw))
 	var right := Vector2(-fwd.y, fwd.x)
 	draw_colored_polygon(PackedVector2Array([pc + fwd * 8 * k, pc - fwd * 5 * k + right * 5 * k, pc - fwd * 5 * k - right * 5 * k]), Color(1, 0.55, 0.17))
-	draw_rect(Rect2(origin, Vector2(size, size)), Color.WHITE, false, 1.5)
+	draw_rect(Rect2(origin, Vector2(size, size)), Color(0, 0, 0, 0.6), false, 3.0)
+	draw_rect(Rect2(origin, Vector2(size, size)), Color(1, 1, 1, 0.35), false, 1.0)
+	_text(origin + Vector2(size * 0.5, 14 * k), "N", int(12 * k), ACENTO, true)
 	_text(origin + Vector2(0, size + 20 * k), arena.island.region_name(pp), int(15 * k))
 
 ## Círculo recortado pela moldura do minimapa.

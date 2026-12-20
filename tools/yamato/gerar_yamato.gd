@@ -91,6 +91,8 @@ func _previa() -> void:
 				water_level = maxf(water_level, relevo.river_level[k])
 			if hh < water_level - 0.05:
 				var depth := clampf((water_level - hh) / 12.0, 0.0, 1.0)
+				if relevo.river_level[k] > -100.0 and lake_q >= 1.02:
+					depth = maxf(depth, 0.45)   # rio: azul bem visível no minimapa
 				col = Color("5fc9e0").lerp(Color("1d5f96"), depth)
 				if depth < 0.12:
 					col = col.lerp(Color("d9f4f5"), 0.5)

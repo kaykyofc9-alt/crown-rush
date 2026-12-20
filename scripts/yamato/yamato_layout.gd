@@ -74,7 +74,7 @@ const TORII_ISLET_PX := Vector2(598, 600)
 ## Rio principal (estreito): vem do leste, passa entre o castelo e a Vila Onsen e cai no lago.
 const RIVER_PX := [Vector2(880, 410), Vector2(838, 440), Vector2(806, 482), Vector2(784, 520),
 	Vector2(760, 548), Vector2(726, 572)]
-const RIVER_WIDTH := 16.0
+const RIVER_WIDTH := 26.0
 const RIVER_TOP_LEVEL := 13.0
 
 ## Estradas: [pontos px, largura m, tipo]. "asfalto" ou "terra".

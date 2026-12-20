@@ -79,7 +79,7 @@ func _build_ui() -> void:
 	left.add_child(_big_button("JOGAR", _play, Color(1, 0.54, 0.17)))
 	left.add_child(_big_button("CONFIGURAÇÕES", _open_settings, Color(0.4, 0.45, 0.95)))
 	var ver := Label.new()
-	ver.text = "v0.2 • Mapa %s • 50 jogadores (você + 49 bots)" % Settings.MAPS[Settings.map_id]
+	ver.text = "v0.3 • Mapa %s • 50 jogadores (você + 49 bots)" % Settings.MAPS[Settings.map_id]
 	ver.add_theme_font_size_override("font_size", 16)
 	ver.position = Vector2(70, 660)
 	_ui.add_child(ver)

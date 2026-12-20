@@ -8,7 +8,7 @@ var _t := 0.0
 var _next_report := 10.0
 var _seconds := 120.0
 var _shots_dir := ""
-var _shot_times := [8.0, 40.0, 75.0, 100.0, 125.0, 150.0]
+var _shot_times := [6.0, 30.0, 70.0, 95.0, 115.0, 135.0]
 var _frames := 0
 var _min_fps := 9999.0
 
@@ -21,6 +21,8 @@ func _ready() -> void:
 		if a.begins_with("--quality="):
 			Settings.quality = int(a.split("=")[1])   # só nesta execução (não salva)
 			Settings.apply()
+		if a == "--touch":
+			Settings.force_touch = true   # só nesta execução
 		if a.begins_with("--speed="):
 			Engine.time_scale = float(a.split("=")[1])
 			Engine.max_physics_steps_per_frame = 16

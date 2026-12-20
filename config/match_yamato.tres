@@ -4,10 +4,13 @@
 
 [resource]
 script = ExtResource("1")
+player_max_health = 350.0
+bandage_heal = 70.0
+bandage_cap = 260.0
 bot_count = 49
 map_size = 4000.0
 island_radius = 1750.0
 ship_height = 480.0
 ship_speed = 48.0
 loot_per_village = 0
-loot_wild = 160
+loot_wild = 450

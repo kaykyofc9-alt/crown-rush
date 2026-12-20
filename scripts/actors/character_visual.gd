@@ -31,12 +31,24 @@ var _current_weapon_id := ""
 var skin := SKIN
 var estilo := ""
 
-## estilo "ghost": o personagem do jogador (cabelo cacheado escuro, jaqueta roxa de gola
-## alta, calça cargo roxa com bolsos e coturnos pretos). Vazio = visual padrão dos bots.
+## Corpo com proporções humanas (~1,8 m), montado em código. Cada segmento articulado
+## (quadril, pernas, tronco, cabeça, braços) é UMA malha com cores por vértice, guardada em
+## cache: 50 personagens custam ~7 chamadas de desenho cada.
+## estilo "ghost": personagem do jogador (cabelo cacheado escuro, jaqueta roxa de gola alta,
+## calça cargo roxa com bolsos, coturnos pretos). Vazio = bots (moletom com capuz e tênis).
+const HIPS_Y := 0.95
+const HIPS_CROUCH := 0.62
+const ARM_LEN := 0.62
+static var _seg_cache := {}
+static var _mat_corpo: StandardMaterial3D
+
 func build(hoodie_color: Color, pants_color := Color(0.2, 0.42, 0.95), p_estilo := "") -> void:
 	hoodie = hoodie_color
 	pants = pants_color
 	estilo = p_estilo
+	var tons := [Color(0.94, 0.76, 0.6), Color(0.78, 0.57, 0.42), Color(0.55, 0.37, 0.25), Color(0.36, 0.24, 0.17)]
+	skin = tons[absi(hash(hoodie.to_html())) % tons.size()]
+	boots = Color(0.92, 0.92, 0.94)
 	if estilo == "ghost":
 		hoodie = Color(0.25, 0.12, 0.36)
 		pants = Color(0.33, 0.2, 0.46)
@@ -45,121 +57,184 @@ func build(hoodie_color: Color, pants_color := Color(0.2, 0.42, 0.95), p_estilo 
 	_root = Node3D.new()
 	add_child(_root)
 	_hips = Node3D.new()
-	_hips.position = Vector3(0, 0.78, 0)
+	_hips.position = Vector3(0, HIPS_Y, 0)
 	_root.add_child(_hips)
-
-	# Pernas curtas (cartoon), pivô no quadril.
-	_leg_l = _limb(_hips, Vector3(-0.13, 0, 0), 0.13, 0.62, pants)
-	_leg_r = _limb(_hips, Vector3(0.13, 0, 0), 0.13, 0.62, pants)
-	for leg in [_leg_l, _leg_r]:
-		var b := BoxMesh.new()
-		b.size = Vector3(0.2, 0.14, 0.3)
-		Toon.mesh_instance(b, Toon.mat(boots), leg, Vector3(0, -0.66, 0.05))
-
-	# Tronco (moletom) e mochila.
+	_segmento(_hips, "quadril")
+	_leg_l = _pivo(_hips, Vector3(-0.1, -0.02, 0), "perna_e")
+	_leg_r = _pivo(_hips, Vector3(0.1, -0.02, 0), "perna_d")
 	_torso = Node3D.new()
 	_hips.add_child(_torso)
-	var t := CapsuleMesh.new()
-	t.radius = 0.27
-	t.height = 0.78
-	Toon.mesh_instance(t, Toon.mat(hoodie), _torso, Vector3(0, 0.3, 0))
-	if estilo != "ghost":
-		var bag := BoxMesh.new()
-		bag.size = Vector3(0.36, 0.4, 0.18)
-		Toon.mesh_instance(bag, Toon.mat(hoodie.darkened(0.35)), _torso, Vector3(0, 0.35, -0.28))
-
-	# Cabeça grande (×1,3) com capuz.
-	_head = Node3D.new()
-	_head.position = Vector3(0, 0.82, 0)
-	_torso.add_child(_head)
-	var hs := SphereMesh.new()
-	hs.radius = 0.25
-	hs.height = 0.5
-	Toon.mesh_instance(hs, Toon.mat(skin), _head, Vector3(0, 0.05, 0))
-	if estilo == "ghost":
-		_ghost_detalhes()
-	else:
-		var hood := SphereMesh.new()
-		hood.radius = 0.28
-		hood.height = 0.5
-		Toon.mesh_instance(hood, Toon.mat(hoodie), _head, Vector3(0, 0.1, -0.06))
-	var eye := SphereMesh.new()
-	eye.radius = 0.04
-	eye.height = 0.08
-	for x in [-0.09, 0.09]:
-		Toon.mesh_instance(eye, Toon.mat(Color(0.08, 0.08, 0.12), 0.0, false), _head, Vector3(x, 0.08, 0.22))
-
-	# Braços com mãos grandes, pivô no ombro.
-	_arm_l = _limb(_torso, Vector3(-0.36, 0.58, 0), 0.09, 0.5, hoodie)
-	_arm_r = _limb(_torso, Vector3(0.36, 0.58, 0), 0.09, 0.5, hoodie)
-	var hand := SphereMesh.new()
-	hand.radius = 0.11
-	hand.height = 0.22
-	for arm in [_arm_l, _arm_r]:
-		Toon.mesh_instance(hand, Toon.mat(skin), arm, Vector3(0, -0.55, 0))
+	_segmento(_torso, "tronco")
+	_head = _pivo(_torso, Vector3(0, 0.62, 0), "cabeca")
+	_arm_l = _pivo(_torso, Vector3(-0.215, 0.5, 0), "braco_e")
+	_arm_r = _pivo(_torso, Vector3(0.215, 0.5, 0), "braco_d")
 	_weapon_holder = Node3D.new()
-	_weapon_holder.position = Vector3(0, -0.55, 0.05)
+	_weapon_holder.position = Vector3(0, -ARM_LEN, 0.03)
 	# +Z da arma passa a apontar ao longo do braço (que aponta para -Y local).
 	_weapon_holder.rotation.x = PI * 0.5
 	_arm_r.add_child(_weapon_holder)
-
-	# Coroa (líder de abates / vencedor) e paraquedas, escondidos.
 	_crown = _make_crown()
-	_crown.position = Vector3(0, 0.38, 0)
+	_crown.position = Vector3(0, 0.27, 0)
+	_crown.scale = Vector3.ONE * 0.75
 	_crown.visible = false
 	_head.add_child(_crown)
 	_canopy = _make_canopy()
 	_canopy.visible = false
 	_root.add_child(_canopy)
 
-## Detalhes do Ghost: cabelo de cachos (esferas), gola alta, zíper, bolsos da cargo, coturnos.
-func _ghost_detalhes() -> void:
-	var cabelo := Toon.mat(Color(0.07, 0.05, 0.05))
-	var cacho := SphereMesh.new()
-	cacho.radius = 0.085
-	cacho.height = 0.17
-	cacho.radial_segments = 8
-	cacho.rings = 4
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 11
-	# calota de cachos no topo, laterais e nuca (a testa fica livre)
-	for i in 46:
-		var a := rng.randf() * TAU
-		var e := rng.randf_range(0.05, 1.0)
-		var dirv := Vector3(sin(a) * sqrt(1.0 - e * e), e, cos(a) * sqrt(1.0 - e * e))
-		if dirv.z > 0.45 and dirv.y < 0.55:
-			continue
-		var m := Toon.mesh_instance(cacho, cabelo, _head, Vector3(0, 0.06, -0.01) + dirv * 0.255)
-		m.scale = Vector3.ONE * rng.randf_range(0.8, 1.25)
-	var topete := SphereMesh.new()
-	topete.radius = 0.2
-	topete.height = 0.24
-	Toon.mesh_instance(topete, cabelo, _head, Vector3(0, 0.25, -0.02))
-	# gola alta da jaqueta + zíper
-	var gola := CylinderMesh.new()
-	gola.top_radius = 0.15
-	gola.bottom_radius = 0.2
-	gola.height = 0.16
-	Toon.mesh_instance(gola, Toon.mat(hoodie.darkened(0.15)), _torso, Vector3(0, 0.72, 0))
-	var ziper := BoxMesh.new()
-	ziper.size = Vector3(0.025, 0.62, 0.02)
-	Toon.mesh_instance(ziper, Toon.mat(Color(0.75, 0.75, 0.8), 0.6), _torso, Vector3(0, 0.33, 0.27))
-	var barra := CylinderMesh.new()
-	barra.top_radius = 0.28
-	barra.bottom_radius = 0.29
-	barra.height = 0.08
-	Toon.mesh_instance(barra, Toon.mat(hoodie.darkened(0.25)), _torso, Vector3(0, -0.04, 0))
-	# bolsos laterais da calça cargo e coturnos de cano alto
-	var bolso := BoxMesh.new()
-	bolso.size = Vector3(0.06, 0.17, 0.17)
-	var cano := CylinderMesh.new()
-	cano.top_radius = 0.12
-	cano.bottom_radius = 0.12
-	cano.height = 0.2
-	for leg in [_leg_l, _leg_r]:
-		var lado := -1.0 if leg == _leg_l else 1.0
-		Toon.mesh_instance(bolso, Toon.mat(pants.darkened(0.12)), leg, Vector3(lado * 0.13, -0.34, 0.0))
-		Toon.mesh_instance(cano, Toon.mat(boots), leg, Vector3(0, -0.56, 0))
+func _pivo(parent: Node3D, pos: Vector3, seg: String) -> Node3D:
+	var n := Node3D.new()
+	n.position = pos
+	parent.add_child(n)
+	_segmento(n, seg)
+	return n
+
+func _segmento(parent: Node3D, seg: String) -> void:
+	var chave := "%s|%s|%s|%s|%s|%s" % [estilo, seg, hoodie.to_html(), pants.to_html(), skin.to_html(), boots.to_html()]
+	if not _seg_cache.has(chave):
+		_seg_cache[chave] = _montar(seg)
+	var mi := MeshInstance3D.new()
+	mi.mesh = _seg_cache[chave]
+	mi.material_override = _material()
+	parent.add_child(mi)
+
+static func _material() -> StandardMaterial3D:
+	if _mat_corpo == null:
+		_mat_corpo = StandardMaterial3D.new()
+		_mat_corpo.vertex_color_use_as_albedo = true
+		_mat_corpo.vertex_color_is_srgb = true
+		_mat_corpo.roughness = 0.85
+		_mat_corpo.rim_enabled = true
+		_mat_corpo.rim = 0.15
+		_mat_corpo.rim_tint = 0.6
+	return _mat_corpo
+
+# ---------------------------------------------------------------- montagem dos segmentos
+var _st: SurfaceTool
+
+func _forma(m: PrimitiveMesh, xf: Transform3D, cor: Color) -> void:
+	var a := m.get_mesh_arrays()
+	var vs: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var ns: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+	var ix: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+	var nb := xf.basis.inverse().transposed()
+	for i in ix:
+		_st.set_normal((nb * ns[i]).normalized())
+		_st.set_color(cor)
+		_st.add_vertex(xf * vs[i])
+
+func _esfera(c: Vector3, r: Vector3, cor: Color, seg := 12) -> void:
+	var m := SphereMesh.new()
+	m.radius = 1.0
+	m.height = 2.0
+	m.radial_segments = seg
+	m.rings = maxi(seg / 2, 4)
+	_forma(m, Transform3D(Basis.from_scale(r), c), cor)
+
+func _capsula(a: Vector3, b: Vector3, r: float, cor: Color, achata := Vector2.ONE) -> void:
+	var m := CapsuleMesh.new()
+	m.radius = r
+	m.height = maxf(a.distance_to(b) + r * 2.0, r * 2.0 + 0.001)
+	m.radial_segments = 10
+	m.rings = 3
+	var y := (b - a).normalized()
+	var x := y.cross(Vector3.BACK).normalized() if absf(y.dot(Vector3.BACK)) < 0.9 else y.cross(Vector3.RIGHT).normalized()
+	var z := x.cross(y)
+	var bs := Basis(x * achata.x, y, z * achata.y)
+	_forma(m, Transform3D(bs, (a + b) * 0.5), cor)
+
+func _caixa(c: Vector3, s: Vector3, cor: Color, rot := Basis()) -> void:
+	var m := BoxMesh.new()
+	m.size = s
+	_forma(m, Transform3D(rot, c), cor)
+
+func _cilindro(c: Vector3, r0: float, r1: float, h: float, cor: Color, rot := Basis()) -> void:
+	var m := CylinderMesh.new()
+	m.bottom_radius = r0
+	m.top_radius = r1
+	m.height = h
+	m.radial_segments = 10
+	m.rings = 1
+	_forma(m, Transform3D(rot, c), cor)
+
+func _montar(seg: String) -> ArrayMesh:
+	_st = SurfaceTool.new()
+	_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var ghost := estilo == "ghost"
+	var escuro := hoodie.darkened(0.25)
+	match seg:
+		"quadril":
+			_caixa(Vector3(0, -0.02, 0), Vector3(0.32, 0.16, 0.2), pants)
+			_caixa(Vector3(0, 0.05, 0), Vector3(0.33, 0.04, 0.21), Color(0.12, 0.1, 0.09) if ghost else pants.darkened(0.2))  # cinto
+		"perna_e", "perna_d":
+			var lado := -1.0 if seg == "perna_e" else 1.0
+			_capsula(Vector3(0, -0.02, 0), Vector3(0, -0.46, 0.01), 0.085, pants, Vector2(1.0, 1.05))   # coxa
+			_capsula(Vector3(0, -0.5, 0.01), Vector3(0, -0.84, -0.01), 0.064, pants)                     # canela
+			_esfera(Vector3(0, -0.48, 0.03), Vector3(0.07, 0.06, 0.06), pants.darkened(0.08), 8)         # joelho
+			if ghost:
+				_caixa(Vector3(lado * 0.085, -0.3, 0.0), Vector3(0.04, 0.13, 0.12), pants.darkened(0.15))   # bolso cargo
+				_caixa(Vector3(lado * 0.1, -0.24, 0.0), Vector3(0.03, 0.03, 0.13), pants.darkened(0.25))    # aba
+				_cilindro(Vector3(0, -0.8, 0.0), 0.078, 0.072, 0.18, boots)                               # cano do coturno
+				_caixa(Vector3(0, -0.9, 0.04), Vector3(0.11, 0.09, 0.27), boots)
+				_caixa(Vector3(0, -0.945, 0.04), Vector3(0.115, 0.025, 0.28), Color(0.03, 0.03, 0.03))     # sola
+				for i in 4:
+					_caixa(Vector3(0, -0.74 - i * 0.035, 0.07), Vector3(0.05, 0.008, 0.01), Color(0.25, 0.25, 0.27))  # cadarço
+			else:
+				_caixa(Vector3(0, -0.9, 0.04), Vector3(0.1, 0.085, 0.26), boots)                          # tênis
+				_caixa(Vector3(0, -0.94, 0.04), Vector3(0.105, 0.025, 0.27), boots.darkened(0.3))
+		"tronco":
+			var jaqueta := hoodie
+			_capsula(Vector3(0, 0.08, 0), Vector3(0, 0.26, 0), 0.135, jaqueta, Vector2(1.18, 0.85))   # abdômen
+			_capsula(Vector3(0, 0.3, 0), Vector3(0, 0.44, 0), 0.165, jaqueta, Vector2(1.3, 0.78))     # peito
+			for x in [-0.2, 0.2]:
+				_esfera(Vector3(x, 0.49, 0), Vector3(0.075, 0.07, 0.075), jaqueta, 10)               # ombros
+			_cilindro(Vector3(0, 0.6, 0), 0.05, 0.045, 0.1, skin)                                    # pescoço
+			_caixa(Vector3(0, 0.02, 0), Vector3(0.3, 0.06, 0.2), escuro)                              # barra
+			if ghost:
+				_cilindro(Vector3(0, 0.59, 0), 0.085, 0.075, 0.12, jaqueta.darkened(0.12))            # gola alta
+				_caixa(Vector3(0, 0.3, 0.125), Vector3(0.016, 0.5, 0.012), Color(0.75, 0.75, 0.8))     # zíper
+				for x in [-0.09, 0.09]:
+					_caixa(Vector3(x, 0.15, 0.115), Vector3(0.1, 0.07, 0.02), jaqueta.darkened(0.1))   # bolsos
+			else:
+				_esfera(Vector3(0, 0.56, -0.1), Vector3(0.12, 0.1, 0.07), escuro, 10)                  # capuz caído
+				_caixa(Vector3(0, 0.14, 0.12), Vector3(0.2, 0.09, 0.02), escuro)                       # bolso canguru
+				for x in [-0.04, 0.04]:
+					_caixa(Vector3(x, 0.45, 0.14), Vector3(0.008, 0.12, 0.008), Color(0.92, 0.92, 0.92))  # cordões
+		"cabeca":
+			_esfera(Vector3(0, 0.1, 0), Vector3(0.095, 0.118, 0.105), skin, 14)                       # crânio
+			_esfera(Vector3(0, 0.035, 0.03), Vector3(0.075, 0.06, 0.08), skin, 10)                     # mandíbula
+			_caixa(Vector3(0, 0.085, 0.105), Vector3(0.024, 0.04, 0.03), skin.darkened(0.06), Basis(Vector3.RIGHT, -0.25))  # nariz
+			for x in [-0.098, 0.098]:
+				_esfera(Vector3(x, 0.09, 0.0), Vector3(0.016, 0.03, 0.02), skin.darkened(0.08), 6)     # orelhas
+			for x in [-0.036, 0.036]:
+				_esfera(Vector3(x, 0.115, 0.088), Vector3(0.016, 0.011, 0.01), Color(0.96, 0.96, 0.95), 8)  # olhos
+				_esfera(Vector3(x, 0.115, 0.096), Vector3(0.008, 0.008, 0.006), Color(0.1, 0.07, 0.05), 6)
+				_caixa(Vector3(x, 0.14, 0.094), Vector3(0.035, 0.008, 0.01), Color(0.08, 0.06, 0.05))  # sobrancelhas
+			_caixa(Vector3(0, 0.045, 0.1), Vector3(0.035, 0.006, 0.01), skin.darkened(0.3))           # boca
+			var cabelo := Color(0.06, 0.045, 0.04) if ghost else Color(0.2, 0.13, 0.08).lerp(Color(0.05, 0.04, 0.03), fmod(absf(hoodie.h * 7.0), 1.0))
+			if ghost:
+				var rng := RandomNumberGenerator.new()
+				rng.seed = 11
+				for i in 70:
+					var a := rng.randf() * TAU
+					var e := rng.randf_range(0.1, 1.0)
+					var d := Vector3(sin(a) * sqrt(1.0 - e * e), e, cos(a) * sqrt(1.0 - e * e))
+					if d.z > 0.55 and d.y < 0.6:
+						continue   # testa e rosto livres
+					var p := Vector3(0, 0.11, -0.005) + d * Vector3(0.1, 0.12, 0.11)
+					_esfera(p, Vector3.ONE * rng.randf_range(0.028, 0.04), cabelo, 6)
+			else:
+				_esfera(Vector3(0, 0.15, -0.012), Vector3(0.1, 0.085, 0.104), cabelo, 12)              # cabelo curto
+		"braco_e", "braco_d":
+			var manga := hoodie
+			_capsula(Vector3(0, -0.02, 0), Vector3(0, -0.29, 0), 0.055, manga)                         # braço
+			_capsula(Vector3(0, -0.32, 0), Vector3(0, -0.53, 0.01), 0.046, manga)                      # antebraço
+			_cilindro(Vector3(0, -0.55, 0.01), 0.048, 0.05, 0.04, manga.darkened(0.2))                  # punho da manga
+			_esfera(Vector3(0, -0.6, 0.015), Vector3(0.04, 0.055, 0.025), skin, 8)                     # mão
+			_esfera(Vector3(0.03 if seg == "braco_d" else -0.03, -0.585, 0.03), Vector3(0.015, 0.03, 0.015), skin, 6)  # polegar
+	var m := _st.commit()
+	_st = null
+	return m
 
 func _limb(parent: Node3D, pos: Vector3, radius: float, length: float, color: Color) -> Node3D:
 	var pivot := Node3D.new()
@@ -238,11 +313,11 @@ func update_pose(delta: float, speed: float, on_floor: bool, state: int, stance:
 		return
 	_recoil = move_toward(_recoil, 0.0, delta * 8.0)
 	_land_squash = move_toward(_land_squash, 0.0, delta * 5.0)
-	var moving := clampf(speed / 6.0, 0.0, 1.0)
+	var moving := clampf(speed / 7.0, 0.0, 1.0)
 	_phase += delta * (4.0 + speed * 1.6) * (1.0 if speed > 0.2 else 0.0)
 	var swing := sin(_phase) * 0.9 * moving
 	var target_lie := 0.0
-	var hips_y := 0.78
+	var hips_y := HIPS_Y
 	var leg_l := swing
 	var leg_r := -swing
 	var arm_l := -swing * 0.6
@@ -273,7 +348,7 @@ func update_pose(delta: float, speed: float, on_floor: bool, state: int, stance:
 		leg_r = -0.1
 	else:
 		if stance == Actor.Stance.CROUCH:
-			hips_y = 0.5
+			hips_y = HIPS_CROUCH
 			leg_l = -1.1 + swing * 0.5
 			leg_r = -1.1 - swing * 0.5
 		elif stance == Actor.Stance.PRONE:

@@ -53,6 +53,26 @@ func _build() -> void:
 	if kind == Kind.WEAPON:
 		rc = [Color(0.8, 0.8, 0.85), Color(0.35, 0.9, 0.4), Color(0.3, 0.6, 1), Color(0.75, 0.35, 1), Color(1, 0.75, 0.2)][clampi(weapon.rarity, 0, 4)]
 	Toon.mesh_instance(ring, Toon.mat(rc, 0.8, false), self, Vector3(0, 0.03, 0))
+	# Feixe de luz vertical (cor da raridade): o loot aparece de longe, dentro e fora das casas.
+	var feixe := CylinderMesh.new()
+	feixe.top_radius = 0.04
+	feixe.bottom_radius = 0.16
+	feixe.height = 2.6
+	feixe.radial_segments = 6
+	feixe.rings = 1
+	feixe.cap_top = false
+	feixe.cap_bottom = false
+	var fm := StandardMaterial3D.new()
+	fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	fm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	fm.albedo_color = Color(rc.r, rc.g, rc.b, 0.35)
+	var fi := MeshInstance3D.new()
+	fi.mesh = feixe
+	fi.material_override = fm
+	fi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	fi.position.y = 1.3
+	add_child(fi)
 	match kind:
 		Kind.WEAPON:
 			var m := WeaponModels.build(weapon)
@@ -80,7 +100,7 @@ func _build() -> void:
 			s.radius = 0.17
 			s.height = 0.34
 			Toon.mesh_instance(s, Toon.mat(Color(0.3, 0.7, 1), 0.7), _spin, Vector3(0, 0.33, 0))
-	Toon.set_range(self, 70.0)
+	Toon.set_range(self, 110.0)
 
 func animate(delta: float) -> void:
 	_t += delta

@@ -738,7 +738,7 @@ func _pontes(pontes: Array) -> void:
 		var a: Vector3 = p.a
 		var b: Vector3 = p.b
 		var meio := (a + b) * 0.5
-		var comp := Vector2(a.x, a.z).distance_to(Vector2(b.x, b.z)) + 6.0
+		var comp := Vector2(a.x, a.z).distance_to(Vector2(b.x, b.z)) + 26.0
 		var giro := atan2(b.x - a.x, b.z - a.z)
 		var y := maxf(altura(a.x, a.z), altura(b.x, b.z)) + 0.1
 		var larg: float = p.width + 1.0

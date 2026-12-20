@@ -30,11 +30,15 @@ func _ready() -> void:
 	shots.append(["aerea_baixa", Vector3(-300, 420, 1200), Vector3(150, 30, 0)])
 	var ids: Array = args.slice(2) if args.size() > 2 else L.POIS.keys()
 	for id in ids:
-		var c := L.px(L.POIS[id].px)
+		var c := L.px(L.POIS[id].px) if L.POIS.has(id) else (L.px(Vector2(800, 492)) if id == "rio" else L.px(Vector2(704, 489)))
 		var gy := map.height_at(c.x, c.y)
 		var from := Vector3(c.x + 95, gy, c.y + 120)
 		from.y = maxf(map.height_at(from.x, from.z), gy) + 26.0
 		shots.append([id, from, Vector3(c.x, gy + 6.0, c.y)])
+		if id == "sakura":
+			shots.append(["alto", Vector3(c.x, gy + 140.0, c.y + 60), Vector3(c.x, gy, c.y - 90)])
+		if id == "rio":
+			shots.append(["rio_perto", Vector3(c.x + 45, gy + 45.0, c.y + 10), Vector3(c.x, gy, c.y)])
 		var g := Vector3(c.x + 150, 0, c.y + 190)
 		g.y = map.height_at(g.x, g.z) + 1.7
 		shots.append([id + "_chao", g, Vector3(c.x + 60, map.height_at(c.x + 60, c.y + 80) + 3.0, c.y + 80)])

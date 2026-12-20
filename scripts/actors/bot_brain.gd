@@ -85,7 +85,7 @@ func _decide() -> void:
 	var outside := not zone.is_inside(pos)
 	var outside_next := zone.phase_index >= 0 and Vector2(pos.x, pos.z).distance_to(zone.next_center) > zone.next_radius * 0.9
 
-	if actor.health < 45.0 and inv.heal_count() > 0 and (enemy == null or pos.distance_to(enemy.global_position) > 30.0) and not outside:
+	if actor.health < actor.max_health * 0.4 and inv.heal_count() > 0 and (enemy == null or pos.distance_to(enemy.global_position) > 30.0) and not outside:
 		mode = Mode.HEAL
 		return
 	if enemy != null and (has_gun or pos.distance_to(enemy.global_position) < 8.0):

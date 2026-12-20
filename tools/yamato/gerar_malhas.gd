@@ -236,12 +236,14 @@ func _agua() -> void:
 	for i in line.size() - 1:
 		var a := line[i]
 		var b := line[i + 1]
-		var d := (b - a).normalized().orthogonal() * half
+		# normal média em cada ponto: trechos vizinhos compartilham as bordas (sem frestas)
+		var da := (line[mini(i + 1, line.size() - 1)] - line[maxi(i - 1, 0)]).normalized().orthogonal() * half
+		var db := (line[mini(i + 2, line.size() - 1)] - line[i]).normalized().orthogonal() * half
 		var ya := lerpf(L.RIVER_TOP_LEVEL, L.LAKE_LEVEL, acc / total) - 0.25
 		acc += a.distance_to(b)
 		var yb := lerpf(L.RIVER_TOP_LEVEL, L.LAKE_LEVEL, acc / total) - 0.25
-		var q := [Vector3(a.x - d.x, ya, a.y - d.y), Vector3(a.x + d.x, ya, a.y + d.y),
-			Vector3(b.x - d.x, yb, b.y - d.y), Vector3(b.x + d.x, yb, b.y + d.y)]
+		var q := [Vector3(a.x - da.x, ya, a.y - da.y), Vector3(a.x + da.x, ya, a.y + da.y),
+			Vector3(b.x - db.x, yb, b.y - db.y), Vector3(b.x + db.x, yb, b.y + db.y)]
 		for k in [0, 2, 1, 1, 2, 3]:
 			st.set_normal(Vector3.UP)
 			st.add_vertex(q[k])

@@ -16,4 +16,4 @@ extends Resource
 @export var pitch_max := 70.0
 @export var arm_lerp := 12.0
 @export var fov_lerp := 10.0
-@export var ship_orbit_distance := 14.0
+@export var ship_orbit_distance := 32.0

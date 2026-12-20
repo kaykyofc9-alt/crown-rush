@@ -4,4 +4,7 @@
 
 [resource]
 script = ExtResource("1")
+player_max_health = 350.0
+bandage_heal = 70.0
+bandage_cap = 260.0
 bot_count = 19

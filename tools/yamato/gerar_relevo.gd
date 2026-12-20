@@ -60,7 +60,8 @@ func _coast_sdf() -> void:
 				var b: Vector2 = poly[(i + 1) % poly.size()]
 				var q := Geometry2D.get_closest_point_to_segment(p, a, b)
 				d = minf(d, p.distance_to(q))
-			if not Geometry2D.is_point_in_polygon(p, poly):
+			# pequeno deslocamento: o teste falha quando o ponto cai na mesma linha de um vértice
+			if not Geometry2D.is_point_in_polygon(p + Vector2(0.0137, 0.0191), poly):
 				d = -d
 			for isl in L.ISLETS:
 				var c := L.px(isl[0])
@@ -266,21 +267,21 @@ func _river() -> void:
 		var a := line[i]
 		var b := line[i + 1]
 		var seg := a.distance_to(b)
-		var mn := Vector2(minf(a.x, b.x), minf(a.y, b.y)) - Vector2.ONE * (half + 14.0)
-		var mx := Vector2(maxf(a.x, b.x), maxf(a.y, b.y)) + Vector2.ONE * (half + 14.0)
+		var mn := Vector2(minf(a.x, b.x), minf(a.y, b.y)) - Vector2.ONE * (half + 60.0)
+		var mx := Vector2(maxf(a.x, b.x), maxf(a.y, b.y)) + Vector2.ONE * (half + 60.0)
 		for iz in range(maxi(int((mn.y + L.MAP_SIZE * 0.5) / L.CELL), 0), mini(int((mx.y + L.MAP_SIZE * 0.5) / L.CELL) + 2, n)):
 			for ix in range(maxi(int((mn.x + L.MAP_SIZE * 0.5) / L.CELL), 0), mini(int((mx.x + L.MAP_SIZE * 0.5) / L.CELL) + 2, n)):
 				var p := Vector2(world_of(ix), world_of(iz))
 				var q := Geometry2D.get_closest_point_to_segment(p, a, b)
 				var d := p.distance_to(q)
-				if d > half + 14.0:
+				if d > half + 60.0:
 					continue
 				var t := (acc + a.distance_to(q)) / total
 				var wl := lerpf(L.RIVER_TOP_LEVEL, L.LAKE_LEVEL, t)
 				var bed := wl - 2.0
 				var k := idx(ix, iz)
-				var w := 1.0 - smoothstep(half - 3.0, half + 14.0, d)
-				var target := lerpf(bed, wl + 0.6 + (d - half) * 0.25, smoothstep(half - 3.0, half + 1.0, d))
+				var w := 1.0 - smoothstep(half - 3.0, half + 60.0, d)
+				var target := lerpf(bed, wl + 0.6 + (d - half) * 0.22, smoothstep(half - 3.0, half + 1.0, d))
 				h[k] = lerpf(h[k], target, w) if d < half + 1.0 else minf(h[k], lerpf(h[k], target, w))
 				if d < half + 2.0:
 					river_level[k] = maxf(river_level[k], wl)

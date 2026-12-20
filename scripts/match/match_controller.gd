@@ -163,11 +163,18 @@ func _register_pickup(p: LootPickup) -> void:
 	_pickup_grid[key].append(p)
 	_all_pickups.append(p)
 
+## Altura do loot: o piso indicado pelo ponto (andares, plataformas) ou o chão, o que for maior.
+func _loot_y(pos: Vector3) -> float:
+	var chao := island.height_at(pos.x, pos.z)
+	if pos.y > chao - 0.5 and pos.y < chao + 80.0:
+		return maxf(pos.y, chao)
+	return chao
+
 func spawn_weapon_pickup(d: WeaponData, pos: Vector3) -> void:
 	var p := LootPickup.new()
 	p.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(p)
-	p.global_position = Vector3(pos.x, island.height_at(pos.x, pos.z), pos.z)
+	p.global_position = Vector3(pos.x, _loot_y(pos), pos.z)
 	p.setup_weapon(d)
 	_register_pickup(p)
 
@@ -175,7 +182,7 @@ func _spawn_item(k: LootPickup.Kind, amount: int, pos: Vector3, ammo := 1) -> vo
 	var p := LootPickup.new()
 	p.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(p)
-	p.global_position = Vector3(pos.x, island.height_at(pos.x, pos.z), pos.z)
+	p.global_position = Vector3(pos.x, _loot_y(pos), pos.z)
 	p.setup_item(k, amount, ammo)
 	_register_pickup(p)
 

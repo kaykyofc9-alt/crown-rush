@@ -1,7 +1,7 @@
 // Água cartoon opaca (barata no celular): cor pela profundidade lida de uma textura de
 // alturas do terreno, espuma na margem e ondulação por ruído.
 shader_type spatial;
-render_mode diffuse_lambert, specular_schlick_ggx;
+render_mode diffuse_lambert, specular_schlick_ggx, cull_disabled;
 uniform sampler2D alturas : filter_linear, repeat_disable;
 uniform sampler2D ruido : filter_linear_mipmap, repeat_enable;
 uniform float tamanho_mapa = 4000.0;

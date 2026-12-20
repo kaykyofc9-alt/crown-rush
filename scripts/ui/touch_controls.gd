@@ -18,6 +18,7 @@ var _look_accum := Vector2.ZERO
 var _crouch_hold := -1.0
 var context_swap := ""      # texto do botão Trocar (vazio = escondido)
 var in_ship := false
+var sprint_lock := false     # botão CORRER: corrida travada (anda para frente sozinho)
 var font: Font
 
 func _ready() -> void:
@@ -36,6 +37,7 @@ func _ready() -> void:
 	_add("shoulder", Vector2(-75, 190), 30, "OMBRO", Vector2(1, 0))
 	_add("swap", Vector2(-470, -250), 44, "TROCAR", Vector2(1, 1))
 	_add("eject", Vector2(-170, -230), 90, "SALTAR", Vector2(1, 1))
+	_add("sprint", Vector2(330, -330), 42, "CORRER", Vector2(0, 1))
 
 func _add(name: String, pos: Vector2, r: float, label: String, anchor: Vector2) -> void:
 	_buttons[name] = {"pos": pos, "r": r, "label": label, "anchor": anchor}
@@ -76,6 +78,8 @@ func _input(event: InputEvent) -> void:
 				key = "jump" if name == "eject" else key
 				_down[key] = event.index
 				_pressed_pulse[key] = true
+				if key == "sprint":
+					sprint_lock = not sprint_lock
 				if key == "fire":
 					_look_fingers[event.index] = p
 				if key == "crouch":
@@ -137,16 +141,20 @@ func take_look() -> Vector2:
 
 func move_vector() -> Vector2:
 	if _joy_finger == -1:
-		return Vector2.ZERO
+		return Vector2(0, 1) if sprint_lock else Vector2.ZERO
 	var r := 80.0 * _scale
 	var d := (_joy_pos - _joy_center) / r
 	if d.length() > 1.0:
 		d = d.normalized()
 	if d.length() < 0.12:   # zona morta
-		return Vector2.ZERO
+		return Vector2(0, 1) if sprint_lock else Vector2.ZERO
+	if sprint_lock and d.y > 0.35:
+		sprint_lock = false   # puxar o joystick para trás cancela a corrida travada
 	return Vector2(d.x, -d.y)
 
 func sprint_active() -> bool:
+	if sprint_lock:
+		return true
 	if _joy_finger == -1:
 		return false
 	return (_joy_pos - _joy_center).length() > 76.0 * _scale and (_joy_pos - _joy_center).y < 0.0
@@ -171,7 +179,7 @@ func _draw() -> void:
 		var c := _btn_center(b)
 		var r: float = b.r * _scale
 		var key: String = "fire" if name == "fire_left" else name
-		var active := _down.has(key)
+		var active: bool = _down.has(key) or (name == "sprint" and sprint_lock)
 		var fill := Color(1, 0.55, 0.17, 0.55) if name in ["fire", "fire_left", "eject"] else Color(0.1, 0.1, 0.2, 0.35)
 		if active:
 			fill = fill.lightened(0.35)

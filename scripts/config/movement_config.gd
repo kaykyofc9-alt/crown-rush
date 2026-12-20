@@ -5,7 +5,7 @@ extends Resource
 @export_group("Velocidades (m/s)")
 @export var walk_speed := 2.5
 @export var run_speed := 4.0
-@export var sprint_speed := 6.0
+@export var sprint_speed := 7.8
 @export var crouch_mult := 0.5
 @export var prone_mult := 0.2
 @export var aim_mult := 0.7
