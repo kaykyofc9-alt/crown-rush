@@ -1,0 +1,49 @@
+class_name MovementConfig
+extends Resource
+## Valores de movimento do personagem. Nenhum número de movimento fica no código.
+
+@export_group("Velocidades (m/s)")
+@export var walk_speed := 2.5
+@export var run_speed := 4.0
+@export var sprint_speed := 6.0
+@export var crouch_mult := 0.5
+@export var prone_mult := 0.2
+@export var aim_mult := 0.7
+@export var heal_mult := 0.5
+
+@export_group("Aceleração (m/s²)")
+@export var ground_accel := 60.0
+@export var ground_decel := 80.0
+@export var air_accel := 8.0
+
+@export_group("Pulo e gravidade")
+@export var gravity := 30.0
+@export var jump_speed := 10.0
+## Tempo máximo em que segurar o pulo mantém a subida (pulo variável).
+@export var jump_hold_time := 0.2
+@export var max_fall_speed := 20.0
+@export var coyote_time := 0.1
+@export var jump_buffer := 0.12
+
+@export_group("Corpo")
+@export var stand_height := 1.74
+@export var crouch_height := 1.1
+@export var prone_height := 0.6
+@export var capsule_radius := 0.35
+@export var max_slope_deg := 50.0
+## Altura (do pé) acima da qual o acerto conta como cabeça, por postura.
+@export var head_line_stand := 1.45
+@export var head_line_crouch := 0.88
+@export var head_line_prone := 0.42
+
+@export_group("Queda")
+@export var fall_damage_min_height := 8.0
+@export var fall_damage_per_meter := 6.0
+
+@export_group("Salto do balão")
+@export var skydive_speed := 12.0
+@export var skydive_fall := 10.0
+@export var skydive_dive_fall := 25.0
+@export var parachute_open_height := 60.0
+@export var parachute_speed := 11.0
+@export var parachute_fall := 5.0

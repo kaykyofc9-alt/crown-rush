@@ -1,0 +1,23 @@
+[gd_resource type="Resource" script_class="WeaponData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/config/weapon_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = "martelo"
+display_name = "Martelo"
+kind = 5
+ammo_type = 0
+color = Color(1, 0.4, 0.6, 1)
+rarity = 0
+damage = 35.0
+pellets = 1
+headshot_mult = 1.0
+effective_range = 2.2
+fire_rate = 1.5
+automatic = true
+magazine = 0
+reload_time = 0.0
+spread_hip = 0.0
+spread_aim = 0.0
+zoom = 1.0

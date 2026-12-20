@@ -1,0 +1,42 @@
+class_name Projectile
+extends Node3D
+## Projétil com gravidade (sniper). Testa colisão por segmento a cada tick.
+
+var shooter: Actor
+var data: WeaponData
+var velocity := Vector3.ZERO
+var start := Vector3.ZERO
+var life := 2.0
+
+func launch(p_shooter: Actor, p_data: WeaponData, from: Vector3, dir: Vector3) -> void:
+	shooter = p_shooter
+	data = p_data
+	start = from
+	global_position = from
+	velocity = dir * data.projectile_speed
+	var m := BoxMesh.new()
+	m.size = Vector3(0.05, 0.05, 1.2)
+	var mi := Toon.mesh_instance(m, Toon.mat(data.color.lerp(Color.WHITE, 0.5), 2.5, false), self)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+func _physics_process(delta: float) -> void:
+	life -= delta
+	if life <= 0.0:
+		queue_free()
+		return
+	velocity.y -= data.projectile_gravity * delta
+	var from := global_position
+	var to := from + velocity * delta
+	var ex: Array[RID] = []
+	if is_instance_valid(shooter):
+		ex.append(shooter.get_rid())
+	var q := PhysicsRayQueryParameters3D.create(from, to, Actor.LAYER_WORLD | Actor.LAYER_ACTORS, ex)
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if hit:
+		if hit.collider is Actor and is_instance_valid(shooter):
+			shooter.apply_hit(hit.collider, data, hit.position, start.distance_to(hit.position))
+		queue_free()
+		return
+	global_position = to
+	if velocity.length_squared() > 0.01:
+		look_at(to + velocity, Vector3.UP)

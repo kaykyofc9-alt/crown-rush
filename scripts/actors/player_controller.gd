@@ -1,0 +1,169 @@
+class_name PlayerController
+extends Node
+## Converte teclado/mouse e toque em ActorInput para o personagem do jogador.
+
+const LOOK_DEG_PER_PIXEL := 0.12
+const ASSIST_CONE_DEG := 6.0
+const ASSIST_RANGE := 90.0
+
+var actor: Actor
+var rig: CameraRig
+var touch: TouchControls
+var arena: Node
+var _mouse_look := Vector2.ZERO
+var _aim_toggle := false
+
+func setup(p_actor: Actor, p_rig: CameraRig, p_touch: TouchControls, p_arena: Node) -> void:
+	actor = p_actor
+	rig = p_rig
+	touch = p_touch
+	arena = p_arena
+	if not Settings.is_touch():
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+func _unhandled_input(event: InputEvent) -> void:
+	if Settings.is_touch():
+		return
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		_mouse_look += event.relative
+	if event.is_action_pressed("pause"):
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED else Input.MOUSE_MODE_CAPTURED
+	if event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+## Curva de aceleração: movimentos pequenos são lineares (precisão), os grandes
+## são ampliados (giro rápido). Ideia própria, ajustável pela sensibilidade.
+static func accel_curve(px: float) -> float:
+	var a := absf(px)
+	var extra := maxf(a - 3.0, 0.0) * 0.8
+	return signf(px) * (a + extra)
+
+func _process(delta: float) -> void:
+	if actor == null:
+		return
+	if arena.autopilot:
+		# Piloto automático (testes): a câmera só acompanha o bot.
+		rig.yaw = lerp_angle(rig.yaw, actor.yaw, clampf(delta * 6.0, 0.0, 1.0))
+		rig.pitch = lerpf(rig.pitch, clampf(actor.pitch, -0.5, 0.4) - 0.1, clampf(delta * 4.0, 0.0, 1.0))
+		rig.zoom = actor.inventory.held().data.zoom
+		rig.scoped = false
+		return
+	var inp := actor.input
+	var look := Vector2.ZERO
+	var touch_mode := Settings.is_touch() and touch != null
+	if touch_mode:
+		look = touch.take_look()
+		inp.move = touch.move_vector()
+		inp.sprint = touch.sprint_active()
+		inp.fire = touch.is_down("fire")
+		if touch.pressed("fire"):
+			inp.fire_pressed = true
+		inp.jump_held = touch.is_down("jump")
+		if touch.pressed("jump"):
+			inp.jump_pressed = true
+			inp.exit_ship = true
+		if touch.pressed("crouch"):
+			inp.crouch_pressed = true
+		if touch.pressed("prone"):
+			inp.prone_pressed = true
+		if touch.pressed("reload"):
+			inp.reload_pressed = true
+		if touch.pressed("heal"):
+			inp.heal_pressed = true
+		if touch.pressed("swap"):
+			actor.swap_with_nearest()
+		if touch.pressed("weapon"):
+			inp.cycle_weapon = true
+		if touch.pressed("aim"):
+			_aim_toggle = not _aim_toggle
+		if touch.pressed("shoulder"):
+			rig.shoulder = -rig.shoulder
+		inp.dive = inp.move.y > 0.8
+		for i in 3:
+			if touch.pressed("slot%d" % i):
+				inp.switch_to = i
+		inp.aim = _aim_toggle
+	else:
+		look = _mouse_look
+		_mouse_look = Vector2.ZERO
+		inp.move = Vector2(Input.get_axis("move_left", "move_right"), Input.get_axis("move_back", "move_forward"))
+		inp.sprint = Input.is_action_pressed("sprint")
+		inp.dive = inp.sprint
+		var captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+		inp.fire = captured and Input.is_action_pressed("fire")
+		if captured and Input.is_action_just_pressed("fire"):
+			inp.fire_pressed = true
+		inp.aim = captured and Input.is_action_pressed("aim")
+		inp.jump_held = Input.is_action_pressed("jump")
+		if Input.is_action_just_pressed("jump"):
+			inp.jump_pressed = true
+			inp.exit_ship = true
+		if Input.is_action_just_pressed("crouch"):
+			inp.crouch_pressed = true
+		if Input.is_action_just_pressed("prone"):
+			inp.prone_pressed = true
+		if Input.is_action_just_pressed("reload"):
+			inp.reload_pressed = true
+		if Input.is_action_just_pressed("heal"):
+			inp.heal_pressed = true
+		if Input.is_action_just_pressed("interact"):
+			actor.swap_with_nearest()
+		if Input.is_action_just_pressed("shoulder"):
+			rig.shoulder = -rig.shoulder
+		for i in 3:
+			if Input.is_action_just_pressed("slot_%d" % (i + 1)):
+				inp.switch_to = i
+		if Input.is_action_just_pressed("slot_melee"):
+			inp.switch_to = -1
+
+	# Sensibilidade (geral e na mira) + curva de aceleração.
+	var sens := Settings.sensitivity * (Settings.aim_sensitivity if actor.aiming else 1.0)
+	if actor.aiming:
+		sens /= maxf(rig.zoom, 1.0) * 0.6 + 0.4
+	var dx := accel_curve(look.x) * LOOK_DEG_PER_PIXEL * sens
+	var dy := accel_curve(look.y) * LOOK_DEG_PER_PIXEL * sens * 0.85
+	if touch_mode and Settings.aim_assist > 0.0:
+		var t := _assist_target()
+		if t != null:
+			# Desacelera o giro em cima do alvo e puxa de leve quando atira.
+			var slow := 1.0 - 0.35 * Settings.aim_assist
+			dx *= slow
+			dy *= slow
+			if inp.fire:
+				_pull_toward(t, delta)
+	rig.add_look(dx, dy)
+
+	var held := actor.inventory.held()
+	rig.zoom = held.data.zoom
+	rig.scoped = held.data.scope_overlay
+	rig.sprint_fov = actor.is_sprinting()
+	actor.yaw = rig.yaw
+	actor.pitch = rig.pitch
+	inp.aim_origin = rig.aim_origin()
+	inp.aim_dir = rig.aim_forward()
+	if inp.exit_ship and actor.state == Actor.State.IN_SHIP:
+		arena.eject(actor)
+
+func _assist_target() -> Actor:
+	var best: Actor = null
+	var best_ang := deg_to_rad(ASSIST_CONE_DEG)
+	var origin := rig.camera.global_position
+	var fwd := rig.aim_forward()
+	for a in arena.actors:
+		if a == actor or not a.alive or a.state != Actor.State.GROUND:
+			continue
+		var to: Vector3 = a.global_position + Vector3.UP * 1.1 - origin
+		var dist := to.length()
+		if dist > ASSIST_RANGE:
+			continue
+		var ang := fwd.angle_to(to / dist)
+		if ang < best_ang:
+			best_ang = ang
+			best = a
+	return best
+
+func _pull_toward(t: Actor, delta: float) -> void:
+	var to := t.global_position + Vector3.UP * 1.1 - rig.camera.global_position
+	var want_yaw := atan2(-to.x, -to.z)
+	var diff := wrapf(want_yaw - rig.yaw, -PI, PI)
+	rig.yaw += clampf(diff, -1.0, 1.0) * delta * 2.5 * Settings.aim_assist

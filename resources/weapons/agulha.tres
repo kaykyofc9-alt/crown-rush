@@ -1,0 +1,30 @@
+[gd_resource type="Resource" script_class="WeaponData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/config/weapon_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = "agulha"
+display_name = "Agulha"
+kind = 3
+ammo_type = 4
+color = Color(0.64, 0.3, 1, 1)
+rarity = 3
+damage = 95.0
+pellets = 1
+headshot_mult = 2.5
+effective_range = 300.0
+fire_rate = 0.6
+automatic = false
+magazine = 5
+reload_time = 2.8
+projectile = true
+projectile_speed = 520.0
+spread_hip = 8.0
+spread_aim = 0.0
+spread_per_shot = 0.0
+spread_max_bloom = 0.0
+recoil_pitch = 4.0
+recoil_yaw = 0.5
+zoom = 4.0
+scope_overlay = true

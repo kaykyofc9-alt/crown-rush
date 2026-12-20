@@ -1,0 +1,45 @@
+extends Node
+## Teste de fumaça: roda uma partida com o jogador em piloto automático,
+## mede FPS e mostra o estado a cada 10 s. Uso:
+## godot --path . res://tests/smoke_match.tscn -- --autopilot [--stress] [--seconds=120] [--shots=dir]
+
+var _match: MatchController
+var _t := 0.0
+var _next_report := 10.0
+var _seconds := 120.0
+var _shots_dir := ""
+var _shot_times := [3.0, 25.0, 45.0, 70.0, 100.0]
+var _frames := 0
+var _min_fps := 9999.0
+
+func _ready() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--seconds="):
+			_seconds = float(a.split("=")[1])
+		if a.begins_with("--shots="):
+			_shots_dir = a.split("=")[1]
+		if a.begins_with("--speed="):
+			Engine.time_scale = float(a.split("=")[1])
+			Engine.max_physics_steps_per_frame = 16
+	_match = load("res://scenes/match.tscn").instantiate()
+	add_child(_match)
+	_match.match_ended.connect(func(v: bool, place: int) -> void: print("FIM: vitoria=%s posicao=%d tempo=%.1f" % [v, place, _t]))
+
+func _process(delta: float) -> void:
+	_t += delta / Engine.time_scale * Engine.time_scale
+	_frames += 1
+	if _t > 5.0:
+		_min_fps = minf(_min_fps, Engine.get_frames_per_second())
+	if _shots_dir != "" and _shot_times.size() > 0 and _t >= _shot_times[0]:
+		_shot_times.pop_front()
+		await RenderingServer.frame_post_draw
+		var img := get_viewport().get_texture().get_image()
+		img.save_png("%s/shot_%03d.png" % [_shots_dir, int(_t)])
+	if _t >= _next_report:
+		_next_report += 10.0
+		if is_instance_valid(_match):
+			var p := _match.player
+			print("t=%.0f vivos=%d estado=%d hp=%.0f esc=%.0f abates=%d fps=%d draw=%d zona=%s" % [_t, _match.alive_count, p.state, p.health, p.shield, p.kills, Engine.get_frames_per_second(), Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), _match.zone.status_text()])
+	if _t >= _seconds:
+		print("SMOKE_OK frames=%d min_fps=%.0f" % [_frames, _min_fps])
+		get_tree().quit(0)

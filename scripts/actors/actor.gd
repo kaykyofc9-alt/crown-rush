@@ -1,0 +1,643 @@
+class_name Actor
+extends CharacterBody3D
+## Personagem jogável (jogador ou bot). Só lê a intenção em `input`.
+## Toda a lógica de movimento, combate e vida fica aqui; o visual é um nó
+## separado (CharacterVisual) e a entrada vem de PlayerController ou BotBrain.
+
+signal died(victim: Actor, killer: Actor, weapon_name: String, headshot: bool)
+signal damaged(amount: float, headshot: bool, attacker: Actor)
+signal dealt_damage(target: Actor, amount: float, headshot: bool, point: Vector3, shield_broke: bool)
+signal vitals_changed
+signal inventory_changed
+signal landed_from_sky
+
+enum State { IN_SHIP, SKYDIVE, PARACHUTE, GROUND, DEAD }
+enum Stance { STAND, CROUCH, PRONE }
+
+const LAYER_WORLD := 1
+const LAYER_ACTORS := 2
+
+var movement: MovementConfig
+var rules: MatchConfig
+var arena: Node            # MatchController (efeitos, loot, zona)
+var display_name := "Jogador"
+var is_player := false
+var team := 0
+
+var input := ActorInput.new()
+var state: State = State.IN_SHIP
+var stance: Stance = Stance.STAND
+var health := 100.0
+var shield := 0.0
+var max_health := 100.0
+var max_shield := 100.0
+var kills := 0
+var damage_dealt := 0.0
+var alive := true
+var yaw := 0.0
+var pitch := 0.0                 # radianos, positivo = olhar para cima
+var aiming := false
+var inventory: Inventory
+var visual: CharacterVisual
+var survived_time := 0.0
+var place := 0
+
+var _shape: CollisionShape3D
+var _capsule: CapsuleShape3D
+var _coyote := 0.0
+var _jump_buffer := 0.0
+var _jump_hold := 0.0
+var _peak_y := 0.0
+var _was_on_floor := true
+var _use_left := 0.0
+var _use_kind := ""
+var _pickup_timer := 0.0
+var _last_attacker: Actor
+var _last_attacker_time := -10.0
+var _sprinting := false
+var _ground_height_cache := 0.0
+var _ground_check_timer := 0.0
+var _rng := RandomNumberGenerator.new()
+
+func setup(p_movement: MovementConfig, p_rules: MatchConfig, p_arena: Node, p_name: String, player: bool, hoodie: Color, melee: WeaponData) -> void:
+	movement = p_movement
+	rules = p_rules
+	arena = p_arena
+	display_name = p_name
+	is_player = player
+	max_health = rules.player_max_health
+	max_shield = rules.player_max_shield
+	health = max_health
+	shield = rules.start_shield
+	inventory = Inventory.new(melee)
+	_rng.randomize()
+	collision_layer = LAYER_ACTORS
+	collision_mask = LAYER_WORLD
+	floor_max_angle = deg_to_rad(movement.max_slope_deg)
+	floor_snap_length = 0.35
+	_capsule = CapsuleShape3D.new()
+	_capsule.radius = movement.capsule_radius
+	_capsule.height = movement.stand_height
+	_shape = CollisionShape3D.new()
+	_shape.shape = _capsule
+	_shape.position.y = movement.stand_height * 0.5
+	add_child(_shape)
+	visual = CharacterVisual.new()
+	visual.rotation.y = PI   # o modelo olha para +Z; o Actor olha para -Z
+	add_child(visual)
+	visual.build(hoodie)
+	visual.set_weapon(inventory.held().data)
+	Toon.set_range(visual, 140.0)
+
+# ------------------------------------------------------------------ física
+func _physics_process(delta: float) -> void:
+	if state == State.IN_SHIP:
+		input.clear_pulses()
+		return
+	if not alive:
+		velocity.x = 0.0
+		velocity.z = 0.0
+		velocity.y -= movement.gravity * delta
+		move_and_slide()
+		visual.update_pose(delta, 0.0, true, state, stance, 0.0, false, false, false)
+		return
+	survived_time += delta
+	rotation.y = yaw
+	match state:
+		State.SKYDIVE, State.PARACHUTE:
+			_sky_move(delta)
+		State.GROUND:
+			_ground_move(delta)
+	_update_weapon(delta)
+	_update_healing(delta)
+	_pickup_timer -= delta
+	if _pickup_timer <= 0.0:
+		_pickup_timer = 0.15
+		_auto_pickup()
+	var hs := Vector2(velocity.x, velocity.z).length()
+	var held := inventory.held()
+	visual.update_pose(delta, hs, is_on_floor(), state, stance, pitch, aiming, not held.is_melee() or input.fire, true)
+	input.clear_pulses()
+
+func _sky_move(delta: float) -> void:
+	var dir := _wish_dir()
+	var speed := movement.skydive_speed if state == State.SKYDIVE else movement.parachute_speed
+	var fall := movement.skydive_fall
+	if state == State.SKYDIVE and (input.dive or input.sprint):
+		fall = movement.skydive_dive_fall
+		speed *= 0.6
+	elif state == State.PARACHUTE:
+		fall = movement.parachute_fall
+	var target := dir * speed
+	velocity.x = move_toward(velocity.x, target.x, 18.0 * delta)
+	velocity.z = move_toward(velocity.z, target.z, 18.0 * delta)
+	velocity.y = move_toward(velocity.y, -fall, 30.0 * delta)
+	move_and_slide()
+	var above := global_position.y - ground_height_below()
+	if state == State.SKYDIVE and above < movement.parachute_open_height:
+		state = State.PARACHUTE
+		if is_player:
+			Sfx.play("jump", -6.0)
+	if is_on_floor() or above < 0.4:
+		state = State.GROUND
+		_was_on_floor = true
+		_peak_y = global_position.y
+		visual.land()
+		landed_from_sky.emit()
+		if is_player:
+			Sfx.play("land")
+
+func _wish_dir() -> Vector3:
+	var m := input.move.limit_length(1.0)
+	return Vector3(m.x, 0.0, -m.y).rotated(Vector3.UP, yaw)
+
+func _ground_move(delta: float) -> void:
+	var on_floor := is_on_floor()
+	# Posturas: agachar alterna; deitar alterna; pular levanta.
+	if input.crouch_pressed:
+		_set_stance(Stance.STAND if stance == Stance.CROUCH else Stance.CROUCH)
+	if input.prone_pressed:
+		_set_stance(Stance.STAND if stance == Stance.PRONE else Stance.PRONE)
+
+	var m := input.move.limit_length(1.0)
+	var amount := m.length()
+	_sprinting = input.sprint and stance == Stance.STAND and m.y > 0.5 and not aiming and _use_left <= 0.0
+	var speed := movement.run_speed
+	if _sprinting:
+		speed = movement.sprint_speed
+	elif amount < 0.55:
+		speed = movement.walk_speed
+	match stance:
+		Stance.CROUCH:
+			speed *= movement.crouch_mult
+		Stance.PRONE:
+			speed *= movement.prone_mult
+	if aiming:
+		speed *= movement.aim_mult
+	if _use_left > 0.0:
+		speed *= movement.heal_mult
+	var target := _wish_dir() * speed * (1.0 if amount > 0.05 else 0.0)
+	var hv := Vector2(velocity.x, velocity.z)
+	var tv := Vector2(target.x, target.z)
+	var accel := movement.air_accel
+	if on_floor:
+		accel = movement.ground_accel if tv.length() >= hv.length() else movement.ground_decel
+	hv = hv.move_toward(tv, accel * delta)
+	velocity.x = hv.x
+	velocity.z = hv.y
+
+	# Pulo com coyote time e buffer; segurar mantém a subida por jump_hold_time.
+	_coyote = movement.coyote_time if on_floor else _coyote - delta
+	_jump_buffer = movement.jump_buffer if input.jump_pressed else _jump_buffer - delta
+	if _jump_buffer > 0.0 and stance != Stance.STAND:
+		_set_stance(Stance.STAND)
+		_jump_buffer = 0.0
+	elif _jump_buffer > 0.0 and _coyote > 0.0:
+		velocity.y = movement.jump_speed
+		_jump_hold = movement.jump_hold_time
+		_jump_buffer = 0.0
+		_coyote = 0.0
+		_cancel_use()
+		if is_player:
+			Sfx.play("jump", -4.0)
+	if _jump_hold > 0.0:
+		if input.jump_held:
+			velocity.y = maxf(velocity.y, movement.jump_speed)
+			_jump_hold -= delta
+		else:
+			_jump_hold = 0.0
+	if not on_floor:
+		velocity.y = maxf(velocity.y - movement.gravity * delta, -movement.max_fall_speed)
+	move_and_slide()
+
+	# Dano de queda.
+	var now_floor := is_on_floor()
+	if not now_floor:
+		_peak_y = maxf(_peak_y, global_position.y)
+	elif not _was_on_floor:
+		var drop := _peak_y - global_position.y
+		visual.land()
+		if drop > movement.fall_damage_min_height:
+			take_damage((drop - movement.fall_damage_min_height) * movement.fall_damage_per_meter, null, false, "Queda", true)
+		if is_player:
+			Sfx.play("land", -3.0)
+	if now_floor:
+		_peak_y = global_position.y
+	_was_on_floor = now_floor
+
+	# Abaixo do nível do mar: empurra de volta para cima (sem nado na v0.1).
+	if global_position.y < -1.5:
+		velocity.y = 4.0
+
+func _set_stance(s: Stance) -> void:
+	if s == stance:
+		return
+	stance = s
+	var h := movement.stand_height
+	match s:
+		Stance.CROUCH:
+			h = movement.crouch_height
+		Stance.PRONE:
+			h = movement.prone_height
+	_capsule.height = maxf(h, movement.capsule_radius * 2.0)
+	_shape.position.y = _capsule.height * 0.5
+
+func is_sprinting() -> bool:
+	return _sprinting
+
+func eye_position() -> Vector3:
+	var h := 1.55
+	match stance:
+		Stance.CROUCH:
+			h = 1.0
+		Stance.PRONE:
+			h = 0.45
+	return global_position + Vector3.UP * h
+
+func head_line() -> float:
+	match stance:
+		Stance.CROUCH:
+			return movement.head_line_crouch
+		Stance.PRONE:
+			return movement.head_line_prone
+	return movement.head_line_stand
+
+## Altura do chão abaixo do personagem (raio para baixo, com cache curto).
+func ground_height_below() -> float:
+	_ground_check_timer -= get_physics_process_delta_time()
+	if _ground_check_timer > 0.0:
+		return _ground_height_cache
+	_ground_check_timer = 0.1
+	var space := get_world_3d().direct_space_state
+	var q := PhysicsRayQueryParameters3D.create(global_position, global_position + Vector3.DOWN * 400.0, LAYER_WORLD)
+	var hit := space.intersect_ray(q)
+	_ground_height_cache = hit.position.y if hit else 0.0
+	return _ground_height_cache
+
+# ------------------------------------------------------------------ armas
+func _update_weapon(delta: float) -> void:
+	if input.switch_to != -2:
+		_select_slot(input.switch_to)
+	if input.cycle_weapon:
+		inventory.cycle()
+		_on_weapon_changed()
+	var w := inventory.held()
+	w.cooldown -= delta
+	w.bloom = move_toward(w.bloom, 0.0, w.data.spread_recovery * delta)
+	aiming = input.aim and state == State.GROUND and not w.is_melee()
+	if w.reloading > 0.0:
+		w.reloading -= delta
+		if w.reloading <= 0.0:
+			_finish_reload(w)
+		return
+	if state != State.GROUND:
+		return
+	if input.reload_pressed:
+		start_reload()
+		return
+	var wants := input.fire_pressed or (input.fire and w.data.automatic)
+	if wants and w.cooldown <= 0.0 and _use_left <= 0.0:
+		if w.is_melee():
+			_melee(w)
+		elif w.mag > 0:
+			_fire(w)
+		else:
+			start_reload()
+
+func _select_slot(i: int) -> void:
+	if i >= -1 and i < Inventory.SLOTS:
+		inventory.equip(i)
+		_on_weapon_changed()
+
+func _on_weapon_changed() -> void:
+	var w := inventory.held()
+	w.reloading = 0.0
+	w.cooldown = maxf(w.cooldown, 0.25)
+	visual.set_weapon(w.data)
+	inventory_changed.emit()
+	if is_player:
+		Sfx.play("ui", -8.0)
+
+func start_reload() -> void:
+	var w := inventory.held()
+	if w.is_melee() or w.reloading > 0.0 or w.mag >= w.data.magazine:
+		return
+	if inventory.ammo.get(w.data.ammo_type, 0) <= 0:
+		return
+	w.reloading = w.data.reload_time
+	if is_player:
+		Sfx.play("reload", -2.0)
+	inventory_changed.emit()
+
+func _finish_reload(w: WeaponInstance) -> void:
+	var need := w.data.magazine - w.mag
+	var have: int = inventory.ammo.get(w.data.ammo_type, 0)
+	var take := mini(need, have)
+	w.mag += take
+	inventory.ammo[w.data.ammo_type] = have - take
+	inventory_changed.emit()
+
+func reload_progress() -> float:
+	var w := inventory.held()
+	if w.reloading <= 0.0 or w.data.reload_time <= 0.0:
+		return 0.0
+	return 1.0 - w.reloading / w.data.reload_time
+
+func current_spread() -> float:
+	var w := inventory.held()
+	var hs := Vector2(velocity.x, velocity.z).length()
+	return w.current_spread(aiming, clampf(hs / movement.run_speed, 0.0, 1.0), not is_on_floor())
+
+func _fire(w: WeaponInstance) -> void:
+	w.cooldown = 1.0 / w.data.fire_rate
+	w.mag -= 1
+	_cancel_use()
+	var spread := current_spread()
+	var origin := input.aim_origin
+	var base_dir := input.aim_dir.normalized()
+	var muzzle := visual.muzzle_position()
+	for p in w.data.pellets:
+		var dir := _spread_dir(base_dir, spread)
+		if w.data.projectile:
+			arena.spawn_projectile(self, w.data, muzzle, _converge(origin, dir, muzzle, w.data.effective_range * 2.0))
+		else:
+			_hitscan(w.data, origin, dir, muzzle)
+	w.bloom = minf(w.bloom + w.data.spread_per_shot, w.data.spread_max_bloom)
+	visual.kick()
+	if is_player:
+		arena.on_player_fired(w.data)
+		Sfx.play(_sound_for(w.data), -2.0)
+	else:
+		Sfx.play_at(_sound_for(w.data), muzzle, -3.0)
+	inventory_changed.emit()
+
+func _sound_for(d: WeaponData) -> String:
+	match d.kind:
+		WeaponData.Kind.SMG:
+			return "smg"
+		WeaponData.Kind.SHOTGUN:
+			return "shotgun"
+		WeaponData.Kind.SNIPER:
+			return "sniper"
+		WeaponData.Kind.PISTOL:
+			return "pistol"
+		WeaponData.Kind.MELEE:
+			return "melee"
+	return "rifle"
+
+func _spread_dir(dir: Vector3, spread_deg: float) -> Vector3:
+	if spread_deg <= 0.001:
+		return dir
+	var r := deg_to_rad(spread_deg) * sqrt(_rng.randf())
+	var a := _rng.randf() * TAU
+	var side := dir.cross(Vector3.UP)
+	if side.length_squared() < 0.001:
+		side = Vector3.RIGHT
+	side = side.normalized()
+	var up := side.cross(dir).normalized()
+	return (dir + (side * cos(a) + up * sin(a)) * tan(r)).normalized()
+
+## Direção do cano até o ponto que a mira (câmera) acerta.
+func _converge(origin: Vector3, dir: Vector3, muzzle: Vector3, max_dist: float) -> Vector3:
+	var space := get_world_3d().direct_space_state
+	var q := PhysicsRayQueryParameters3D.create(origin, origin + dir * max_dist, LAYER_WORLD | LAYER_ACTORS, [get_rid()])
+	var hit := space.intersect_ray(q)
+	var target: Vector3 = hit.position if hit else origin + dir * max_dist
+	return (target - muzzle).normalized()
+
+func _hitscan(d: WeaponData, origin: Vector3, dir: Vector3, muzzle: Vector3) -> void:
+	var space := get_world_3d().direct_space_state
+	var max_dist := d.effective_range * 2.0
+	var q := PhysicsRayQueryParameters3D.create(origin, origin + dir * max_dist, LAYER_WORLD | LAYER_ACTORS, [get_rid()])
+	var hit := space.intersect_ray(q)
+	var end: Vector3 = hit.position if hit else origin + dir * max_dist
+	# Segundo raio a partir do cano: impede atirar "através" de paredes
+	# só porque a câmera está do lado de fora.
+	var q2 := PhysicsRayQueryParameters3D.create(muzzle, end + (end - muzzle).normalized() * 0.05, LAYER_WORLD | LAYER_ACTORS, [get_rid()])
+	var hit2 := space.intersect_ray(q2)
+	if hit2:
+		end = hit2.position
+		hit = hit2
+	arena.spawn_tracer(muzzle, end, d.color)
+	if hit:
+		var target := hit.collider as Actor
+		if target != null:
+			var dist := muzzle.distance_to(end)
+			apply_hit(target, d, end, dist)
+		else:
+			arena.spawn_impact(end, hit.normal)
+
+## Calcula o dano de um acerto (usado por hitscan e projéteis).
+func apply_hit(target: Actor, d: WeaponData, point: Vector3, dist: float) -> void:
+	if not target.alive or target == self:
+		return
+	var falloff := 1.0
+	if dist > d.effective_range:
+		falloff = lerpf(1.0, d.falloff_min, clampf((dist - d.effective_range) / d.effective_range, 0.0, 1.0))
+	var head := point.y - target.global_position.y > target.head_line()
+	var dmg := d.damage * falloff * (d.headshot_mult if head else 1.0)
+	var shield_before := target.shield
+	var done := target.take_damage(dmg, self, head, d.display_name)
+	damage_dealt += done
+	dealt_damage.emit(target, done, head, point, shield_before > 0.0 and target.shield <= 0.0)
+
+func _melee(w: WeaponInstance) -> void:
+	w.cooldown = 1.0 / w.data.fire_rate
+	visual.kick()
+	if is_player:
+		Sfx.play("melee")
+	var space := get_world_3d().direct_space_state
+	var from := eye_position()
+	var dir := input.aim_dir.normalized()
+	var q := PhysicsRayQueryParameters3D.create(from, from + dir * w.data.effective_range, LAYER_ACTORS | LAYER_WORLD, [get_rid()])
+	var hit := space.intersect_ray(q)
+	if hit and hit.collider is Actor:
+		apply_hit(hit.collider, w.data, hit.position, 1.0)
+
+# ------------------------------------------------------------------ vida
+## Aplica dano (escudo absorve primeiro, exceto zona/queda). Devolve o dano real.
+func take_damage(amount: float, attacker: Actor, headshot: bool, source: String, ignore_shield := false) -> float:
+	if not alive or amount <= 0.0:
+		return 0.0
+	var left := amount
+	if not ignore_shield and shield > 0.0:
+		var absorbed := minf(shield, left)
+		shield -= absorbed
+		left -= absorbed
+	var real := minf(health, left)
+	health -= real
+	if attacker != null and attacker != self:
+		_last_attacker = attacker
+		_last_attacker_time = survived_time
+	_cancel_use()
+	damaged.emit(amount, headshot, attacker)
+	vitals_changed.emit()
+	if health <= 0.0:
+		_die(attacker, source, headshot)
+	return amount - left + real
+
+func heal(amount: float, cap: float) -> void:
+	health = minf(maxf(health, minf(health + amount, cap)), max_health)
+	vitals_changed.emit()
+
+func add_shield(amount: float) -> void:
+	shield = minf(shield + amount, max_shield)
+	vitals_changed.emit()
+
+func _die(attacker: Actor, source: String, headshot: bool) -> void:
+	alive = false
+	state = State.DEAD
+	health = 0.0
+	collision_layer = 0
+	var killer := attacker
+	if killer == null and _last_attacker != null and survived_time - _last_attacker_time < 10.0:
+		killer = _last_attacker
+	if killer != null and killer != self:
+		killer.kills += 1
+	arena.drop_inventory(self)
+	died.emit(self, killer, source, headshot)
+
+# ------------------------------------------------------------------ cura
+## Começa a usar o melhor item de cura disponível (escudo se a vida estiver cheia).
+func start_heal() -> void:
+	if _use_left > 0.0 or state != State.GROUND:
+		return
+	if health < max_health * 0.75 and inventory.bandages > 0 and health < rules.bandage_cap:
+		_use_kind = "bandage"
+		_use_left = rules.bandage_time
+	elif health < max_health and inventory.medkits > 0:
+		_use_kind = "medkit"
+		_use_left = rules.medkit_time
+	elif shield < max_shield and inventory.shield_potions > 0:
+		_use_kind = "shield"
+		_use_left = rules.shield_potion_time
+	elif health < rules.bandage_cap and inventory.bandages > 0:
+		_use_kind = "bandage"
+		_use_left = rules.bandage_time
+	else:
+		return
+	if is_player:
+		Sfx.play("heal", -6.0)
+
+func use_progress() -> float:
+	if _use_left <= 0.0:
+		return 0.0
+	var total := rules.bandage_time
+	if _use_kind == "medkit":
+		total = rules.medkit_time
+	elif _use_kind == "shield":
+		total = rules.shield_potion_time
+	return 1.0 - _use_left / total
+
+func using_item() -> String:
+	return _use_kind if _use_left > 0.0 else ""
+
+func _update_healing(delta: float) -> void:
+	if input.heal_pressed:
+		start_heal()
+	if _use_left <= 0.0:
+		return
+	_use_left -= delta
+	if _use_left > 0.0:
+		return
+	match _use_kind:
+		"bandage":
+			if inventory.bandages > 0:
+				inventory.bandages -= 1
+				heal(rules.bandage_heal, rules.bandage_cap)
+		"medkit":
+			if inventory.medkits > 0:
+				inventory.medkits -= 1
+				heal(max_health, max_health)
+		"shield":
+			if inventory.shield_potions > 0:
+				inventory.shield_potions -= 1
+				add_shield(rules.shield_potion)
+	_use_kind = ""
+	inventory_changed.emit()
+	if is_player:
+		Sfx.play("pickup")
+
+func _cancel_use() -> void:
+	_use_left = 0.0
+	_use_kind = ""
+
+# ------------------------------------------------------------------ loot
+func _auto_pickup() -> void:
+	if state != State.GROUND:
+		return
+	var near: Array = arena.pickups_near(global_position, 1.6)
+	for p in near:
+		if not is_instance_valid(p) or p.taken:
+			continue
+		if p.kind == LootPickup.Kind.WEAPON:
+			if inventory.has_weapon_id(p.weapon.id):
+				# Arma repetida vira munição.
+				inventory.ammo[p.weapon.ammo_type] = inventory.ammo.get(p.weapon.ammo_type, 0) + p.weapon.magazine
+				arena.take_pickup(p, self)
+				continue
+			var slot := inventory.free_slot()
+			if slot >= 0:
+				_give_weapon(p, slot)
+			elif not is_player and _bot_prefers(p.weapon):
+				_swap_weapon(p)
+		else:
+			_take_consumable(p)
+
+func _bot_prefers(d: WeaponData) -> bool:
+	var worst := 9999.0
+	for w in inventory.slots:
+		if w != null:
+			worst = minf(worst, w.data.rarity)
+	return d.rarity > worst
+
+func _give_weapon(p: LootPickup, slot: int) -> void:
+	inventory.slots[slot] = WeaponInstance.new(p.weapon, true)
+	var had_melee := inventory.current == -1
+	arena.take_pickup(p, self)
+	if had_melee:
+		inventory.current = slot
+	_on_weapon_changed()
+
+## Troca a arma da mão pela do chão (botão "Trocar").
+func swap_with_nearest() -> void:
+	var near: Array = arena.pickups_near(global_position, 2.0)
+	for p in near:
+		if is_instance_valid(p) and not p.taken and p.kind == LootPickup.Kind.WEAPON:
+			_swap_weapon(p)
+			return
+
+func nearest_weapon_pickup() -> LootPickup:
+	if state != State.GROUND:
+		return null
+	for p in arena.pickups_near(global_position, 2.0):
+		if is_instance_valid(p) and not p.taken and p.kind == LootPickup.Kind.WEAPON and not inventory.has_weapon_id(p.weapon.id):
+			return p
+	return null
+
+func _swap_weapon(p: LootPickup) -> void:
+	var slot := inventory.current
+	if slot < 0:
+		slot = inventory.free_slot()
+	if slot < 0:
+		slot = 0
+	var old: WeaponInstance = inventory.slots[slot]
+	if old != null:
+		arena.spawn_weapon_pickup(old.data, global_position + Vector3(0, 0.3, 0) - global_basis.z * 0.8)
+	inventory.slots[slot] = WeaponInstance.new(p.weapon, true)
+	inventory.current = slot
+	arena.take_pickup(p, self)
+	_on_weapon_changed()
+
+func _take_consumable(p: LootPickup) -> void:
+	match p.kind:
+		LootPickup.Kind.AMMO:
+			inventory.ammo[p.ammo_type] = inventory.ammo.get(p.ammo_type, 0) + p.amount
+		LootPickup.Kind.BANDAGE:
+			inventory.bandages += p.amount
+		LootPickup.Kind.MEDKIT:
+			inventory.medkits += p.amount
+		LootPickup.Kind.SHIELD:
+			inventory.shield_potions += p.amount
+	arena.take_pickup(p, self)
+	inventory_changed.emit()

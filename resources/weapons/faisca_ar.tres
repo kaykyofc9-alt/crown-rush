@@ -1,0 +1,27 @@
+[gd_resource type="Resource" script_class="WeaponData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/config/weapon_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = "faisca_ar"
+display_name = "Faísca AR"
+kind = 0
+ammo_type = 2
+color = Color(1, 0.55, 0.17, 1)
+rarity = 2
+damage = 22.0
+pellets = 1
+headshot_mult = 1.8
+effective_range = 80.0
+fire_rate = 8.0
+automatic = true
+magazine = 30
+reload_time = 2.0
+spread_hip = 2.5
+spread_aim = 0.6
+spread_per_shot = 0.35
+spread_max_bloom = 3.0
+recoil_pitch = 0.6
+recoil_yaw = 0.2
+zoom = 1.5

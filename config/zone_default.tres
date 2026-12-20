@@ -1,0 +1,52 @@
+[gd_resource type="Resource" script_class="ZoneConfig" load_steps=9 format=3]
+
+[ext_resource type="Script" path="res://scripts/config/zone_config.gd" id="1"]
+[ext_resource type="Script" path="res://scripts/config/zone_phase.gd" id="2"]
+
+[sub_resource type="Resource" id="p0"]
+script = ExtResource("2")
+wait_time = 60.0
+shrink_time = 45.0
+end_radius = 220.0
+damage_per_second = 1.0
+
+[sub_resource type="Resource" id="p1"]
+script = ExtResource("2")
+wait_time = 45.0
+shrink_time = 40.0
+end_radius = 140.0
+damage_per_second = 2.0
+
+[sub_resource type="Resource" id="p2"]
+script = ExtResource("2")
+wait_time = 40.0
+shrink_time = 35.0
+end_radius = 85.0
+damage_per_second = 4.0
+
+[sub_resource type="Resource" id="p3"]
+script = ExtResource("2")
+wait_time = 30.0
+shrink_time = 30.0
+end_radius = 45.0
+damage_per_second = 7.0
+
+[sub_resource type="Resource" id="p4"]
+script = ExtResource("2")
+wait_time = 25.0
+shrink_time = 25.0
+end_radius = 18.0
+damage_per_second = 10.0
+
+[sub_resource type="Resource" id="p5"]
+script = ExtResource("2")
+wait_time = 20.0
+shrink_time = 20.0
+end_radius = 0.0
+damage_per_second = 15.0
+
+[resource]
+script = ExtResource("1")
+start_radius = 320.0
+delay_after_ship = 20.0
+phases = Array[ExtResource("2")]([SubResource("p0"), SubResource("p1"), SubResource("p2"), SubResource("p3"), SubResource("p4"), SubResource("p5")])
