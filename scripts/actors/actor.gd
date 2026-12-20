@@ -85,7 +85,7 @@ func setup(p_movement: MovementConfig, p_rules: MatchConfig, p_arena: Node, p_na
 	visual = CharacterVisual.new()
 	visual.rotation.y = PI   # o modelo olha para +Z; o Actor olha para -Z
 	add_child(visual)
-	visual.build(hoodie)
+	visual.build(hoodie, Color(0.2, 0.42, 0.95), "ghost" if is_player else "")
 	visual.set_weapon(inventory.held().data)
 	Toon.set_range(visual, 140.0)
 

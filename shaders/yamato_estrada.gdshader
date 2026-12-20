@@ -2,11 +2,18 @@
 shader_type spatial;
 render_mode diffuse_lambert_wrap, specular_disabled;
 uniform sampler2D ruido : filter_linear_mipmap, repeat_enable;
-uniform vec3 asfalto : source_color = vec3(0.30, 0.31, 0.34);
+uniform vec3 asfalto : source_color = vec3(0.3, 0.31, 0.34);
 uniform vec3 faixa : source_color = vec3(0.95, 0.93, 0.85);
 uniform vec3 terra : source_color = vec3(0.70, 0.55, 0.37);
 varying vec3 mundo;
-void vertex() { mundo = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void vertex() {
+	mundo = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	// puxa a estrada um pouco para a câmera (evita o relevo atravessar em ângulos rasantes)
+	vec4 vp = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
+	float d = length(vp.xyz);
+	vp.xyz *= 1.0 - clamp(d * 0.004, 0.08, 1.2) / max(d, 1.0);
+	POSITION = PROJECTION_MATRIX * vp;
+}
 void fragment() {
 	vec4 nz = texture(ruido, mundo.xz * 0.12);
 	float u = abs(UV.x);

@@ -1,5 +1,5 @@
 extends Node3D
-## Menu inicial: Kora girando num palco, botões Jogar e Configurações.
+## Menu inicial: Ghost girando num palco, botões Jogar e Configurações.
 
 var _kora: CharacterVisual
 var _settings_panel: PanelContainer
@@ -35,11 +35,11 @@ func _build_scene() -> void:
 	Toon.mesh_instance(ring, Toon.mat(Color(1, 0.79, 0.24), 0.4), self, Vector3(0, 0.02, 0))
 	_kora = CharacterVisual.new()
 	add_child(_kora)
-	_kora.build(Color(1.0, 0.54, 0.17))
+	_kora.build(Color(0.25, 0.12, 0.36), Color(0.33, 0.2, 0.46), "ghost")
 	_kora.set_weapon(load("res://resources/weapons/faisca_ar.tres"))
 	_kora.set_crown(true)
 	var cam := Camera3D.new()
-	# Kora fica no terço direito da tela; o título e os botões à esquerda.
+	# Ghost fica no terço direito da tela; o título e os botões à esquerda.
 	cam.position = Vector3(-1.3, 1.45, 4.6)
 	cam.fov = 40.0
 	add_child(cam)
@@ -79,7 +79,7 @@ func _build_ui() -> void:
 	left.add_child(_big_button("JOGAR", _play, Color(1, 0.54, 0.17)))
 	left.add_child(_big_button("CONFIGURAÇÕES", _open_settings, Color(0.4, 0.45, 0.95)))
 	var ver := Label.new()
-	ver.text = "v0.1 • Solo contra 19 bots • " + ProjectSettings.get_setting("application/config/name")
+	ver.text = "v0.2 • Mapa %s • 50 jogadores (você + 49 bots)" % Settings.MAPS[Settings.map_id]
 	ver.add_theme_font_size_override("font_size", 16)
 	ver.position = Vector2(70, 660)
 	_ui.add_child(ver)

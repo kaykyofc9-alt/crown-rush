@@ -166,8 +166,17 @@ func _dir(pts: PackedVector3Array, i: int) -> Vector2:
 	var b := pts[mini(i + 1, pts.size() - 1)]
 	return Vector2(b.x - a.x, b.z - a.z).normalized()
 
+## Altura do vértice da estrada: a maior entre o relevo no ponto e os 4 cantos da célula
+## (o relevo não "fura" a estrada entre os vértices).
 func _on_ground(p: Vector3) -> Vector3:
-	return Vector3(p.x, maxf(r.sample(p.x, p.z), p.y - 0.3) + 0.06, p.z)
+	var fx := (p.x + L.MAP_SIZE * 0.5) / L.CELL
+	var fz := (p.z + L.MAP_SIZE * 0.5) / L.CELL
+	var hmax: float = r.sample(p.x, p.z)
+	for o in [Vector2(0, 0), Vector2(1, 0), Vector2(0, 1), Vector2(1, 1)]:
+		var ix := clampi(int(fx) + int(o.x), 0, L.GRID)
+		var iz := clampi(int(fz) + int(o.y), 0, L.GRID)
+		hmax = maxf(hmax, r.h[iz * (L.GRID + 1) + ix])
+	return Vector3(p.x, maxf(hmax, p.y - 0.3) + 0.1, p.z)
 
 func _over_water(p: Vector3) -> bool:
 	var ix := clampi(int((p.x + L.MAP_SIZE * 0.5) / L.CELL + 0.5), 0, n - 1)

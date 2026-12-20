@@ -28,9 +28,20 @@ var _recoil := 0.0
 var _lie := 0.0
 var _current_weapon_id := ""
 
-func build(hoodie_color: Color, pants_color := Color(0.2, 0.42, 0.95)) -> void:
+var skin := SKIN
+var estilo := ""
+
+## estilo "ghost": o personagem do jogador (cabelo cacheado escuro, jaqueta roxa de gola
+## alta, calça cargo roxa com bolsos e coturnos pretos). Vazio = visual padrão dos bots.
+func build(hoodie_color: Color, pants_color := Color(0.2, 0.42, 0.95), p_estilo := "") -> void:
 	hoodie = hoodie_color
 	pants = pants_color
+	estilo = p_estilo
+	if estilo == "ghost":
+		hoodie = Color(0.25, 0.12, 0.36)
+		pants = Color(0.33, 0.2, 0.46)
+		boots = Color(0.08, 0.08, 0.09)
+		skin = Color(0.62, 0.42, 0.3)
 	_root = Node3D.new()
 	add_child(_root)
 	_hips = Node3D.new()
@@ -52,9 +63,10 @@ func build(hoodie_color: Color, pants_color := Color(0.2, 0.42, 0.95)) -> void:
 	t.radius = 0.27
 	t.height = 0.78
 	Toon.mesh_instance(t, Toon.mat(hoodie), _torso, Vector3(0, 0.3, 0))
-	var bag := BoxMesh.new()
-	bag.size = Vector3(0.36, 0.4, 0.18)
-	Toon.mesh_instance(bag, Toon.mat(hoodie.darkened(0.35)), _torso, Vector3(0, 0.35, -0.28))
+	if estilo != "ghost":
+		var bag := BoxMesh.new()
+		bag.size = Vector3(0.36, 0.4, 0.18)
+		Toon.mesh_instance(bag, Toon.mat(hoodie.darkened(0.35)), _torso, Vector3(0, 0.35, -0.28))
 
 	# Cabeça grande (×1,3) com capuz.
 	_head = Node3D.new()
@@ -63,11 +75,14 @@ func build(hoodie_color: Color, pants_color := Color(0.2, 0.42, 0.95)) -> void:
 	var hs := SphereMesh.new()
 	hs.radius = 0.25
 	hs.height = 0.5
-	Toon.mesh_instance(hs, Toon.mat(SKIN), _head, Vector3(0, 0.05, 0))
-	var hood := SphereMesh.new()
-	hood.radius = 0.28
-	hood.height = 0.5
-	Toon.mesh_instance(hood, Toon.mat(hoodie), _head, Vector3(0, 0.1, -0.06))
+	Toon.mesh_instance(hs, Toon.mat(skin), _head, Vector3(0, 0.05, 0))
+	if estilo == "ghost":
+		_ghost_detalhes()
+	else:
+		var hood := SphereMesh.new()
+		hood.radius = 0.28
+		hood.height = 0.5
+		Toon.mesh_instance(hood, Toon.mat(hoodie), _head, Vector3(0, 0.1, -0.06))
 	var eye := SphereMesh.new()
 	eye.radius = 0.04
 	eye.height = 0.08
@@ -81,7 +96,7 @@ func build(hoodie_color: Color, pants_color := Color(0.2, 0.42, 0.95)) -> void:
 	hand.radius = 0.11
 	hand.height = 0.22
 	for arm in [_arm_l, _arm_r]:
-		Toon.mesh_instance(hand, Toon.mat(SKIN), arm, Vector3(0, -0.55, 0))
+		Toon.mesh_instance(hand, Toon.mat(skin), arm, Vector3(0, -0.55, 0))
 	_weapon_holder = Node3D.new()
 	_weapon_holder.position = Vector3(0, -0.55, 0.05)
 	# +Z da arma passa a apontar ao longo do braço (que aponta para -Y local).
@@ -96,6 +111,55 @@ func build(hoodie_color: Color, pants_color := Color(0.2, 0.42, 0.95)) -> void:
 	_canopy = _make_canopy()
 	_canopy.visible = false
 	_root.add_child(_canopy)
+
+## Detalhes do Ghost: cabelo de cachos (esferas), gola alta, zíper, bolsos da cargo, coturnos.
+func _ghost_detalhes() -> void:
+	var cabelo := Toon.mat(Color(0.07, 0.05, 0.05))
+	var cacho := SphereMesh.new()
+	cacho.radius = 0.085
+	cacho.height = 0.17
+	cacho.radial_segments = 8
+	cacho.rings = 4
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	# calota de cachos no topo, laterais e nuca (a testa fica livre)
+	for i in 46:
+		var a := rng.randf() * TAU
+		var e := rng.randf_range(0.05, 1.0)
+		var dirv := Vector3(sin(a) * sqrt(1.0 - e * e), e, cos(a) * sqrt(1.0 - e * e))
+		if dirv.z > 0.45 and dirv.y < 0.55:
+			continue
+		var m := Toon.mesh_instance(cacho, cabelo, _head, Vector3(0, 0.06, -0.01) + dirv * 0.255)
+		m.scale = Vector3.ONE * rng.randf_range(0.8, 1.25)
+	var topete := SphereMesh.new()
+	topete.radius = 0.2
+	topete.height = 0.24
+	Toon.mesh_instance(topete, cabelo, _head, Vector3(0, 0.25, -0.02))
+	# gola alta da jaqueta + zíper
+	var gola := CylinderMesh.new()
+	gola.top_radius = 0.15
+	gola.bottom_radius = 0.2
+	gola.height = 0.16
+	Toon.mesh_instance(gola, Toon.mat(hoodie.darkened(0.15)), _torso, Vector3(0, 0.72, 0))
+	var ziper := BoxMesh.new()
+	ziper.size = Vector3(0.025, 0.62, 0.02)
+	Toon.mesh_instance(ziper, Toon.mat(Color(0.75, 0.75, 0.8), 0.6), _torso, Vector3(0, 0.33, 0.27))
+	var barra := CylinderMesh.new()
+	barra.top_radius = 0.28
+	barra.bottom_radius = 0.29
+	barra.height = 0.08
+	Toon.mesh_instance(barra, Toon.mat(hoodie.darkened(0.25)), _torso, Vector3(0, -0.04, 0))
+	# bolsos laterais da calça cargo e coturnos de cano alto
+	var bolso := BoxMesh.new()
+	bolso.size = Vector3(0.06, 0.17, 0.17)
+	var cano := CylinderMesh.new()
+	cano.top_radius = 0.12
+	cano.bottom_radius = 0.12
+	cano.height = 0.2
+	for leg in [_leg_l, _leg_r]:
+		var lado := -1.0 if leg == _leg_l else 1.0
+		Toon.mesh_instance(bolso, Toon.mat(pants.darkened(0.12)), leg, Vector3(lado * 0.13, -0.34, 0.0))
+		Toon.mesh_instance(cano, Toon.mat(boots), leg, Vector3(0, -0.56, 0))
 
 func _limb(parent: Node3D, pos: Vector3, radius: float, length: float, color: Color) -> Node3D:
 	var pivot := Node3D.new()

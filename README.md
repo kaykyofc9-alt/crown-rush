@@ -6,6 +6,16 @@ Todo o conteúdo — modelos, sons, texturas e código — é original e gerado 
 ## Baixar
 Veja a aba **Releases**. O APK é arm64, assinado com chave de depuração (instalação manual: "permitir fontes desconhecidas").
 
+## Novidades da v0.2 — mapa Yamatō
+- Ilha de 4 × 4 km com 11 pontos de interesse: Monte Fuji, Castelo Himeji, Cidade de Kyoto, Vila Kamakura, Templo Zen, Porto de Aomori, Vila Onsen, Fazenda Sakura, Base Costeira, Fábrica Tanaka e Santuário da Ilha
+- Lago central com torii vermelho, rio, estradas de asfalto e de terra, pontes
+- Cerca de 27 mil árvores (cerejeiras, pinheiros, coníferas, bambu, arbustos) em MultiMesh com nível de detalhe
+- 50 jogadores (você + 49 bots), tempestade com 7 fases (~15 min de partida)
+- Carregamento por blocos de 250 m (relevo) e 125 m (construções), com versão leve à distância
+- Personagem do jogador: **Ghost** (provisório, feito de primitivas até chegar o modelo final)
+- Gráficos Baixo / Médio / Alto / Ultra; o mapa antigo (Ilha da Coroa) continua em Configurações → Mapa
+- O mapa é gerado offline: `godot --headless --path . --script res://tools/yamato/gerar_yamato.gd -- tudo`
+
 ## O que tem na v0.1
 - Solo: você contra 19 bots, numa ilha com 5 vilas
 - Nave → salto → queda livre → paraquedas automático a 60 m

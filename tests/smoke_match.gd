@@ -8,7 +8,7 @@ var _t := 0.0
 var _next_report := 10.0
 var _seconds := 120.0
 var _shots_dir := ""
-var _shot_times := [3.0, 25.0, 45.0, 70.0, 100.0]
+var _shot_times := [8.0, 40.0, 75.0, 100.0, 125.0, 150.0]
 var _frames := 0
 var _min_fps := 9999.0
 
@@ -18,6 +18,9 @@ func _ready() -> void:
 			_seconds = float(a.split("=")[1])
 		if a.begins_with("--shots="):
 			_shots_dir = a.split("=")[1]
+		if a.begins_with("--quality="):
+			Settings.quality = int(a.split("=")[1])   # só nesta execução (não salva)
+			Settings.apply()
 		if a.begins_with("--speed="):
 			Engine.time_scale = float(a.split("=")[1])
 			Engine.max_physics_steps_per_frame = 16
@@ -39,7 +42,7 @@ func _process(delta: float) -> void:
 		_next_report += 10.0
 		if is_instance_valid(_match):
 			var p := _match.player
-			print("t=%.0f vivos=%d estado=%d hp=%.0f esc=%.0f abates=%d fps=%d draw=%d zona=%s proc=%.0fms fis=%.0fms obj=%d nos=%d bots=%.1fms" % [_t, _match.alive_count, p.state, p.health, p.shield, p.kills, Engine.get_frames_per_second(), Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), _match.zone.status_text(), Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, Performance.get_monitor(Performance.PHYSICS_3D_ACTIVE_OBJECTS), Performance.get_monitor(Performance.OBJECT_NODE_COUNT), _match.prof_brains_us / 1000.0])
+			print("t=%.0f vivos=%d estado=%d hp=%.0f esc=%.0f abates=%d fps=%d draw=%d zona=%s proc=%.0fms fis=%.0fms obj=%d nos=%d bots=%.1fms prim=%d vram=%dMB ram=%dMB" % [_t, _match.alive_count, p.state, p.health, p.shield, p.kills, Engine.get_frames_per_second(), Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), _match.zone.status_text(), Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, Performance.get_monitor(Performance.PHYSICS_3D_ACTIVE_OBJECTS), Performance.get_monitor(Performance.OBJECT_NODE_COUNT), _match.prof_brains_us / 1000.0, Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME), Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0, Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0])
 	if _t >= _seconds:
 		print("SMOKE_OK frames=%d min_fps=%.0f" % [_frames, _min_fps])
 		get_tree().quit(0)

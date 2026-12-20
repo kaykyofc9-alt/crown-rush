@@ -42,7 +42,7 @@ func build(_rules: MatchConfig, _seed_value: int, p_quality: int) -> void:
 		var p: Dictionary = L.POIS[id]
 		var c := L.px(p.px)
 		village_info.append({"name": p.name, "pos": Vector3(c.x, height_at(c.x, c.y), c.y),
-			"radius": maxf(p.r, 120.0), "id": id})
+			"radius": 600.0 if id == "fuji" else maxf(p.r, 120.0), "id": id})
 	_content = YamatoContent.new()
 	add_child(_content)
 	_content.setup(self, quality)
@@ -73,6 +73,18 @@ func height_at(x: float, z: float) -> float:
 	if tx + tz <= 1.0:
 		return h00 + (h10 - h00) * tx + (h01 - h00) * tz
 	return h11 + (h01 - h11) * (1.0 - tx) + (h10 - h11) * (1.0 - tz)
+
+## Região mais "dentro" (distância relativa ao raio); fora de todas = nome do mapa.
+func region_name(pos: Vector3) -> String:
+	var melhor := map_name
+	var menor := 1.15
+	for v in village_info:
+		var p: Vector3 = v.pos
+		var r := Vector2(pos.x, pos.z).distance_to(Vector2(p.x, p.z)) / float(v.radius)
+		if r < menor:
+			menor = r
+			melhor = v.name
+	return melhor
 
 func is_land(x: float, z: float) -> bool:
 	if height_at(x, z) < 1.2:

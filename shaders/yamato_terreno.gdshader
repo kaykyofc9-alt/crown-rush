@@ -11,6 +11,8 @@ uniform vec3 areia : source_color = vec3(0.93, 0.84, 0.60);
 uniform vec3 rocha : source_color = vec3(0.55, 0.53, 0.52);
 uniform vec3 rocha_escura : source_color = vec3(0.38, 0.37, 0.40);
 uniform vec3 neve : source_color = vec3(0.95, 0.97, 1.0);
+uniform vec3 neve_sombra : source_color = vec3(0.72, 0.8, 0.96);
+uniform vec2 centro_pico = vec2(270.0, -1314.0);
 uniform vec3 terra : source_color = vec3(0.66, 0.50, 0.33);
 uniform float detalhe = 1.0;
 
@@ -38,12 +40,18 @@ void fragment() {
 	r *= 0.9 + fino.g * 0.2;
 	vec3 a = areia * (0.95 + fino.b * 0.1);
 	vec3 t = terra * (0.9 + medio.r * 0.2);
-	vec3 n = neve * (0.96 + fino.r * 0.04);
+	// Neve: sulcos descendo do pico, tom azulado nas encostas íngremes e rocha aparecendo.
+	float incl = 1.0 - normal_mundo.y;
+	vec2 rel = p - centro_pico;
+	float sulco = texture(ruido, vec2(atan(rel.y, rel.x) * 1.9, length(rel) * 0.0012)).r;
+	vec3 n = mix(neve, neve_sombra, clamp(smoothstep(0.42, 0.62, sulco) * 0.55 + smoothstep(0.12, 0.45, incl) * 0.5, 0.0, 1.0));
+	n *= 0.97 + fino.r * 0.05;
 	vec4 w = COLOR;
 	// bordas recortadas entre materiais (aparência de pintura, não degradê)
 	float ws = smoothstep(0.35, 0.6, w.r + (medio.g - 0.5) * 0.4);
 	float wr = smoothstep(0.3, 0.6, w.g + (medio.r - 0.5) * 0.35);
 	float wn = smoothstep(0.35, 0.6, w.b + (medio.b - 0.5) * 0.4);
+	wn *= 1.0 - smoothstep(0.38, 0.55, incl + (medio.r - 0.5) * 0.35 + (sulco - 0.5) * 0.25) * 0.9;
 	float wt = smoothstep(0.3, 0.6, w.a + (fino.g - 0.5) * 0.3);
 	vec3 c = g;
 	c = mix(c, a, ws);

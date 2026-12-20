@@ -83,8 +83,26 @@ func _kit(tipo: String, v: int) -> Dictionary:
 	var key := "%s_%d" % [tipo, v]
 	if not _kit_cache.has(key):
 		var lib = Arq if tipo in Arq.tipos() else Pre
-		_kit_cache[key] = lib.construir(tipo, v, 7 + v)
+		var d: Dictionary = lib.construir(tipo, v, 7 + v)
+		if not d.is_empty():
+			d.malha = _sem_indice(d.malha)
+			d.longe = _sem_indice(d.longe)
+		_kit_cache[key] = d
 	return _kit_cache[key]
+
+## Copia a malha sem índices: misturar superfícies indexadas com vértices soltos no mesmo
+## SurfaceTool descarta triângulos. Tudo entra sem índice e é indexado no fim.
+func _sem_indice(m: ArrayMesh) -> ArrayMesh:
+	if m == null:
+		return null
+	var out := ArrayMesh.new()
+	for s in m.get_surface_count():
+		var st := SurfaceTool.new()
+		st.create_from(m, s)
+		st.deindex()
+		st.commit(out)
+		out.surface_set_name(out.get_surface_count() - 1, m.surface_get_name(s))
+	return out
 
 ## Coloca uma peça do kit. pos.y < -500 = apoia no chão (maior altura sob a planta).
 ## Devolve a altura usada. "base" cria um embasamento de pedra até o chão.
@@ -122,6 +140,18 @@ func peca(tipo: String, v: int, pos: Vector3, giro_graus: float, escala := 1.0, 
 	elif longe:
 		for s in longe.get_surface_count():
 			_st_far(t).append_from(longe, s, xf)
+	# vidraças das janelas (painéis no plano XY de cada transformação, dupla face)
+	if not d.vidros.is_empty():
+		var sv := _st_near(t, "vidro")
+		for vd in d.vidros:
+			if not (vd is Array) or vd.size() < 2 or not (vd[1] is Vector2):
+				continue
+			var vt: Transform3D = xf * (vd[0] as Transform3D)
+			var hs: Vector2 = vd[1] * 0.5
+			var q := [vt * Vector3(-hs.x, -hs.y, 0), vt * Vector3(hs.x, -hs.y, 0), vt * Vector3(hs.x, hs.y, 0), vt * Vector3(-hs.x, hs.y, 0)]
+			var nz := vt.basis.z.normalized()
+			_face(sv, q, nz, Color.WHITE)
+			_face(sv, [q[0], q[3], q[2], q[1]], -nz, Color.WHITE)
 	for c in d.colisoes:
 		var cx: Transform3D = xf * c[0]
 		var forma: Shape3D = c[1]
@@ -374,19 +404,41 @@ func _kyoto() -> void:
 	for k in 4:
 		lanterna_pedra(c.x - 8.0 + k * 5.3, c.y - 8.0)
 
+## Pátio de concreto em placas de 20 m (cada placa na altura máxima do relevo embaixo).
+func patio(c: Vector2, tam: Vector2, giro: float, cor: Color) -> void:
+	var b := Vector2(cos(giro), -sin(giro))
+	var f := Vector2(sin(giro), cos(giro))
+	var nx := int(ceil(tam.x / 20.0))
+	var nz := int(ceil(tam.y / 20.0))
+	for i in nx:
+		for j in nz:
+			var p := c + b * (i - (nx - 1) * 0.5) * 20.0 + f * (j - (nz - 1) * 0.5) * 20.0
+			var y := -1e9
+			for o in [Vector2(-10, -10), Vector2(10, -10), Vector2(-10, 10), Vector2(10, 10), Vector2.ZERO]:
+				var q: Vector2 = p + b * o.x + f * o.y
+				y = maxf(y, altura(q.x, q.y))
+			var tom := cor.darkened(0.025) if (i + j) % 2 else cor
+			caixa(Vector3(p.x, y - 0.55, p.y), Vector3(20.05, 1.2, 20.05), giro, tom, "fosco", false)
+
 func _rua(a: Vector2, b: Vector2, larg: float, asf: Color, calc: Color) -> void:
 	var dist := a.distance_to(b)
 	var giro := atan2(b.x - a.x, b.y - a.y)
 	var passos := maxi(int(dist / 10.0), 1)
 	for i in passos:
 		var p := a.lerp(b, (i + 0.5) / passos)
-		var y := altura(p.x, p.y)
 		var comp := dist / passos + 0.1
-		caixa(Vector3(p.x, y - 0.3, p.y), Vector3(larg, 0.7, comp), giro, asf, "fosco", false)
 		var lado := Vector2(cos(giro), -sin(giro))
+		var frente := Vector2(sin(giro), cos(giro))
+		var y := -1e9
+		for su in [-0.6, 0.0, 0.6]:
+			for sv in [-0.5, 0.0, 0.5]:
+				var q: Vector2 = p + lado * su * (larg + 6.0) + frente * sv * comp
+				y = maxf(y, altura(q.x, q.y))
+		y += 0.08
+		caixa(Vector3(p.x, y - 0.5, p.y), Vector3(larg, 1.1, comp), giro, asf, "fosco", false)
 		for s in [-1.0, 1.0]:
 			var q = p + lado * s * (larg * 0.5 + 1.5)
-			caixa(Vector3(q.x, y - 0.15, q.y), Vector3(3.0, 0.7, comp), giro, calc, "fosco", false)
+			caixa(Vector3(q.x, y - 0.35, q.y), Vector3(3.0, 1.1, comp), giro, calc, "fosco", false)
 		# faixa central tracejada
 		if i % 2 == 0:
 			caixa(Vector3(p.x, y + 0.06, p.y), Vector3(0.25, 0.02, comp * 0.5), giro, Color("eeeee6"), "fosco", false, false)
@@ -474,6 +526,7 @@ func _porto() -> void:
 	var mar := _direcao_mar(c)
 	var lado := mar.orthogonal()
 	var giro_mar := olhar(Vector2.ZERO, mar)
+	patio(c + mar * 20.0, Vector2(200, 160), deg_to_rad(giro_mar), Color("a7a59c"))
 	# cais: guindastes de frente para a água, armazéns atrás, contêineres no meio
 	var cais := c + mar * 70.0
 	for k in [-1.0, 1.0]:
@@ -564,6 +617,7 @@ func _base() -> void:
 	var mar := _direcao_mar(c)
 	var giro := olhar(Vector2.ZERO, mar)
 	var lado := mar.orthogonal()
+	patio(c, Vector2(180, 180), deg_to_rad(giro), Color("9d9e92"))
 	for k in 4:
 		var p := c - mar * 20.0 + lado * (k - 1.5) * 26.0
 		peca("galpao_tecnico", 0, Vector3(p.x, -1000, p.y), giro + 180.0)
@@ -595,6 +649,7 @@ func _base() -> void:
 
 func _fabrica() -> void:
 	var c := c_of("tanaka")
+	patio(c + Vector2(0, 5), Vector2(240, 200), 0.0, Color("a3a39d"))
 	var gs := [Vector2(-55, -40), Vector2(10, -45), Vector2(-50, 25), Vector2(15, 30)]
 	for i in gs.size():
 		var p: Vector2 = c + gs[i]
