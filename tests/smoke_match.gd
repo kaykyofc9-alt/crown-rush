@@ -39,7 +39,7 @@ func _process(delta: float) -> void:
 		_next_report += 10.0
 		if is_instance_valid(_match):
 			var p := _match.player
-			print("t=%.0f vivos=%d estado=%d hp=%.0f esc=%.0f abates=%d fps=%d draw=%d zona=%s" % [_t, _match.alive_count, p.state, p.health, p.shield, p.kills, Engine.get_frames_per_second(), Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), _match.zone.status_text()])
+			print("t=%.0f vivos=%d estado=%d hp=%.0f esc=%.0f abates=%d fps=%d draw=%d zona=%s proc=%.0fms fis=%.0fms obj=%d nos=%d bots=%.1fms" % [_t, _match.alive_count, p.state, p.health, p.shield, p.kills, Engine.get_frames_per_second(), Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), _match.zone.status_text(), Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, Performance.get_monitor(Performance.PHYSICS_3D_ACTIVE_OBJECTS), Performance.get_monitor(Performance.OBJECT_NODE_COUNT), _match.prof_brains_us / 1000.0])
 	if _t >= _seconds:
 		print("SMOKE_OK frames=%d min_fps=%.0f" % [_frames, _min_fps])
 		get_tree().quit(0)

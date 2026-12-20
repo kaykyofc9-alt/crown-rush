@@ -207,34 +207,70 @@ func _draw() -> void:
 		_text(Vector2(84 * k, s.y - 150 * k), "FPS %d  (%.1f ms)" % [roundi(_fps_smooth), _frame_ms], int(18 * k), Color(0.6, 1, 0.6))
 		_text(Vector2(84 * k, s.y - 128 * k), "draw %d  obj %d" % [Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)], int(15 * k), Color(0.6, 1, 0.6))
 
+var _map_tex: Texture2D
+var _map_tex_checked := false
+
 func _draw_minimap(s: Vector2, k: float) -> void:
 	var size := 170.0 * k
 	var origin := Vector2(s.x - size - 16 * k, 16 * k)
-	var scale := size / arena.rules.map_size
-	var center := origin + Vector2(size, size) * 0.5
-	draw_rect(Rect2(origin, Vector2(size, size)), Color(0.2, 0.55, 0.8, 0.75))
-	draw_circle(center, arena.rules.island_radius * scale * 0.95, Color(0.4, 0.8, 0.45, 0.9))
-	for v in arena.island.village_info:
-		var vp: Vector3 = v.pos
-		draw_circle(center + Vector2(vp.x, vp.z) * scale, 5.0 * k, Color(1, 0.9, 0.7, 0.9))
-	var z := arena.zone
-	draw_arc(center + z.center * scale, z.radius * scale, 0, TAU, 48, Color(0.75, 0.4, 1), 2.0 * k)
-	if z.phase_index >= 0:
-		draw_arc(center + z.next_center * scale, z.next_radius * scale, 0, TAU, 48, Color.WHITE, 1.5 * k)
-	if is_instance_valid(arena.ship):
-		var a := Vector2(arena.ship.start_point.x, arena.ship.start_point.z) * scale + center
-		var b := Vector2(arena.ship.end_point.x, arena.ship.end_point.z) * scale + center
-		draw_line(a, b, Color(1, 0.85, 0.3, 0.7), 1.5 * k)
-		var sp := arena.ship.global_position
-		draw_circle(center + Vector2(sp.x, sp.z) * scale, 4.0 * k, Color(1, 0.85, 0.3))
+	if not _map_tex_checked:
+		_map_tex_checked = true
+		_map_tex = arena.island.minimap_texture()
 	var pp := arena.player.global_position
-	var pc := (center + Vector2(pp.x, pp.z) * scale).clamp(origin, origin + Vector2(size, size))
+	# Janela do minimapa (m): mapa pequeno mostra tudo; mapa grande mostra a região do jogador.
+	var span: float = arena.rules.map_size if arena.rules.map_size <= 800.0 else 900.0
+	var half_map: float = arena.rules.map_size * 0.5
+	var view_c := Vector2.ZERO if span >= arena.rules.map_size else Vector2(pp.x, pp.z)
+	view_c = view_c.clamp(Vector2.ONE * (-half_map + span * 0.5), Vector2.ONE * (half_map - span * 0.5))
+	var scale := size / span
+	var to_px := func(w: Vector2) -> Vector2: return origin + (w - view_c) * scale + Vector2(size, size) * 0.5
+	if _map_tex:
+		var ts := _map_tex.get_size()
+		var src := Rect2((view_c - Vector2(span, span) * 0.5 + Vector2(half_map, half_map)) / arena.rules.map_size * ts, Vector2(span, span) / arena.rules.map_size * ts)
+		draw_texture_rect_region(_map_tex, Rect2(origin, Vector2(size, size)), src)
+	else:
+		draw_rect(Rect2(origin, Vector2(size, size)), Color(0.2, 0.55, 0.8, 0.75))
+		draw_circle(to_px.call(Vector2.ZERO), arena.rules.island_radius * scale * 0.95, Color(0.4, 0.8, 0.45, 0.9))
+		for v in arena.island.village_info:
+			var vp: Vector3 = v.pos
+			draw_circle(to_px.call(Vector2(vp.x, vp.z)), 5.0 * k, Color(1, 0.9, 0.7, 0.9))
+	var z := arena.zone
+	_clip_arc(to_px.call(z.center), z.radius * scale, Color(0.75, 0.4, 1), 2.0 * k, origin, size)
+	if z.phase_index >= 0:
+		_clip_arc(to_px.call(z.next_center), z.next_radius * scale, Color.WHITE, 1.5 * k, origin, size)
+	if is_instance_valid(arena.ship):
+		var a: Vector2 = to_px.call(Vector2(arena.ship.start_point.x, arena.ship.start_point.z))
+		var b: Vector2 = to_px.call(Vector2(arena.ship.end_point.x, arena.ship.end_point.z))
+		var r := Rect2(origin, Vector2(size, size))
+		var cut = Geometry2D.clip_polyline_with_polygon(PackedVector2Array([a, b]), PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]))
+		for seg in cut:
+			draw_polyline(seg, Color(1, 0.85, 0.3, 0.8), 1.5 * k)
+		var sp := arena.ship.global_position
+		var spx: Vector2 = to_px.call(Vector2(sp.x, sp.z))
+		if r.has_point(spx):
+			draw_circle(spx, 4.0 * k, Color(1, 0.85, 0.3))
+	var pc: Vector2 = (to_px.call(Vector2(pp.x, pp.z)) as Vector2).clamp(origin, origin + Vector2(size, size))
 	var yaw := arena.rig.yaw
 	var fwd := Vector2(-sin(yaw), -cos(yaw))
 	var right := Vector2(-fwd.y, fwd.x)
 	draw_colored_polygon(PackedVector2Array([pc + fwd * 8 * k, pc - fwd * 5 * k + right * 5 * k, pc - fwd * 5 * k - right * 5 * k]), Color(1, 0.55, 0.17))
 	draw_rect(Rect2(origin, Vector2(size, size)), Color.WHITE, false, 1.5)
 	_text(origin + Vector2(0, size + 20 * k), arena.island.region_name(pp), int(15 * k))
+
+## Círculo recortado pela moldura do minimapa.
+func _clip_arc(c: Vector2, r: float, col: Color, w: float, origin: Vector2, size: float) -> void:
+	var pts := PackedVector2Array()
+	var rect := Rect2(origin, Vector2(size, size))
+	for i in 65:
+		var p := c + Vector2(cos(TAU * i / 64.0), sin(TAU * i / 64.0)) * r
+		if rect.has_point(p):
+			pts.append(p)
+		else:
+			if pts.size() > 1:
+				draw_polyline(pts, col, w)
+			pts = PackedVector2Array()
+	if pts.size() > 1:
+		draw_polyline(pts, col, w)
 
 # ---------------------------------------------------------------- telas
 func _panel(title: String) -> Array:

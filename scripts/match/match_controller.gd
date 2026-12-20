@@ -16,7 +16,7 @@ var rules: MatchConfig
 var movement: MovementConfig
 var camera_cfg: CameraConfig
 var zone_cfg: ZoneConfig
-var island: IslandBuilder
+var island: GameMap
 var zone: ZoneController
 var effects: Effects
 var ship: DropShip
@@ -48,18 +48,20 @@ func _ready() -> void:
 	autopilot = "--autopilot" in OS.get_cmdline_user_args()
 	_rng.randomize()
 	var seed_value := _rng.randi()
-	rules = load("res://config/match_default.tres")
+	var yamato := Settings.map_id == "yamato"
+	rules = load("res://config/match_yamato.tres" if yamato else "res://config/match_default.tres")
 	movement = load("res://config/movement_default.tres")
 	camera_cfg = load("res://config/camera_default.tres")
-	zone_cfg = load("res://config/zone_default.tres")
+	zone_cfg = load("res://config/zone_yamato.tres" if yamato else "res://config/zone_default.tres")
 	for f in ["faisca_ar", "vespa_smg", "trovao", "agulha", "rojao"]:
 		weapons.append(load("res://resources/weapons/%s.tres" % f))
 	melee = load("res://resources/weapons/martelo.tres")
 
-	_build_environment()
-	island = IslandBuilder.new()
+	var env_sun := _build_environment()
+	island = YamatoMap.new() if yamato else IslandBuilder.new()
 	add_child(island)
 	island.build(rules, seed_value, Settings.quality)
+	island.configure_environment(env_sun[0], env_sun[1], Settings.quality)
 	effects = Effects.new()
 	effects.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(effects)
@@ -77,7 +79,7 @@ func _ready() -> void:
 		_start_ship()
 
 # ---------------------------------------------------------------- cena
-func _build_environment() -> void:
+func _build_environment() -> Array:
 	var env := Environment.new()
 	var sky := Sky.new()
 	var sm := ProceduralSkyMaterial.new()
@@ -117,6 +119,7 @@ func _build_environment() -> void:
 	sun.directional_shadow_max_distance = 40.0 if Settings.quality < 2 else 60.0
 	sun.shadow_blur = 0.0
 	add_child(sun)
+	return [env, sun]
 
 func _spawn_loot() -> void:
 	for p in island.loot_points:
@@ -240,7 +243,7 @@ func drop_inventory(a: Actor) -> void:
 func _spawn_actors(seed_value: int) -> void:
 	var names := BOT_NAMES.duplicate()
 	names.shuffle()
-	player = _make_actor("Kora", true, Color(1.0, 0.54, 0.17))
+	player = _make_actor("Ghost", true, Color(0.36, 0.16, 0.55))
 	for i in rules.bot_count:
 		var a := _make_actor(names[i % names.size()], false, BOT_COLORS[i % BOT_COLORS.size()])
 		var b := BotBrain.new()
@@ -283,9 +286,10 @@ func _build_ui() -> void:
 func _start_ship() -> void:
 	var a := _rng.randf() * TAU
 	var dir := Vector3(cos(a), 0, sin(a))
-	var side := Vector3(-dir.z, 0, dir.x) * _rng.randf_range(-70.0, 70.0)
-	var from := -dir * 380.0 + side + Vector3.UP * rules.ship_height
-	var to := dir * 380.0 + side + Vector3.UP * rules.ship_height
+	var half := rules.map_size * 0.5
+	var side := Vector3(-dir.z, 0, dir.x) * _rng.randf_range(-0.2, 0.2) * half
+	var from := -dir * half * 0.95 + side + Vector3.UP * rules.ship_height
+	var to := dir * half * 0.95 + side + Vector3.UP * rules.ship_height
 	ship = DropShip.new()
 	ship.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(ship)
@@ -306,7 +310,7 @@ func pick_landing(rng: RandomNumberGenerator) -> Vector3:
 		var p: Vector3 = v.pos
 		var r: float = v.radius
 		return p + Vector3(rng.randf_range(-r, r) * 0.6, 0, rng.randf_range(-r, r) * 0.6)
-	return island.random_land_point(rng, 220.0)
+	return island.random_land_point(rng, rules.island_radius * 0.9)
 
 func eject(a: Actor) -> void:
 	if a.state != Actor.State.IN_SHIP:
@@ -433,13 +437,17 @@ func _finish(victory: bool, place: int) -> void:
 	match_ended.emit(victory, place)
 
 # ---------------------------------------------------------------- laço
+var prof_brains_us := 0
 func _physics_process(delta: float) -> void:
+	var t0 := Time.get_ticks_usec()
 	for b in brains:
 		b.update(delta)
+	prof_brains_us = Time.get_ticks_usec() - t0
 	zone.tick_damage(delta, actors)
 
 func _process(delta: float) -> void:
 	match_time += delta
+	island.update_streaming(rig.camera.global_position)
 	# Personagens dentro do balão acompanham o balão.
 	if is_instance_valid(ship):
 		for a in actors:

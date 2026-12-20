@@ -1,5 +1,5 @@
 class_name IslandBuilder
-extends Node3D
+extends GameMap
 ## Gera a Ilha da Coroa por código: terreno, vilas, árvores, pedras e pontos de loot.
 ## Colisores são simplificados (trimesh do terreno, caixas e cilindros).
 
@@ -18,12 +18,11 @@ var grid := 100
 var cell := 6.0
 var half := 300.0
 var heights := PackedFloat32Array()
-var loot_points: Array[Vector3] = []
-var village_info: Array = []
 var _noise := FastNoiseLite.new()
 var _rng := RandomNumberGenerator.new()
 
 func build(p_rules: MatchConfig, seed_value: int, quality: int) -> void:
+	map_name = "Ilha da Coroa"
 	rules = p_rules
 	half = rules.map_size * 0.5
 	cell = rules.map_size / grid
@@ -88,9 +87,6 @@ func height_at(x: float, z: float) -> float:
 	if tx + tz <= 1.0:
 		return h00 + (h10 - h00) * tx + (h01 - h00) * tz
 	return h11 + (h01 - h11) * (1.0 - tx) + (h10 - h11) * (1.0 - tz)
-
-func is_land(x: float, z: float) -> bool:
-	return height_at(x, z) > 1.2
 
 func random_land_point(rng: RandomNumberGenerator, max_r := 230.0) -> Vector3:
 	for k in 40:
@@ -401,9 +397,3 @@ func _wild_loot(count: int) -> void:
 			loot_points.append(p)
 
 ## Nome da região mais próxima (para o HUD).
-func region_name(pos: Vector3) -> String:
-	for v in village_info:
-		var p: Vector3 = v.pos
-		if Vector2(pos.x, pos.z).distance_to(Vector2(p.x, p.z)) < v.radius + 25.0:
-			return v.name
-	return "Ilha da Coroa"

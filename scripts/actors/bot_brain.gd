@@ -114,7 +114,7 @@ func _decide() -> void:
 		var d := sqrt(_rng.randf()) * r2
 		target_pos = Vector3(c2.x + cos(a) * d, 0, c2.y + sin(a) * d)
 		if not arena.island.is_land(target_pos.x, target_pos.z):
-			target_pos = arena.island.random_land_point(_rng, 200.0)
+			target_pos = arena.island.random_land_point(_rng, arena.rules.island_radius * 0.8)
 	mode = Mode.ROAM
 
 # ---------------------------------------------------------------- ação

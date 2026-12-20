@@ -1,0 +1,25 @@
+// Estrada: UV.x de −1 a 1 (largura), UV.y = distância em metros. COLOR.r = 1 asfalto, 0 terra.
+shader_type spatial;
+render_mode diffuse_lambert_wrap, specular_disabled;
+uniform sampler2D ruido : filter_linear_mipmap, repeat_enable;
+uniform vec3 asfalto : source_color = vec3(0.30, 0.31, 0.34);
+uniform vec3 faixa : source_color = vec3(0.95, 0.93, 0.85);
+uniform vec3 terra : source_color = vec3(0.70, 0.55, 0.37);
+varying vec3 mundo;
+void vertex() { mundo = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	vec4 nz = texture(ruido, mundo.xz * 0.12);
+	float u = abs(UV.x);
+	vec3 asf = asfalto * (0.9 + nz.r * 0.2);
+	float centro = step(u, 0.035) * step(fract(UV.y / 9.0), 0.5);
+	float borda = smoothstep(0.84, 0.86, u) * (1.0 - smoothstep(0.9, 0.92, u));
+	asf = mix(asf, faixa, max(centro, borda));
+	vec3 ter = terra * (0.85 + nz.g * 0.3);
+	ter = mix(ter, ter * 0.8, smoothstep(0.25, 0.45, u) * (1.0 - smoothstep(0.55, 0.7, u)));
+	vec3 c = mix(ter, asf, COLOR.r);
+	// borda suave para não parecer fita colada no chão
+	float alfa = 1.0 - smoothstep(0.92, 1.0, u + (nz.b - 0.5) * 0.1 * (1.0 - COLOR.r));
+	ALBEDO = c;
+	ROUGHNESS = 0.95;
+	if (alfa < 0.5) { discard; }
+}

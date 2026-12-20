@@ -8,7 +8,7 @@ signal warning(text: String)
 enum Phase { IDLE, WAIT, SHRINK, DONE }
 
 var config: ZoneConfig
-var island: IslandBuilder
+var island: GameMap
 var center := Vector2.ZERO
 var radius := 320.0
 var next_center := Vector2.ZERO
@@ -23,7 +23,7 @@ var _damage_timer := 0.0
 var _wall: MeshInstance3D
 var _rng := RandomNumberGenerator.new()
 
-func setup(p_config: ZoneConfig, p_island: IslandBuilder, seed_value: int) -> void:
+func setup(p_config: ZoneConfig, p_island: GameMap, seed_value: int) -> void:
 	config = p_config
 	island = p_island
 	_rng.seed = seed_value + 77
@@ -32,7 +32,7 @@ func setup(p_config: ZoneConfig, p_island: IslandBuilder, seed_value: int) -> vo
 	var cyl := CylinderMesh.new()
 	cyl.top_radius = 1.0
 	cyl.bottom_radius = 1.0
-	cyl.height = 420.0
+	cyl.height = 1100.0
 	cyl.radial_segments = 64
 	cyl.rings = 1
 	cyl.cap_top = false
@@ -118,7 +118,7 @@ func _process(delta: float) -> void:
 
 func _update_wall() -> void:
 	if _wall:
-		_wall.position = Vector3(center.x, 60.0, center.y)
+		_wall.position = Vector3(center.x, 300.0, center.y)
 		var r := maxf(radius, 0.5)
 		_wall.scale = Vector3(r, 1.0, r)
 

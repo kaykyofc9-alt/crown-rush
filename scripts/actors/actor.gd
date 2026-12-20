@@ -91,6 +91,7 @@ func setup(p_movement: MovementConfig, p_rules: MatchConfig, p_arena: Node, p_na
 
 # ------------------------------------------------------------------ física
 func _physics_process(delta: float) -> void:
+	_slide_k = 1.0
 	if state == State.IN_SHIP:
 		input.clear_pulses()
 		return
@@ -98,9 +99,19 @@ func _physics_process(delta: float) -> void:
 		velocity.x = 0.0
 		velocity.z = 0.0
 		velocity.y -= movement.gravity * delta
-		move_and_slide()
+		_slide()
 		visual.update_pose(delta, 0.0, true, state, stance, 0.0, false, false, false)
 		return
+	# LOD de simulação: bots longe da câmera (e fora de combate) andam a 30 Hz, com passo dobrado.
+	_tick_parity = not _tick_parity
+	if not is_player and state == State.GROUND and _pose_step() == 0.0 and _hurt_timer <= 0.0:
+		if _tick_parity:
+			_skipped_delta += delta
+			return
+		delta += _skipped_delta
+	_slide_k = delta / get_physics_process_delta_time()
+	_skipped_delta = 0.0
+	_hurt_timer -= delta
 	survived_time += delta
 	rotation.y = yaw
 	match state:
@@ -114,10 +125,45 @@ func _physics_process(delta: float) -> void:
 	if _pickup_timer <= 0.0:
 		_pickup_timer = 0.15
 		_auto_pickup()
-	var hs := Vector2(velocity.x, velocity.z).length()
-	var held := inventory.held()
-	visual.update_pose(delta, hs, is_on_floor(), state, stance, pitch, aiming, not held.is_melee() or input.fire, true)
+	# LOD de animação: longe da câmera a pose é atualizada com menos frequência;
+	# além do alcance de visibilidade do modelo, não é atualizada.
+	_pose_acc += delta
+	var passo := _pose_step()
+	if passo > 0.0 and _pose_acc >= passo:
+		var hs := Vector2(velocity.x, velocity.z).length()
+		var held := inventory.held()
+		visual.update_pose(_pose_acc, hs, is_on_floor(), state, stance, pitch, aiming, not held.is_melee() or input.fire, true)
+		_pose_acc = 0.0
 	input.clear_pulses()
+
+var _pose_acc := 0.0
+var _tick_parity := false
+var _slide_k := 1.0
+## move_and_slide integra com o delta da física; quando o passo foi dobrado, escala a velocidade.
+func _slide() -> void:
+	if _slide_k == 1.0:
+		move_and_slide()
+		return
+	velocity *= _slide_k
+	move_and_slide()
+	velocity /= _slide_k
+var _skipped_delta := 0.0
+var _hurt_timer := 0.0
+## Intervalo entre atualizações de pose (0 = não animar: fora do alcance de visão).
+func _pose_step() -> float:
+	if is_player:
+		return 0.0001
+	var rig = arena.get("rig")
+	if rig == null:
+		return 0.0001
+	var d2 := global_position.distance_squared_to(rig.camera.global_position)
+	if d2 < 35.0 * 35.0:
+		return 0.0001
+	if d2 < 80.0 * 80.0:
+		return 1.0 / 30.0
+	if d2 < 150.0 * 150.0:
+		return 1.0 / 12.0
+	return 0.0
 
 func _sky_move(delta: float) -> void:
 	var dir := _wish_dir()
@@ -132,7 +178,7 @@ func _sky_move(delta: float) -> void:
 	velocity.x = move_toward(velocity.x, target.x, 18.0 * delta)
 	velocity.z = move_toward(velocity.z, target.z, 18.0 * delta)
 	velocity.y = move_toward(velocity.y, -fall, 30.0 * delta)
-	move_and_slide()
+	_slide()
 	var above := global_position.y - ground_height_below()
 	if state == State.SKYDIVE and above < movement.parachute_open_height:
 		state = State.PARACHUTE
@@ -208,7 +254,7 @@ func _ground_move(delta: float) -> void:
 			_jump_hold = 0.0
 	if not on_floor:
 		velocity.y = maxf(velocity.y - movement.gravity * delta, -movement.max_fall_speed)
-	move_and_slide()
+	_slide()
 
 	# Dano de queda.
 	var now_floor := is_on_floor()
@@ -457,6 +503,7 @@ func _melee(w: WeaponInstance) -> void:
 # ------------------------------------------------------------------ vida
 ## Aplica dano (escudo absorve primeiro, exceto zona/queda). Devolve o dano real.
 func take_damage(amount: float, attacker: Actor, headshot: bool, source: String, ignore_shield := false) -> float:
+	_hurt_timer = 4.0
 	if not alive or amount <= 0.0:
 		return 0.0
 	var left := amount

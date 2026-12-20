@@ -1,0 +1,103 @@
+class_name YamatoConstrucoes
+extends Node3D
+## Construções do Yamatō em ladrilhos de 125 m: versão leve de longe (caixas), versão
+## completa perto (carregada em segundo plano). As colisões existem sempre (bots longe da
+## câmera também precisam das paredes).
+const L := preload("res://scripts/yamato/yamato_layout.gd")
+const MK := preload("res://scripts/yamato/kit/materiais_kit.gd")
+const TILE := 125.0
+## Distância (m) para trocar para a versão completa, por qualidade (Baixo..Ultra).
+const PERTO := [170.0, 240.0, 320.0, 420.0]
+const LONGE := [900.0, 1300.0, 1800.0, 2400.0]
+
+var quality := 1
+var dir := ""
+var loot_points: Array[Vector3] = []
+var decor := {}
+var _tiles: Array = []
+var _far := {}       # Vector2i -> MeshInstance3D
+var _near := {}      # Vector2i -> MeshInstance3D
+var _pend := {}      # caminho -> Vector2i
+var _timer := 0.0
+
+func setup(p_dir: String, p_quality: int) -> void:
+	dir = p_dir
+	quality = p_quality
+	var d: Dictionary = FileAccess.open(dir + "construcoes.dat", FileAccess.READ).get_var()
+	_tiles = d.tiles
+	decor = d.decor
+	for p in d.loot:
+		loot_points.append(p)
+	for t in d.far:
+		var mi := MeshInstance3D.new()
+		mi.mesh = MK.aplicar(load(dir + "construcoes/f_%02d_%02d.res" % [t.x, t.y]))
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visibility_range_end = LONGE[quality]
+		add_child(mi)
+		_far[t] = mi
+	_colisoes(d.colisoes)
+
+func _colisoes(cols: Dictionary) -> void:
+	var formas := {}
+	for t in cols:
+		var arr: PackedFloat32Array = cols[t]
+		var corpo := StaticBody3D.new()
+		corpo.collision_layer = 1
+		corpo.name = "Col_%d_%d" % [t.x, t.y]
+		add_child(corpo)
+		for i in range(0, arr.size(), 15):
+			var tam := Vector3(arr[i + 12], arr[i + 13], arr[i + 14])
+			if tam.x < 0.05 or tam.y < 0.05 or tam.z < 0.05:
+				continue
+			var chave := tam.snapped(Vector3.ONE * 0.05)
+			if not formas.has(chave):
+				var b := BoxShape3D.new()
+				b.size = chave
+				formas[chave] = b
+			var cs := CollisionShape3D.new()
+			cs.shape = formas[chave]
+			cs.transform = Transform3D(Basis(Vector3(arr[i], arr[i + 1], arr[i + 2]), Vector3(arr[i + 3], arr[i + 4], arr[i + 5]),
+				Vector3(arr[i + 6], arr[i + 7], arr[i + 8])), Vector3(arr[i + 9], arr[i + 10], arr[i + 11]))
+			corpo.add_child(cs)
+
+func update_streaming(cam: Vector3, high: bool) -> void:
+	_poll()
+	_timer -= get_process_delta_time()
+	if _timer > 0.0:
+		return
+	_timer = 0.25
+	var perto: float = PERTO[quality]
+	for t in _tiles:
+		var rect := Rect2(-L.MAP_SIZE * 0.5 + t.x * TILE, -L.MAP_SIZE * 0.5 + t.y * TILE, TILE, TILE)
+		var p := Vector2(cam.x, cam.z)
+		var q := Vector2(clampf(p.x, rect.position.x, rect.end.x), clampf(p.y, rect.position.y, rect.end.y))
+		var d := p.distance_to(q)
+		var quer := not high and d < perto
+		if quer and not _near.has(t) and not _pend.values().has(t):
+			var caminho := dir + "construcoes/n_%02d_%02d.res" % [t.x, t.y]
+			_pend[caminho] = t
+			ResourceLoader.load_threaded_request(caminho, "", true)
+		elif not quer and _near.has(t) and (high or d > perto + 60.0):
+			_near[t].queue_free()
+			_near.erase(t)
+			if _far.has(t):
+				_far[t].visible = true
+
+func _poll() -> void:
+	for caminho in _pend.keys():
+		var st := ResourceLoader.load_threaded_get_status(caminho)
+		if st == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			continue
+		var t: Vector2i = _pend[caminho]
+		_pend.erase(caminho)
+		if st != ResourceLoader.THREAD_LOAD_LOADED:
+			continue
+		var mi := MeshInstance3D.new()
+		mi.mesh = MK.aplicar(ResourceLoader.load_threaded_get(caminho))
+		add_child(mi)
+		_near[t] = mi
+		if _far.has(t):
+			_far[t].visible = false
+
+func pending() -> bool:
+	return not _pend.is_empty()

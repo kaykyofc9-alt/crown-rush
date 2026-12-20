@@ -5,10 +5,12 @@ extends Node
 signal changed
 
 const PATH := "user://crown_settings.cfg"
-const QUALITY_NAMES := ["Baixo", "Médio", "Alto"]
+const QUALITY_NAMES := ["Baixo", "Médio", "Alto", "Ultra"]
+const MAPS := {"yamato": "Yamatō", "coroa": "Ilha da Coroa"}
 
 var fps_limit := 90           # 60 / 90 / 120
-var quality := 1              # 0 Baixo, 1 Médio, 2 Alto
+var quality := 1              # 0 Baixo, 1 Médio, 2 Alto, 3 Ultra
+var map_id := "yamato"
 var render_scale := 0.85      # escala 3D (0,75 a 1,0)
 var sensitivity := 1.0        # multiplicador do olhar
 var aim_sensitivity := 0.75   # multiplicador ao mirar
@@ -31,6 +33,9 @@ func load_settings() -> void:
 		return
 	fps_limit = int(cfg.get_value("video", "fps_limit", fps_limit))
 	quality = int(cfg.get_value("video", "quality", quality))
+	map_id = str(cfg.get_value("game", "map", map_id))
+	if not MAPS.has(map_id):
+		map_id = "yamato"
 	render_scale = float(cfg.get_value("video", "render_scale", render_scale))
 	show_fps = bool(cfg.get_value("video", "show_fps", show_fps))
 	sensitivity = float(cfg.get_value("controls", "sensitivity", sensitivity))
@@ -43,6 +48,7 @@ func save_settings() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("video", "fps_limit", fps_limit)
 	cfg.set_value("video", "quality", quality)
+	cfg.set_value("game", "map", map_id)
 	cfg.set_value("video", "render_scale", render_scale)
 	cfg.set_value("video", "show_fps", show_fps)
 	cfg.set_value("controls", "sensitivity", sensitivity)
@@ -58,7 +64,7 @@ func apply() -> void:
 	vp.scaling_3d_scale = clampf(render_scale, 0.5, 1.0)
 	# No renderizador Mobile do Godot 4.4 o FSR não está disponível: usa bilinear.
 	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
-	vp.msaa_3d = Viewport.MSAA_2X if quality >= 2 else Viewport.MSAA_DISABLED
+	vp.msaa_3d = Viewport.MSAA_2X if quality >= 3 else Viewport.MSAA_DISABLED
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(master_volume, 0.001)))
 	changed.emit()
 
