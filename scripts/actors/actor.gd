@@ -413,7 +413,8 @@ func _iniciar_deslize() -> void:
 func _deslizar(delta: float, on_floor: bool) -> void:
 	_slide_t -= delta
 	var k := clampf(_slide_t / movement.slide_time, 0.0, 1.0)
-	var vel := lerpf(movement.slide_end_speed, movement.sprint_speed * movement.slide_boost, k * k)
+	# curva k^1,5: mantém a velocidade por mais tempo (deslize ~5,8 m em vez de ~4 m)
+	var vel := lerpf(movement.slide_end_speed, movement.sprint_speed * movement.slide_boost, pow(k, 1.5))
 	velocity.x = _slide_dir.x * vel
 	velocity.z = _slide_dir.z * vel
 	if not on_floor:
