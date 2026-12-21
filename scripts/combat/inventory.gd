@@ -17,6 +17,11 @@ const GRANADA_MAX := 6
 const SEM_CASA := -2
 var granadas := 0
 var granada_slot := SEM_CASA
+## Materiais de construção (índice = DestructiblePiece.MaterialType: madeira, pedra, metal).
+var materiais := [0, 0, 0]
+
+func ganhar_material(tipo: int, n: int) -> void:
+	materiais[tipo] = mini(materiais[tipo] + n, DestruicaoDados.MATERIAL_MAX)
 
 func _init(melee_data: WeaponData) -> void:
 	melee = WeaponInstance.new(melee_data)

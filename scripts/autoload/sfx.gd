@@ -106,6 +106,9 @@ func _sintetizar_tudo() -> void:
 	st["drone_sai"] = _drone_sai()
 	st["nave_motor"] = _nave_motor()
 	st["explosao"] = _explosao()
+	st["construir_madeira"] = _construir(0)
+	st["construir_pedra"] = _construir(1)
+	st["construir_metal"] = _construir(2)
 	st["granada_pino"] = _granada_pino()
 	st["granada_quique"] = _granada_quique()
 	st["alma"] = _alma()
@@ -616,6 +619,25 @@ func _granada_quique() -> AudioStreamWAV:
 	for i in n:
 		var t := float(i) / RATE
 		s[i] = (bp[i] * 1.5 + sin(t * TAU * 420.0) * 0.4) * exp(-t * 40.0) * 0.7
+	return _make(s)
+
+## Peça construída: "tum" de encaixe + timbre do material (tábua oca, pedra seca, chapa
+## metálica com ressonância) e um "vup" curto de subida.
+func _construir(m: int) -> AudioStreamWAV:
+	var n := int(RATE * 0.42)
+	var rz := _ruido(n, 120 + m)
+	var corpo := _passa_faixa(rz, float([520.0, 900.0, 1500.0][m]), float([2.5, 1.4, 6.0][m]), RATE)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var fase := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		fase += (180.0 + 260.0 * minf(t / 0.08, 1.0)) / RATE
+		var vup := sin(fase * TAU) * 0.18 * exp(-t * 18.0)
+		var tum: float = sin(t * TAU * float([140.0, 110.0, 170.0][m])) * exp(-t * 22.0) * 0.7
+		var tim: float = corpo[i] * float([1.6, 1.3, 2.2][m]) * exp(-t * float([26.0, 34.0, 9.0][m]))
+		var anel: float = (sin(t * TAU * 2300.0) + sin(t * TAU * 3410.0) * 0.6) * 0.06 * exp(-t * 7.0) if m == 2 else 0.0
+		s[i] = tanh((vup + tum + tim + anel) * 1.4) * 0.75
 	return _make(s)
 
 # ---------------------------------------------------------------- aeronave

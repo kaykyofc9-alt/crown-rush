@@ -17,6 +17,7 @@ var _look_fingers := {}     # índice -> última posição
 var _look_accum := Vector2.ZERO
 var context_swap := ""      # texto do botão Trocar (vazio = escondido)
 var in_ship := false
+var construindo := false     # modo construir: mostra os botões das peças
 var sprint_lock := false     # botão CORRER: corrida travada (anda para frente sozinho)
 var font: Font
 
@@ -80,6 +81,11 @@ static func layout_padrao() -> Dictionary:
 	add.call("slide", Vector2(-164, -50), 34, "deslizar", Vector2(1, 1))
 	add.call("shoulder", Vector2(-260, 190), 23, "ombro", Vector2(1, 0))
 	add.call("swap", Vector2(0, -175), 40, "TROCAR", Vector2(0.5, 1))
+	add.call("construir", Vector2(-350, -280), 32, "construir", Vector2(1, 1))
+	add.call("b_parede", Vector2(-420, -215), 30, "parede", Vector2(1, 1))
+	add.call("b_rampa", Vector2(-450, -150), 30, "rampa", Vector2(1, 1))
+	add.call("b_piso", Vector2(-440, -85), 30, "piso", Vector2(1, 1))
+	add.call("b_mat", Vector2(-370, -120), 26, "material", Vector2(1, 1))
 	add.call("eject", Vector2(-174, -186), 80, "SALTAR", Vector2(1, 1))
 	# barra de itens (6 casas de 76 px, centrada)
 	for i in 6:
@@ -98,6 +104,8 @@ func _is_visible(name: String) -> bool:
 		return false
 	if name == "swap":
 		return context_swap != ""
+	if name.begins_with("b_"):
+		return construindo
 	return true
 
 func _hit_button(p: Vector2) -> String:

@@ -238,6 +238,11 @@ func golpear_cenario(a: Actor, hit: Dictionary, dano: float, dir: Vector3) -> vo
 		return
 	var mat: String = r.material
 	var cor: Color = r.cor
+	# material de construção para quem golpeou
+	var tipo_mat: int = {"madeira": 0, "pedra": 1, "metal": 2}.get(mat, 1)
+	a.inventory.ganhar_material(tipo_mat, DestruicaoDados.MATERIAL_POR_GOLPE[tipo_mat] + (DestruicaoDados.MATERIAL_AO_DESTRUIR[tipo_mat] if r.destruido else 0))
+	if eu:
+		hud.material_ganho(tipo_mat)
 	if not eu and a.global_position.distance_squared_to(player.global_position) > 60.0 * 60.0:
 		return
 	effects.estilhacos(hit.position, cor, 8 if eu else 4, 3.5, 0.09)
@@ -267,6 +272,10 @@ func _golpear_peca(a: Actor, pc: DestructiblePiece, hit: Dictionary, dano: float
 	if eu:
 		critico = ponto_fraco.golpe(pc, -1, hit.position, hit.normal, get_world_3d().direct_space_state)
 	var feito := pc.take_damage(dano, critico)
+	if not (pc is PecaConstruida):
+		a.inventory.ganhar_material(pc.material_type, DestruicaoDados.MATERIAL_POR_GOLPE[pc.material_type])
+		if eu:
+			hud.material_ganho(pc.material_type)
 	if not eu and a.global_position.distance_squared_to(player.global_position) > 60.0 * 60.0:
 		return
 	var mat: String = ["madeira", "pedra", "metal"][pc.material_type]

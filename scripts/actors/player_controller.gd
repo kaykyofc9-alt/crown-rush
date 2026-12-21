@@ -25,6 +25,14 @@ func _unhandled_input(event: InputEvent) -> void:
 	if Settings.is_touch():
 		return
 	if event is InputEventKey and event.pressed and not event.echo and actor != null:
+		# modo construir: B liga/desliga; dentro dele 1/2/3 escolhem a peça
+		if event.keycode == KEY_B:
+			actor.modo_construir = not actor.modo_construir
+			Sfx.play("ui", -6.0)
+			return
+		if actor.modo_construir and event.keycode in [KEY_1, KEY_2, KEY_3]:
+			actor.peca_construir = event.keycode - KEY_1
+			return
 		match event.keycode:
 			KEY_5:
 				actor.input.switch_to = Inventory.KIT
@@ -54,9 +62,45 @@ static func accel_curve(px: float) -> float:
 	var extra := maxf(a - 3.0, 0.0) * 0.8
 	return signf(px) * (base + extra)
 
+## Fantasma azul (vermelho se não puder) da peça no modo construir.
+var _fantasma: MeshInstance3D
+var _fantasma_mat: StandardMaterial3D
+var _fantasma_chave := ""
+
+func _atualizar_fantasma() -> void:
+	var ativo := actor.modo_construir and actor.alive and actor.state == Actor.State.GROUND
+	if not ativo:
+		if _fantasma:
+			_fantasma.visible = false
+		return
+	if _fantasma == null:
+		_fantasma = MeshInstance3D.new()
+		_fantasma.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_fantasma_mat = StandardMaterial3D.new()
+		_fantasma_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_fantasma_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_fantasma_mat.no_depth_test = false
+		_fantasma.material_override = _fantasma_mat
+		arena.add_child(_fantasma)
+	var forma: int = Construcao.FORMAS[actor.peca_construir]
+	var mat := Construcao.material_para(actor.inventory, actor.material_construir)
+	if mat < 0:
+		mat = actor.material_construir
+	var chave := "%d|%d" % [forma, mat]
+	if chave != _fantasma_chave:
+		_fantasma_chave = chave
+		_fantasma.mesh = DestructiblePiece.malha(forma, mat, 0)
+	var r := Construcao.alvo(actor, forma, actor.input.aim_dir.normalized())
+	var xf: Transform3D = r.xf
+	_fantasma.global_transform = Transform3D(xf.basis, xf * DestructiblePiece._centro_local(forma))
+	var pode: bool = r.ok and Construcao.material_para(actor.inventory, actor.material_construir) >= 0
+	_fantasma_mat.albedo_color = Color(0.3, 0.6, 1.0, 0.42) if pode else Color(1.0, 0.25, 0.2, 0.42)
+	_fantasma.visible = true
+
 func _process(delta: float) -> void:
 	if actor == null:
 		return
+	_atualizar_fantasma()
 	if arena.autopilot:
 		# Piloto automático (testes): a câmera só acompanha o bot.
 		rig.yaw = lerp_angle(rig.yaw, actor.yaw, clampf(delta * 6.0, 0.0, 1.0))
@@ -90,6 +134,15 @@ func _process(delta: float) -> void:
 			inp.reload_pressed = true
 		if touch.pressed("swap"):
 			actor.swap_with_nearest()
+		if touch.pressed("construir"):
+			actor.modo_construir = not actor.modo_construir
+		if actor.modo_construir:
+			for k in 3:
+				if touch.pressed(["b_parede", "b_rampa", "b_piso"][k]):
+					actor.peca_construir = k
+			if touch.pressed("b_mat"):
+				actor.material_construir = (actor.material_construir + 1) % 3
+		touch.construindo = actor.modo_construir
 		if touch.pressed("weapon"):
 			inp.cycle_weapon = true
 		if touch.pressed("aim"):
@@ -133,7 +186,10 @@ func _process(delta: float) -> void:
 		if Input.is_action_just_pressed("slide"):
 			inp.slide_pressed = true
 		if Input.is_action_just_pressed("reload"):
-			inp.reload_pressed = true
+			if actor.modo_construir:
+				actor.material_construir = (actor.material_construir + 1) % 3
+			else:
+				inp.reload_pressed = true
 		if Input.is_action_just_pressed("heal"):
 			inp.switch_to = Inventory.KIT
 		if Input.is_action_just_pressed("interact"):
@@ -141,7 +197,7 @@ func _process(delta: float) -> void:
 		if Input.is_action_just_pressed("shoulder"):
 			rig.shoulder = -rig.shoulder
 		for i in 3:
-			if Input.is_action_just_pressed("slot_%d" % (i + 1)):
+			if Input.is_action_just_pressed("slot_%d" % (i + 1)) and not actor.modo_construir:
 				inp.switch_to = i
 		if Input.is_action_just_pressed("slot_melee"):
 			inp.switch_to = -1

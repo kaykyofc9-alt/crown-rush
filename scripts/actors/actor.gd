@@ -797,11 +797,18 @@ func ground_height_below() -> float:
 # ------------------------------------------------------------------ armas
 func _update_weapon(delta: float) -> void:
 	if input.switch_to != -2:
+		modo_construir = false
 		_select_slot(input.switch_to)
 	if input.cycle_weapon:
+		modo_construir = false
 		_cancel_use()
 		inventory.cycle()
 		_on_weapon_changed()
+	if modo_construir and state == State.GROUND and alive:
+		aiming = false
+		if input.fire_pressed or input.fire:
+			construir_agora()
+		return
 	var w := inventory.held()
 	if w == null:
 		aiming = false
@@ -854,6 +861,28 @@ func _arremessar_granada() -> void:
 	inventory_changed.emit()
 
 var granadas_lancadas := 0
+
+# ------------------------------------------------------------------ construção
+var modo_construir := false
+var peca_construir := 0          # índice em Construcao.FORMAS (parede, rampa, piso)
+var material_construir := 0      # preferido (madeira, pedra, metal)
+var pecas_construidas := 0
+var _build_cd := 0.0
+
+## Levanta a peça escolhida na frente (mesma regra para jogador e bots). true = construiu.
+func construir_agora(forma := -1) -> bool:
+	var agora := Time.get_ticks_msec() / 1000.0
+	if agora < _build_cd or state != State.GROUND:
+		return false
+	var f: int = Construcao.FORMAS[peca_construir] if forma < 0 else forma
+	var dir := input.aim_dir if input.aim_dir.length() > 0.1 else -global_basis.z
+	var pc := Construcao.construir(arena, self, f, dir.normalized(), material_construir)
+	if pc == null:
+		return false
+	_build_cd = agora + DestruicaoDados.INTERVALO_CONSTRUCAO
+	pecas_construidas += 1
+	inventory_changed.emit()
+	return true
 
 ## Larga no chão o que ocupa uma casa da barra (para a granada entrar no lugar).
 func _soltar_casa(casa: int) -> void:

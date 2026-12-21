@@ -148,3 +148,79 @@ func _teste_loot_granada() -> void:
 	await _esperar(0.5)
 	_ok(inv.granadas == 3 and inv.granada_slot == 1, "granadas empilham na mesma casa")
 	await _foto("granada_barra")
+
+func _golpear(alvo: Vector3, n: int) -> void:
+	var w := p.inventory.melee
+	p.inventory.equip(-1)
+	for i in n:
+		p.input.aim_dir = (alvo - p.eye_position()).normalized()
+		w.cooldown = 0.0
+		p._melee(w)
+		p.input.aim_origin = p.eye_position()
+		p.apply_pickaxe_hit()
+		await _esperar(0.12)
+
+func _teste_materiais() -> void:
+	var inv := p.inventory
+	inv.materiais = [0, 0, 0]
+	_por(p, base + Vector3(0, 0, 10))
+	var pc := DestructiblePiece.new()
+	pc.forma = DestructiblePiece.Forma.PAREDE
+	pc.material_type = DestructiblePiece.MaterialType.MADEIRA
+	m.add_child(pc)
+	pc.global_position = base + Vector3(0, 0, 8.6)
+	await _esperar(0.2)
+	await _golpear(pc.centro(), 3)
+	_ok(inv.materiais[0] >= 3 * DestruicaoDados.MATERIAL_POR_GOLPE[0] - 1, "picareta em madeira dá madeira (%d)" % inv.materiais[0])
+	inv.materiais = [DestruicaoDados.MATERIAL_MAX - 2, 0, 0]
+	inv.ganhar_material(0, 50)
+	_ok(inv.materiais[0] == DestruicaoDados.MATERIAL_MAX, "material para no máximo")
+	if is_instance_valid(pc):
+		pc.destroy()
+
+func _teste_construcao() -> void:
+	var inv := p.inventory
+	inv.materiais = [100, 0, 0]
+	var spot := base + Vector3(-8, 0, -8)
+	_por(p, spot)
+	await _esperar(0.3)
+	p.modo_construir = true
+	p.material_construir = 0
+	p.peca_construir = 0
+	p.input.aim_dir = Vector3(0, 0, -1)
+	p._build_cd = 0.0
+	var ok := p.construir_agora()
+	await _esperar(0.1)
+	_ok(ok and inv.materiais[0] == 100 - DestruicaoDados.CUSTO_PECA, "constrói parede e gasta material")
+	var r := Construcao.alvo(p, DestructiblePiece.Forma.PAREDE, Vector3(0, 0, -1))
+	_ok(not r.ok and r.motivo == "ocupado", "não constrói duas peças no mesmo lugar")
+	# parede recém-colocada cresce até a vida máxima
+	var parede: DestructiblePiece = BuildingGridManager.get_piece(r.coords)
+	_ok(parede != null and parede.hp < parede.max_hp, "peça nasce com parte da vida")
+	await _esperar(DestruicaoDados.TEMPO_CONSTRUCAO[0] + 0.3)
+	_ok(parede != null and is_equal_approx(parede.hp, parede.max_hp), "peça cresce até a vida máxima")
+	# bala para na parede
+	var q := PhysicsRayQueryParameters3D.create(p.eye_position(), p.eye_position() + Vector3(0, 0, -6), Actor.LAYER_WORLD)
+	var h := p.get_world_3d().direct_space_state.intersect_ray(q)
+	_ok(not h.is_empty() and h.collider is DestructiblePiece, "parede construída bloqueia tiro")
+	# rampa olhando para outro lado; piso
+	p._build_cd = 0.0
+	p.peca_construir = 1
+	p.input.aim_dir = Vector3(1, 0, 0)
+	_ok(p.construir_agora(), "constrói rampa")
+	p._build_cd = 0.0
+	p.peca_construir = 2
+	p.input.aim_dir = Vector3(-1, 0, 0)
+	_ok(p.construir_agora(), "constrói piso")
+	await _esperar(0.4)
+	m.rig.follow_actor(p)
+	p.input.aim_dir = Vector3(0, -0.2, -1).normalized()
+	p.peca_construir = 0
+	await _esperar(0.3)
+	await _foto("construcao")
+	# sem material: não constrói
+	inv.materiais = [0, 0, 0]
+	p._build_cd = 0.0
+	p.input.aim_dir = Vector3(0, 0, 1)
+	_ok(not p.construir_agora(), "sem material não constrói")
+	p.modo_construir = false

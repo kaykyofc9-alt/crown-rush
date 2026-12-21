@@ -26,6 +26,33 @@ var _fade_dur := 0.3
 var _golpe_t := 0.0
 var _golpe_frac := 1.0
 var _elim_t := -1.0
+var _mat_pulso := [0.0, 0.0, 0.0]
+
+## Pisca o contador do material ganho.
+func material_ganho(tipo: int) -> void:
+	_mat_pulso[tipo] = 0.35
+
+## Contadores de material (à direita da barra) e faixa do modo construir.
+func _draw_materiais(s: Vector2, k: float, p: Actor) -> void:
+	var cores := [Color(0.72, 0.5, 0.27), Color(0.62, 0.62, 0.66), Color(0.55, 0.65, 0.8)]
+	var sw := 76.0 * k
+	var x := s.x * 0.5 + (sw * 6 + 4.0 * k * 5) * 0.5 + 14 * k
+	var y := s.y - 96.0 * k
+	for m in 3:
+		var r := Rect2(Vector2(x, y + m * 25 * k), Vector2(84 * k, 22 * k))
+		var sel: bool = p.modo_construir and Construcao.material_para(p.inventory, p.material_construir) == m
+		draw_rect(r, Color(0, 0, 0, 0.35))
+		var cor: Color = cores[m].lightened(_mat_pulso[m] * 1.5)
+		draw_rect(Rect2(r.position + Vector2(3, 3) * k, Vector2(16, 16) * k), cor)
+		_text(r.position + Vector2(25 * k, 17 * k), str(p.inventory.materiais[m]), int(16 * k), Color(1, 0.9, 0.5) if sel else Color.WHITE)
+		if sel:
+			draw_rect(r, Color(1, 0.8, 0.15), false, 2.0 * k)
+	if p.modo_construir:
+		var nome: String = Construcao.NOMES[p.peca_construir]
+		var txt := "CONSTRUIR: %s  (custa %d)" % [nome, DestruicaoDados.CUSTO_PECA]
+		var w := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, int(19 * k)).x
+		draw_rect(Rect2(Vector2(s.x * 0.5 - w * 0.5 - 12 * k, y - 78 * k), Vector2(w + 24 * k, 30 * k)), Color(0.1, 0.35, 0.75, 0.8))
+		_text(Vector2(s.x * 0.5 - w * 0.5, y - 56 * k), txt, int(19 * k))
 
 func setup(p_arena: MatchController) -> void:
 	arena = p_arena
@@ -125,6 +152,8 @@ func _process(delta: float) -> void:
 	_message_t = maxf(_message_t - delta, 0.0)
 	_fade = maxf(_fade - delta / maxf(_fade_dur, 0.05), 0.0)
 	_golpe_t = maxf(_golpe_t - delta, 0.0)
+	for m in 3:
+		_mat_pulso[m] = maxf(float(_mat_pulso[m]) - delta, 0.0)
 	if arena != null and arena.player != null:
 		_atualizar_alvo()
 	if _elim_t >= 0.0:
@@ -361,6 +390,7 @@ func _draw_status(s: Vector2, k: float, c: Vector2, p: Actor) -> void:
 	_barra_valor(Vector2(x0, y0 + 29 * k), 300 * k, 19 * k, p.health, p.max_health, cor, k)
 
 func _draw_armas(s: Vector2, k: float, p: Actor) -> void:
+	_draw_materiais(s, k, p)
 	var inv := p.inventory
 	var held := inv.held()
 	var raridade := [Color(0.5, 0.5, 0.52), Color(0.25, 0.6, 0.2), Color(0.15, 0.45, 0.85), Color(0.5, 0.2, 0.75), Color(0.85, 0.55, 0.1)]

@@ -221,6 +221,24 @@ static func desenhar(ci: CanvasItem, nome: String, c: Vector2, r: float, cor: Co
 			ci.draw_rect(Rect2(c - Vector2(r * 0.85, r * 0.6), Vector2(r * 1.7, r * 1.2)), cor, false, w)
 			ci.draw_circle(c + Vector2(-r * 0.45, r * 0.25), r * 0.18, cor)
 			ci.draw_circle(c + Vector2(r * 0.45, r * 0.2), r * 0.22, cor)
+		"construir":   # martelo cruzado com tábua
+			ci.draw_rect(Rect2(c + Vector2(-r * 0.7, r * 0.15), Vector2(r * 1.4, r * 0.35)), Color(0.75, 0.52, 0.28))
+			ci.draw_line(c + Vector2(-r * 0.45, -r * 0.6), c + Vector2(r * 0.35, r * 0.2), cor, w * 1.6)
+			ci.draw_rect(Rect2(c + Vector2(-r * 0.75, -r * 0.85), Vector2(r * 0.6, r * 0.32)), cor)
+		"parede":
+			ci.draw_rect(Rect2(c + Vector2(-r * 0.7, -r * 0.6), Vector2(r * 1.4, r * 1.2)), cor, false, w * 1.4)
+			ci.draw_line(c + Vector2(-r * 0.7, 0), c + Vector2(r * 0.7, 0), cor, w)
+			ci.draw_line(c + Vector2(0, -r * 0.6), c + Vector2(0, 0), cor, w)
+		"rampa":
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-r * 0.75, r * 0.55), c + Vector2(r * 0.75, r * 0.55), c + Vector2(r * 0.75, -r * 0.6)]), Color(cor, 0.85))
+		"piso":
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-r * 0.8, r * 0.1), c + Vector2(-r * 0.2, -r * 0.35), c + Vector2(r * 0.8, -r * 0.35), c + Vector2(r * 0.2, r * 0.1)]), Color(cor, 0.85))
+			ci.draw_line(c + Vector2(-r * 0.8, r * 0.1), c + Vector2(-r * 0.8, r * 0.3), cor, w)
+			ci.draw_line(c + Vector2(r * 0.2, r * 0.1), c + Vector2(r * 0.2, r * 0.3), cor, w)
+		"material":   # três cubinhos (madeira, pedra, metal)
+			for i in 3:
+				var cc: Color = [Color(0.72, 0.5, 0.27), Color(0.62, 0.62, 0.66), Color(0.55, 0.65, 0.8)][i]
+				ci.draw_rect(Rect2(c + Vector2(-r * 0.75 + i * r * 0.52, -r * 0.2 - (r * 0.25 if i == 1 else 0.0)), Vector2(r * 0.45, r * 0.45)), cc)
 		"granada":   # granada verde com faixa amarela, alça e argola
 			ci.draw_circle(c + Vector2(0, r * 0.15), r * 0.6, Color(0.36, 0.5, 0.22))
 			ci.draw_rect(Rect2(c + Vector2(-r * 0.6, r * 0.05), Vector2(r * 1.2, r * 0.2)), Color(1.0, 0.8, 0.15))

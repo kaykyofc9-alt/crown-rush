@@ -21,3 +21,21 @@ const ATRASO_DOMINO := 0.05
 const MAX_VISITAS_BFS := 4096
 ## Torres de vigia de madeira espalhadas pelo mapa.
 const TORRES_NO_MAPA := 8
+
+# ---------------------------------------------------------------- materiais e construção
+## Material ganho por golpe de picareta (índice = MaterialType: MADEIRA, PEDRA, METAL).
+const MATERIAL_POR_GOLPE := [7, 6, 5]
+## Bônus ao derrubar o objeto inteiro.
+const MATERIAL_AO_DESTRUIR := [20, 15, 12]
+## Máximo de cada material no inventário.
+const MATERIAL_MAX := 500
+## Custo de cada peça construída (qualquer material).
+const CUSTO_PECA := 10
+## Tempo (s) para a peça construída chegar à vida máxima (madeira rápida, metal lento).
+const TEMPO_CONSTRUCAO := [1.0, 1.8, 2.6]
+## Vida inicial da peça recém-colocada (fração da máxima).
+const VIDA_INICIAL := 0.35
+## Intervalo mínimo entre duas peças do mesmo construtor (s).
+const INTERVALO_CONSTRUCAO := 0.22
+## Limite de peças construídas no mapa (celular): acima disso, as mais antigas somem.
+const MAX_PECAS_CONSTRUIDAS := 260
