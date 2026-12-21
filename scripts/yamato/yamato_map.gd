@@ -24,6 +24,10 @@ var _far: Array = []         # MeshInstance3D por bloco de 1 km
 var _near_nodes: Array = []  # Node3D por bloco de 1 km (filhos = blocos de 250 m)
 var _near_state: Array = []  # 0 = longe, 1 = carregando, 2 = perto
 var _pending: Dictionary = {} # caminho -> [bloco, cx, cz]
+var _em_carga := {}
+var _falhou := {}
+const CARGAS_SIMULTANEAS := 4
+const MALHAS_POR_QUADRO := 2
 var _timer := 0.0
 var _content: YamatoContent
 
@@ -46,6 +50,9 @@ func build(_rules: MatchConfig, _seed_value: int, p_quality: int) -> void:
 	_content = YamatoContent.new()
 	add_child(_content)
 	_content.setup(self, quality)
+	for cena in _content.construcoes.locais:
+		village_info.append({"name":cena.registro.nome, "pos":cena.global_position,
+			"radius":36.0, "id":cena.tipo})
 	loot_points = _content.loot_points.duplicate()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = _seed_value
@@ -102,10 +109,26 @@ func random_land_point(rng: RandomNumberGenerator, max_r := 230.0) -> Vector3:
 	for k in 60:
 		var x := rng.randf_range(-lim, lim)
 		var z := rng.randf_range(-lim, lim)
-		if Vector2(x, z).length() <= max_r and is_land(x, z) and height_at(x, z) < 150.0:
+		if Vector2(x, z).length() <= max_r and is_land(x, z) and height_at(x, z) < 150.0 and not _lote_reservado(Vector2(x, z)):
 			return Vector3(x, height_at(x, z), z)
 	var c: Vector3 = village_info[0].pos
 	return c
+
+func _lote_reservado(p: Vector2) -> bool:
+	for cena in _content.construcoes.locais:
+		if cena.registro.lote.grow(10.0).has_point(p):
+			return true
+	return false
+
+func rota_local(inicio: Vector3, fim: Vector3, loot: bool) -> PackedVector3Array:
+	for cena in _content.construcoes.locais:
+		var r: Rect2 = cena.registro.lote
+		if not r.has_point(Vector2(inicio.x, inicio.z)) and not (loot and r.has_point(Vector2(fim.x, fim.z))):
+			continue
+		var pontos: PackedVector3Array = cena.rotas.caminho(cena.to_local(inicio), cena.to_local(fim), loot)
+		if not pontos.is_empty():
+			return cena.global_transform * pontos
+	return PackedVector3Array()
 
 # ---------------------------------------------------------------- materiais
 func _make_materials() -> void:
@@ -172,6 +195,8 @@ func _block_rect(b: int) -> Rect2:
 
 func update_streaming(cam: Vector3) -> void:
 	_poll_pending()
+	if _content.construcoes.pending():
+		_content.construcoes._poll(1)
 	_timer -= get_process_delta_time()
 	if _timer > 0.0:
 		return
@@ -203,7 +228,6 @@ func _request_block(b: int) -> void:
 				continue
 			any = true
 			_pending[path] = [b, cx, cz]
-			ResourceLoader.load_threaded_request(path, "", true)
 	if not any:
 		_near_state[b] = 2
 		_near_nodes[b].visible = true
@@ -212,13 +236,29 @@ func _request_block(b: int) -> void:
 func _poll_pending() -> void:
 	if _pending.is_empty():
 		return
+	# Na descida podem entrar quatro blocos de 16 malhas ao mesmo tempo.
+	# Manter o terreno distante até o último setor de cada bloco ficar pronto.
 	var done_blocks := {}
+	var montadas := 0
 	for path in _pending.keys():
+		if montadas >= MALHAS_POR_QUADRO:
+			break
+		if not _em_carga.has(path):
+			if _em_carga.size() >= CARGAS_SIMULTANEAS:
+				break
+			if ResourceLoader.load_threaded_request(path, "", false) != OK:
+				var bloco: int = _pending[path][0]
+				_falhou[bloco] = true
+				done_blocks[bloco] = true
+				_pending.erase(path)
+				continue
+			_em_carga[path] = true
 		var st := ResourceLoader.load_threaded_get_status(path)
 		if st == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 			continue
 		var info: Array = _pending[path]
 		_pending.erase(path)
+		_em_carga.erase(path)
 		if st == ResourceLoader.THREAD_LOAD_LOADED:
 			var mesh: Mesh = ResourceLoader.load_threaded_get(path)
 			var mi := MeshInstance3D.new()
@@ -226,6 +266,9 @@ func _poll_pending() -> void:
 			mi.name = "B_%d_%d" % [info[1], info[2]]
 			_apply_materials(mi)
 			_near_nodes[info[0]].add_child(mi)
+			montadas += 1
+		else:
+			_falhou[info[0]] = true
 		done_blocks[info[0]] = true
 	for b in done_blocks:
 		var still := false
@@ -234,6 +277,9 @@ func _poll_pending() -> void:
 				still = true
 		if not still and _near_state[b] == 1:
 			_near_state[b] = 2
+			if _falhou.erase(b):
+				push_warning("Setor incompleto, mantendo terreno distante no bloco %d" % b)
+				continue
 			_near_nodes[b].visible = true
 			_far[b].visible = false
 

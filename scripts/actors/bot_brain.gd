@@ -27,6 +27,10 @@ var _last_pos := Vector3.ZERO
 var _aim_error := Vector3.ZERO
 var _aim_error_timer := 0.0
 var _crouch_timer := 0.0
+var _rota := PackedVector3Array()
+var _passo := 0
+var _destino := Vector3.INF
+var _modo_rota := Mode.SHIP
 
 func setup(p_actor: Actor, p_arena: Node, seed_value: int) -> void:
 	actor = p_actor
@@ -129,6 +133,7 @@ func _act(delta: float) -> void:
 			if actor.using_item() == "":
 				inp.heal_pressed = true
 		Mode.FIGHT:
+			_destino = Vector3.INF
 			_fight(delta)
 		_:
 			_go_to(target_pos, delta, mode == Mode.ZONE)
@@ -146,6 +151,30 @@ func _face(dir: Vector3) -> void:
 func _go_to(goal: Vector3, delta: float, hurry: bool) -> void:
 	var inp := actor.input
 	var pos := actor.global_position
+	if goal != _destino or mode != _modo_rota:
+		_destino = goal
+		_modo_rota = mode
+		_passo = 0
+		if arena.island is YamatoMap:
+			_rota = arena.island.rota_local(pos, goal, mode == Mode.LOOT)
+	while _passo < _rota.size():
+		var trecho := _rota[_passo] - pos
+		if trecho.length_squared() < 0.35 * 0.35:
+			_passo += 1
+			continue
+		trecho.y = 0
+		# Curvas curtas e escadas: não desviar do corrimão nem saltar a rampa.
+		actor.yaw = atan2(-trecho.x, -trecho.z)
+		actor.pitch = 0
+		inp.move = Vector2(0, 0.5 if trecho.length_squared() < 1.0 else 1.0)
+		inp.sprint = false
+		inp.aim_origin = actor.eye_position()
+		inp.aim_dir = -actor.global_basis.z
+		if _passo == 0 and trecho.length_squared() > 25.0:
+			_avoid_and_unstick(delta)
+		else:
+			_unstick(delta)
+		return
 	var to := goal - pos
 	to.y = 0.0
 	if to.length() < 1.0:
@@ -179,6 +208,11 @@ func _avoid_and_unstick(delta: float) -> void:
 		if alto and space.intersect_ray(q):
 			actor.yaw += 1.2 * _strafe
 			inp.move = Vector2(_strafe * 0.6, 0.6)
+	_unstick(delta)
+
+func _unstick(delta: float) -> void:
+	var inp := actor.input
+	var pos := actor.global_position
 	_stuck_timer += delta
 	if _stuck_timer > 1.5:
 		if pos.distance_to(_last_pos) < 0.8 and inp.move.length() > 0.1:
@@ -187,6 +221,7 @@ func _avoid_and_unstick(delta: float) -> void:
 			inp.jump_held = true
 			actor.yaw += PI * 0.5 * _strafe
 			target_pickup = null
+			_destino = Vector3.INF
 		_last_pos = pos
 		_stuck_timer = 0.0
 

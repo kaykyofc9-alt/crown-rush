@@ -1,7 +1,7 @@
 extends SceneTree
 ## Gerador offline do mapa Yamatō. Salva tudo em res://maps/yamato/ (o jogo só carrega).
 ## Uso: godot_console --headless --path . --script res://tools/yamato/gerar_yamato.gd -- <etapas>
-## Etapas: relevo, vegetacao, construcoes, nav, tudo
+## Etapas: relevo, vegetacao, construcoes, locais, nav, tudo
 const L := preload("res://scripts/yamato/yamato_layout.gd")
 const Relevo := preload("res://tools/yamato/gerar_relevo.gd")
 const DIR := "res://maps/yamato/"
@@ -28,10 +28,17 @@ func _initialize() -> void:
 	if tudo or "construcoes" in etapas:
 		print("Construções...")
 		_etapa("res://tools/yamato/gerar_construcoes.gd", [DIR])
+	if tudo or "construcoes" in etapas or "vegetacao" in etapas or "locais" in etapas:
+		_etapa("res://tools/yamato/gerar_locais.gd", [DIR])
 	if tudo or "nav" in etapas:
 		print("Navegação...")
 		_etapa("res://tools/yamato/gerar_nav.gd", [DIR])
 	print("Pronto em %.1f s" % ((Time.get_ticks_msec() - t0) / 1000.0))
+	# A etapa isolada de lotes pode acabar antes do autoload de áudio.
+	var sfx := root.get_node_or_null("Sfx")
+	var limite := Time.get_ticks_msec() + 5000
+	while sfx and sfx.stream("espalhar") == null and Time.get_ticks_msec() < limite:
+		await process_frame
 	quit()
 
 func _etapa(caminho: String, args: Array) -> void:

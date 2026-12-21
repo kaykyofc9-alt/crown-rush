@@ -13,6 +13,8 @@ const LONGE := [900.0, 1300.0, 1800.0, 2400.0]
 var quality := 1
 var dir := ""
 var loot_points: Array[Vector3] = []
+var locais: Array[Node3D] = []
+var municao := {}
 var decor := {}
 var carros := PackedFloat32Array()
 var _tiles: Array = []
@@ -38,6 +40,18 @@ func setup(p_dir: String, p_quality: int) -> void:
 		add_child(mi)
 		_far[t] = mi
 	_colisoes(d.colisoes)
+	for registro in d.locais:
+		var cena: Node3D = load("res://scenes/buildings/%s.tscn" % registro.tipo).instantiate()
+		cena.position = registro.pos
+		cena.rotation.y = registro.giro
+		add_child(cena)
+		cena.registrar(registro, LONGE[quality])
+		locais.append(cena)
+		for p: Vector3 in cena.loot:
+			var mundo := cena.to_global(p)
+			loot_points.append(mundo)
+			# Nas salas, deixar a munição ao longo do corredor, longe da parede.
+			municao[mundo] = cena.to_global(p + Vector3(0, 0, 0.75))
 
 ## Colisões das construções direto no servidor de física (sem nós): ~12 mil caixas
 ## viram poucos corpos estáticos. Bem mais rápido para carregar e mais leve na partida.
@@ -74,7 +88,10 @@ func _exit_tree() -> void:
 	_corpos.clear()
 
 func update_streaming(cam: Vector3, high: bool) -> void:
-	_poll()
+	# O mapa já limita a frequência. Atualizar inclusive no preload de um salto
+	# de câmera, antes da cadência mais lenta dos ladrilhos.
+	for cena in locais:
+		cena.atualizar_visibilidade(cam, high, LONGE[quality])
 	_timer -= get_process_delta_time()
 	if _timer > 0.0:
 		return
@@ -86,17 +103,19 @@ func update_streaming(cam: Vector3, high: bool) -> void:
 		var q := Vector2(clampf(p.x, rect.position.x, rect.end.x), clampf(p.y, rect.position.y, rect.end.y))
 		var d := p.distance_to(q)
 		var quer := not high and d < perto
-		if quer and not _near.has(t) and not _pend.values().has(t):
+		if quer and not _near.has(t):
 			var caminho := dir + "construcoes/n_%02d_%02d.res" % [t.x, t.y]
+			if _pend.has(caminho):
+				continue
 			_pend[caminho] = t
-			ResourceLoader.load_threaded_request(caminho, "", true)
+			ResourceLoader.load_threaded_request(caminho, "", false)
 		elif not quer and _near.has(t) and (high or d > perto + 60.0):
 			_near[t].queue_free()
 			_near.erase(t)
 			if _far.has(t):
 				_far[t].visible = true
 
-func _poll() -> void:
+func _poll(limite := 32) -> void:
 	for caminho in _pend.keys():
 		var st := ResourceLoader.load_threaded_get_status(caminho)
 		if st == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
@@ -111,6 +130,9 @@ func _poll() -> void:
 		_near[t] = mi
 		if _far.has(t):
 			_far[t].visible = false
+		limite -= 1
+		if limite <= 0:
+			break
 
 func pending() -> bool:
 	return not _pend.is_empty()

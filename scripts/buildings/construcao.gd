@@ -8,6 +8,21 @@ var dados: Dictionary
 var loot: Array[Vector3] = []
 var cobertura: Array[Vector3] = []
 var _gerado: Node3D
+var registro: Dictionary
+var rotas := preload("res://scripts/buildings/rotas.gd").new()
+var _interior: Node3D
+
+func registrar(local: Dictionary, alcance: float) -> void:
+	registro = local
+	rotas.montar(tipo, dados)
+	_gerado.get_node(KitConstrucao.CASCA).visibility_range_end = alcance
+	_interior.visible = false
+
+func atualizar_visibilidade(cam: Vector3, alto: bool, alcance: float) -> void:
+	var dist := cam.distance_squared_to(global_position)
+	visible = dist < alcance * alcance
+	var limite := KitConstrucao.MOBILIA + (6.0 if _interior.visible else 0.0)
+	_interior.visible = not alto and dist < limite * limite
 
 func _ready() -> void:
 	construir()
@@ -24,6 +39,7 @@ func construir() -> void:
 	_gerado.name = "Construcao"
 	add_child(_gerado)
 	var interior := Node3D.new()
+	_interior = interior
 	interior.name = "Interior"
 	_gerado.add_child(interior)
 	for chave in dados.malhas:

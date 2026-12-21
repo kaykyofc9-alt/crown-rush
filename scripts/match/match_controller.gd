@@ -146,11 +146,18 @@ func _build_environment() -> Array:
 	return [env, sun]
 
 func _spawn_loot() -> void:
+	var internos: Dictionary = island._content.construcoes.municao if island is YamatoMap else {}
 	for p in island.loot_points:
+		var primeiro := _all_pickups.size()
 		if _rng.randf() < rules.chest_chance:
 			_spawn_bau(p)
+			if internos.has(p):
+				Toon.set_range(_baus[-1], KitConstrucao.MOBILIA)
 		else:
-			_random_loot(p)
+			_random_loot(p, internos.get(p, p + Vector3(0.9, 0, 0.3)))
+			if internos.has(p):
+				for i in range(primeiro, _all_pickups.size()):
+					Toon.set_range(_all_pickups[i], KitConstrucao.MOBILIA)
 
 # ---------------------------------------------------------------- baús
 func _spawn_bau(p: Vector3) -> void:
@@ -412,12 +419,12 @@ func _fechar_sala() -> void:
 func voltar() -> void:
 	hud.toggle_pause()
 
-func _random_loot(p: Vector3) -> void:
+func _random_loot(p: Vector3, municao: Vector3) -> void:
 	var r := _rng.randf()
 	if r < 0.45:
 		var w := _pick_weapon()
 		spawn_weapon_pickup(w, p)
-		_spawn_item(LootPickup.Kind.AMMO, _ammo_amount(w.ammo_type), p + Vector3(0.9, 0, 0.3), w.ammo_type)
+		_spawn_item(LootPickup.Kind.AMMO, _ammo_amount(w.ammo_type), municao, w.ammo_type)
 	elif r < 0.68:
 		var t := _rng.randi_range(1, 4)
 		_spawn_item(LootPickup.Kind.AMMO, _ammo_amount(t), p, t)

@@ -20,12 +20,9 @@ var quality := 1
 var _dados := {}             # especie -> PackedFloat32Array
 var _malha_perto := {}
 var _malha_longe := {}
-var _mat_tronco: ShaderMaterial
-var _mat_folhas: ShaderMaterial
 var _longe := {}             # Vector2i(area) -> {especie: MultiMesh}
 var _cel := {}               # Vector2i(célula) -> [[especie, área, índice_no_mm, Transform3D, tom], ...]
 var _ativas := {}            # Vector2i(célula) -> Node3D
-var _timer := 0.0
 ## Árvores/pedras destruídas (chave "cx_cz_i") e vida das atingidas.
 var _quebradas := {}
 var _vida := {}
@@ -34,30 +31,21 @@ const COR := {"folhosa": Color(0.45, 0.3, 0.18), "sakura": Color(0.95, 0.6, 0.75
 	"conifera": Color(0.42, 0.28, 0.16), "bambu": Color(0.55, 0.75, 0.3), "pedra": Color(0.55, 0.55, 0.58)}
 
 func setup(dir: String, p_quality: int, extra := {}) -> void:
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	quality = p_quality
 	_dados = FileAccess.open(dir + "vegetacao.dat", FileAccess.READ).get_var()
 	for e in extra:
 		if _dados.has(e):
 			_dados[e].append_array(extra[e])
-	var sh := load("res://shaders/yamato_folhagem.gdshader")
-	_mat_tronco = ShaderMaterial.new()
-	_mat_tronco.shader = sh
-	_mat_tronco.set_shader_parameter("balanca", false)
-	_mat_tronco.set_shader_parameter("translucidez", 0.0)
-	_mat_tronco.set_shader_parameter("brilho_proprio", 0.08)
-	_mat_folhas = ShaderMaterial.new()
-	_mat_folhas.shader = sh
-	_mat_folhas.set_shader_parameter("vento", 0.0 if quality == 0 else 1.0)
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://scripts/yamato/vegetacao.gdshader")
+	mat.set_shader_parameter("vento", 0.0 if quality == 0 else 1.0)
 	for e in Veg.ESPECIES:
 		_malha_perto[e] = load(dir + "veg/%s_perto.res" % e)
 		_malha_longe[e] = load(dir + "veg/%s_longe.res" % e)
 		for m: Mesh in [_malha_perto[e], _malha_longe[e]]:
-			for s in m.get_surface_count():
-				m.surface_set_material(s, _material(m, s))
+			m.surface_set_material(0, mat)
 	_montar_longe()
-
-func _material(m: Mesh, s: int) -> Material:
-	return _mat_folhas if m.surface_get_name(s) == "folhas" else _mat_tronco
 
 func _tom(especie: String, t: float) -> Color:
 	var d := (t - 0.5) * 0.22
@@ -113,10 +101,10 @@ func _montar_longe() -> void:
 			_longe[a][e] = mm
 
 func update_streaming(cam: Vector3, high: bool) -> void:
-	_timer -= get_process_delta_time()
-	if _timer > 0.0:
+	# O YamatoMap já chama a cada 0,2 s. Um segundo timer baseado no delta
+	# de um único quadro atrasava a ativação dos troncos por vários segundos.
+	if high and _ativas.is_empty():
 		return
-	_timer = 0.25
 	var raio: float = RAIO_PERTO[quality]
 	var quer := {}
 	if not high:
@@ -132,16 +120,16 @@ func update_streaming(cam: Vector3, high: bool) -> void:
 	for c in _ativas.keys():
 		if not quer.has(c):
 			_desativar(c)
-	# no máximo 3 células novas por vez (o resto vem 0,05 s depois): no mergulho rápido
-	# muitas células entravam no mesmo quadro e davam pico de memória/CPU no celular
-	var novas := 0
+	# Priorizar a célula do jogador e amortizar as vizinhas durante a descida.
+	var novas: Array[Vector2i] = []
 	for c in quer:
 		if not _ativas.has(c) and _cel.has(c):
-			if novas >= 3:
-				_timer = 0.05
-				break
-			_ativar(c)
-			novas += 1
+			novas.append(c)
+	if novas.size() > 2:
+		var centro := (Vector2(cam.x,cam.z) + Vector2.ONE * L.MAP_SIZE * 0.5) / CELULA - Vector2.ONE * 0.5
+		novas.sort_custom(func(a,b): return centro.distance_squared_to(Vector2(a)) < centro.distance_squared_to(Vector2(b)))
+	for i in mini(2, novas.size()):
+		_ativar(novas[i])
 
 func _ativar(c: Vector2i) -> void:
 	var no := Node3D.new()

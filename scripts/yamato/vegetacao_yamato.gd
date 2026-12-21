@@ -3,7 +3,7 @@ extends RefCounted
 ## Truque principal: a normal das folhas aponta para fora do CENTRO DA COPA (não de cada
 ## bolha), então a luz desliza macia pela copa inteira, mesmo com poucos triângulos.
 ## Cada espécie gera duas malhas: "perto" (~600–900 triângulos) e "longe" (~40–80).
-## Superfície 0 = tronco (material "tronco"), superfície 1 = folhas (material "folhas").
+## Uma superfície por espécie. O alfa do vértice marca folhas (1) ou partes rígidas (0).
 
 const ESPECIES := ["folhosa", "sakura", "pinheiro", "conifera", "bambu", "arbusto", "pedra"]
 
@@ -35,26 +35,14 @@ static func raio_tronco(especie: String) -> float:
 class Construtor:
 	static var _ico_cache := {}
 	var rng := RandomNumberGenerator.new()
-	var tronco := SurfaceTool.new()
-	var folhas := SurfaceTool.new()
-	var tem_tronco := false
-	var tem_folhas := false
+	var superficie := SurfaceTool.new()
 
 	func _init() -> void:
-		tronco.begin(Mesh.PRIMITIVE_TRIANGLES)
-		folhas.begin(Mesh.PRIMITIVE_TRIANGLES)
+		superficie.begin(Mesh.PRIMITIVE_TRIANGLES)
 
 	func fechar() -> ArrayMesh:
-		var m := ArrayMesh.new()
-		if tem_tronco:
-			tronco.index()
-			tronco.commit(m)
-			m.surface_set_name(m.get_surface_count() - 1, "tronco")
-		if tem_folhas:
-			folhas.index()
-			folhas.commit(m)
-			m.surface_set_name(m.get_surface_count() - 1, "folhas")
-		return m
+		superficie.index()
+		return superficie.commit()
 
 	# ------------------------------------------------------------ primitivas
 	## Icosfera unitária subdividida (cache por nível).
@@ -94,7 +82,6 @@ class Construtor:
 	## Bolha de folhas: elipsoide irregular. "centro_copa" orienta a normal (copa macia).
 	func bolha(c: Vector3, raio: Vector3, sub: int, centro_copa: Vector3, base: Color, topo: Color,
 			escuro: Color, altura_copa: Vector2, mistura := 0.75) -> void:
-		tem_folhas = true
 		var d := ico(sub)
 		var vs: Array = d[0]
 		var fs: Array = d[1]
@@ -114,13 +101,12 @@ class Construtor:
 				cor = escuro.lerp(cor, clampf(oclusao + t * 0.3, 0.0, 1.0))
 				tri.append([p, n, cor])
 			for v in tri:
-				folhas.set_normal(v[1])
-				folhas.set_color(v[2])
-				folhas.add_vertex(v[0])
+				superficie.set_normal(v[1])
+				superficie.set_color(v[2])
+				superficie.add_vertex(v[0])
 
 	## Cilindro afunilado entre a e b (tronco/galho), com leve curvatura.
 	func galho(a: Vector3, b: Vector3, ra: float, rb: float, lados: int, cor_a: Color, cor_b: Color, curva := Vector3.ZERO, segs := 3) -> void:
-		tem_tronco = true
 		var pts: Array[Vector3] = []
 		for s in segs + 1:
 			var t := float(s) / segs
@@ -142,13 +128,12 @@ class Construtor:
 				var n1 := x * cos(a1) + z * sin(a1)
 				var q := [[p0 + n0 * r0, n0, c0], [p0 + n1 * r0, n1, c0], [p1 + n0 * r1, n0, c1], [p1 + n1 * r1, n1, c1]]
 				for k in [0, 2, 1, 1, 2, 3]:
-					tronco.set_normal(q[k][1])
-					tronco.set_color(q[k][2])
-					tronco.add_vertex(q[k][0])
+					superficie.set_normal(q[k][1])
+					superficie.set_color(Color(q[k][2], 0.0))
+					superficie.add_vertex(q[k][0])
 
 	## Cone de conífera (saia) com borda caída; normais "infladas" para fora.
 	func cone(base_y: float, topo_y: float, raio: float, lados: int, eixo_c: Vector3, cor_b: Color, cor_t: Color) -> void:
-		tem_folhas = true
 		var fase := rng.randf() * TAU
 		for i in lados:
 			var a0 := TAU * i / lados + fase
@@ -168,9 +153,9 @@ class Construtor:
 					var cor := cor_b.lerp(cor_t, t)
 					if p.y < base_y:
 						cor = cor.darkened(0.25)
-					folhas.set_normal(n)
-					folhas.set_color(cor)
-					folhas.add_vertex(p)
+					superficie.set_normal(n)
+					superficie.set_color(cor)
+					superficie.add_vertex(p)
 
 	# ------------------------------------------------------------ espécies
 	func folhosa(longe: bool, sakura: bool) -> void:
@@ -294,7 +279,6 @@ class Construtor:
 
 	## Pedra cartoon: facetas largas, topo com musgo.
 	func pedra(longe: bool) -> void:
-		tem_tronco = true
 		var d := ico(0 if longe else 1)
 		var vs: Array = d[0]
 		var fs: Array = d[1]
@@ -313,6 +297,6 @@ class Construtor:
 				var cor := cinza.lerp(claro, clampf(n.y * 0.5 + 0.4, 0.0, 1.0))
 				if n.y > 0.75 and p.y > 0.4:
 					cor = musgo
-				tronco.set_normal(n.lerp(p.normalized(), 0.3).normalized())
-				tronco.set_color(cor)
-				tronco.add_vertex(p)
+				superficie.set_normal(n.lerp(p.normalized(), 0.3).normalized())
+				superficie.set_color(Color(cor, 0.0))
+				superficie.add_vertex(p)

@@ -278,7 +278,8 @@ func _castelo() -> void:
 	piso(U*base,26,22,PEDRA)
 	for i in 4:
 		var b := Basis(U,i*PI/2)
-		_pedras(b.z*(10.75 if i%2==0 else 12.75),b,26 if i%2==0 else 22,base)
+		# Enterrar o rodapé da muralha mesmo com a folga entre piso e terreno.
+		_pedras(b.z*(10.75 if i%2==0 else 12.75)-U*0.1,b,26 if i%2==0 else 22,base+0.1)
 	for s: float in LADOS:
 		_pedras(Vector3(s*7.86,base,10.55),ID,10.28,1.05)
 		corrimao(Vector3(s*12.65,base,-10.55),Vector3(s*12.65,base,10.55),madeira)
@@ -328,6 +329,8 @@ func _castelo() -> void:
 				disco(p+U*0.625+X*s*0.36,0.11,0.22,OSSO)
 		ponto(Vector3(-2.35,y,-1.96))
 		ponto(Vector3(1.4,y,2.15))
+		if i < 2:
+			ponto(Vector3(-7.25,y,-1.96))
 		ponto(Vector3(-2.55,y,2.9),true)
 		lote = FINO
 	var topo := base+3*H+3.24
