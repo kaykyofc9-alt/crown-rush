@@ -753,6 +753,19 @@ func spawn_tiro(atirador: Actor, d: WeaponData, cano: Vector3, dir: Vector3) -> 
 	var lado := dir.cross(Vector3.UP).normalized()
 	effects.tiro.tiro(cano, dir, lado, d.kind, atirador.global_position.y)
 
+## Pezinhos (passos) e marcas de tiro de inimigos no HUD, na direção do som.
+func on_passo_inimigo(a: Actor) -> void:
+	if player == null or not player.alive or a.team == player.team:
+		return
+	if a.global_position.distance_squared_to(player.global_position) < 32.0 * 32.0:
+		hud.marcar_som(a.global_position, 0)
+
+func on_tiro_inimigo(a: Actor) -> void:
+	if player == null or not player.alive or a.team == player.team:
+		return
+	if a.global_position.distance_squared_to(player.global_position) < 110.0 * 110.0:
+		hud.marcar_som(a.global_position, 1)
+
 func spawn_sangue(pos: Vector3, dir: Vector3, forte: bool) -> void:
 	if Settings.efeitos and pos.distance_squared_to(rig.camera.global_position) < 70.0 * 70.0:
 		effects.tiro.sangue(pos, dir, forte)

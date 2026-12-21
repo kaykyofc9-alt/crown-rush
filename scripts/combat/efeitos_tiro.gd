@@ -343,6 +343,12 @@ func _process(delta: float) -> void:
 				var p := m.global_position + _cap_vel[i] * delta
 				if p.y <= _cap_chao[i]:
 					p.y = _cap_chao[i]
+					if _cap_vida[i] > 1.6:
+						# primeiro toque no chão: "tlim" do latão (só bem perto da câmera)
+						var cam := get_viewport().get_camera_3d()
+						if cam and cam.global_position.distance_squared_to(p) < 14.0 * 14.0:
+							Sfx.play_at("capsula", p, -12.0)
+						_cap_vida[i] = 1.6
 					if absf(_cap_vel[i].y) > 1.2:
 						# quica perdendo energia
 						_cap_vel[i] = Vector3(_cap_vel[i].x * 0.45, -_cap_vel[i].y * 0.35, _cap_vel[i].z * 0.45)

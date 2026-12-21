@@ -102,6 +102,7 @@ func _physics_process(delta: float) -> void:
 		return
 	if state == State.GROUND:
 		_atualizar_piso(delta)
+		_passos(delta)
 	if not alive:
 		velocity.x = 0.0
 		velocity.z = 0.0
@@ -273,7 +274,7 @@ func _sky_move(delta: float) -> void:
 			arena.spawn_poeira(global_position, 1.0, true)
 		landed_from_sky.emit()
 		if is_player:
-			Sfx.play("land")
+			Sfx.play("land_forte")
 	elif _auto_pendente and above <= movement.parachute_open_height:
 		_auto_pendente = false
 		if state == State.SKYDIVE and above > movement.glider_min_height:
@@ -388,7 +389,7 @@ func _ground_move(delta: float) -> void:
 		if drop > movement.fall_damage_min_height:
 			take_damage((drop - movement.fall_damage_min_height) * movement.fall_damage_per_meter, null, false, "Queda", true)
 		if is_player:
-			Sfx.play("land", -3.0)
+			Sfx.play("land_forte" if drop > 5.0 else "land", -3.0)
 	if now_floor:
 		_peak_y = global_position.y
 	_was_on_floor = now_floor
@@ -891,6 +892,76 @@ func _atualizar_piso(delta: float) -> void:
 	if _piso == 2 and alive and state == State.GROUND:
 		take_damage(movement.lava_dps * delta, null, false, "Lava", true)
 
+# ------------------------------------------------------------------ passos
+const _LAYOUT := preload("res://scripts/yamato/yamato_layout.gd")
+var _passo_acc := 0.0
+
+## Som de passo a cada passada, com o tipo de chão. Bots só fazem som perto do jogador
+## (e avisam o HUD para desenhar os pezinhos na direção deles).
+func _passos(delta: float) -> void:
+	if not alive or not is_on_floor() or _slide_t > 0.0:
+		return
+	var hv := Vector2(velocity.x, velocity.z).length()
+	if hv < 0.6:
+		_passo_acc = 0.5
+		return
+	var ouvinte: Actor = arena.get("player") if arena else null
+	if not is_player and (ouvinte == null or global_position.distance_squared_to(ouvinte.global_position) > 45.0 * 45.0):
+		return
+	_passo_acc += hv * delta * _slide_k
+	var passada := lerpf(0.72, 1.3, clampf((hv - 2.0) / 5.0, 0.0, 1.0))
+	if stance == Stance.PRONE:
+		passada = 0.9
+	if _passo_acc < passada:
+		return
+	_passo_acc = 0.0
+	var sup := _superficie()
+	var vol := lerpf(-10.0, 0.0, clampf((hv - 1.5) / 5.0, 0.0, 1.0))
+	if stance == Stance.CROUCH:
+		vol -= 10.0
+	elif stance == Stance.PRONE:
+		vol -= 14.0
+	if is_player:
+		Sfx.play("passo_" + sup, vol - 5.0, 0.08)
+	else:
+		Sfx.play_at("passo_" + sup, global_position, vol + 4.0)
+		if stance == Stance.STAND and arena.has_method("on_passo_inimigo"):
+			arena.on_passo_inimigo(self)
+
+## Tipo de chão sob os pés (para o som do passo).
+func _superficie() -> String:
+	if _piso == 1:
+		return "gelo"
+	for i in get_slide_collision_count():
+		var c := get_slide_collision(i)
+		if c.get_normal().y > 0.6 and c.get_collider() is DestructiblePiece:
+			match (c.get_collider() as DestructiblePiece).material_type:
+				DestructiblePiece.MaterialType.MADEIRA:
+					return "madeira"
+				DestructiblePiece.MaterialType.METAL:
+					return "metal"
+				_:
+					return "pedra"
+	var ilha = arena.get("island") if arena else null
+	if ilha == null or not ilha.has_method("height_at"):
+		return "terra"
+	var p := global_position
+	var h: float = ilha.height_at(p.x, p.z)
+	if p.y - h > 0.35:
+		return "pedra"          # piso de construção, calçada, ponte
+	if h < 2.2:
+		return "areia"          # praia
+	match _LAYOUT.bioma_dominante(p.x, p.z):
+		_LAYOUT.B_NEVE:
+			return "neve"
+		_LAYOUT.B_DESERTO:
+			return "areia"
+		_LAYOUT.B_PANTANO:
+			return "lama" if h < _LAYOUT.BREJO_NIVEL + 1.5 else "terra"
+		_LAYOUT.B_VULCAO:
+			return "terra"
+	return "grama"
+
 # ------------------------------------------------------------------ construção
 var modo_construir := false
 var peca_construir := 0          # índice em Construcao.FORMAS (parede, rampa, piso)
@@ -1045,8 +1116,12 @@ func _fire(w: WeaponInstance) -> void:
 	if is_player:
 		arena.on_player_fired(w.data)
 		Sfx.play(_sound_for(w.data), -2.0)
+		if w.data.kind == WeaponData.Kind.SNIPER:
+			get_tree().create_timer(0.38).timeout.connect(Sfx.play.bind("ferrolho", -7.0, 0.03))
 	else:
 		Sfx.play_at(_sound_for(w.data), muzzle, -3.0)
+		if arena.has_method("on_tiro_inimigo"):
+			arena.on_tiro_inimigo(self)
 	inventory_changed.emit()
 
 func _sound_for(d: WeaponData) -> String:

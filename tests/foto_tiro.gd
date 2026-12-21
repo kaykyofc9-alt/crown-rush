@@ -86,6 +86,13 @@ func _ready() -> void:
 	m.rig.camera.current = true
 	m.hud.visible = true
 	await _esperar(0.5)
+	var pc := p.global_position
+	var fr := -m.rig.camera.global_basis.z
+	var ld := m.rig.camera.global_basis.x
+	m.hud.marcar_som(pc + ld * 10.0 + fr * 4.0, 0)
+	m.hud.marcar_som(pc - fr * 12.0 - ld * 6.0, 0)
+	m.hud.marcar_som(pc - ld * 40.0 + fr * 30.0, 1)
+	await _esperar(0.1)
 	await _foto("mira")
 	p.inventory.equip(2)
 	p.inventory_changed.emit()

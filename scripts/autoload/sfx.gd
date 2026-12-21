@@ -34,9 +34,9 @@ func _ready() -> void:
 		p.bus = "Efeitos"
 		add_child(p)
 		_players_2d.append(p)
-	for i in 14:
+	for i in 20:
 		var p3 := AudioStreamPlayer3D.new()
-		p3.max_distance = 140.0
+		p3.max_distance = 330.0   # tiro se ouve de longe (versão abafada acima de 60 m)
 		p3.unit_size = 8.0
 		p3.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
 		p3.bus = "Efeitos"
@@ -60,6 +60,10 @@ func play_at(name: String, pos: Vector3, volume_db := 0.0) -> void:
 		return
 	var p := _players_3d[_next_3d]
 	_next_3d = (_next_3d + 1) % _players_3d.size()
+	# tiro distante: troca pela versão abafada com eco
+	var cam := get_viewport().get_camera_3d()
+	if cam and _variantes.has(name + "_longe") and cam.global_position.distance_squared_to(pos) > 60.0 * 60.0:
+		name = name + "_longe"
 	p.stream = _escolher(name)
 	p.global_position = pos
 	p.volume_db = volume_db
@@ -70,13 +74,31 @@ func play_at(name: String, pos: Vector3, volume_db := 0.0) -> void:
 func _sintetizar_tudo() -> void:
 	var st := {}
 	var va := {}
-	va["pistol"] = [_tiro(TIRO.pistol, 11), _tiro(TIRO.pistol, 12)]
-	va["smg"] = [_tiro(TIRO.smg, 21), _tiro(TIRO.smg, 22)]
-	va["rifle"] = [_tiro(TIRO.rifle, 31), _tiro(TIRO.rifle, 32)]
-	va["shotgun"] = [_tiro(TIRO.shotgun, 41), _tiro(TIRO.shotgun, 42)]
-	va["sniper"] = [_tiro(TIRO.sniper, 51), _tiro(TIRO.sniper, 52)]
+	# tiros: 3 variantes de perto + 2 de longe (abafadas, com eco; supersônico = estalo antes)
+	var base_semente := {"pistol": 10, "smg": 20, "rifle": 30, "shotgun": 40, "sniper": 50}
+	for k: String in base_semente:
+		var lista := []
+		var longe := []
+		for v in 3:
+			var am := _tiro_amostras(TIRO[k], base_semente[k] + v + 1)
+			lista.append(_make(am, RATE_TIRO))
+			if v < 2:
+				longe.append(_make(SfxRealista.tiro_longe(am, RATE_TIRO, k == "rifle" or k == "sniper", 900 + base_semente[k] + v)))
+		va[k] = lista
+		va[k + "_longe"] = longe
 	for k in va:
 		st[k] = va[k][0]
+	# passos por superfície (3 variantes cada), pouso, cápsula, ferrolho
+	for sup: String in SfxRealista.SUPERFICIES:
+		var vs := []
+		for v in 3:
+			vs.append(_make(SfxRealista.passo(sup, 300 + v * 17 + sup.hash() % 97)))
+		va["passo_" + sup] = vs
+		st["passo_" + sup] = vs[0]
+	va["capsula"] = [_make(SfxRealista.capsula(61)), _make(SfxRealista.capsula(62)), _make(SfxRealista.capsula(63))]
+	st["capsula"] = va["capsula"][0]
+	st["ferrolho"] = _make(SfxRealista.ferrolho(71))
+	st["land_forte"] = _make(SfxRealista.pouso(true, 82))
 	st["golpe_madeira"] = _golpe(170.0, 900.0, 0.18, 0.0)
 	st["golpe_pedra"] = _golpe(230.0, 2600.0, 0.12, 0.0)
 	st["golpe_metal"] = _golpe(150.0, 1800.0, 0.35, 1.0)
@@ -94,8 +116,8 @@ func _sintetizar_tudo() -> void:
 	st["reload"] = _recarga()
 	st["pickup"] = _coleta()
 	st["jump"] = _pulo()
-	st["land"] = _pouso()
-	st["zone"] = _sirene()
+	st["land"] = _make(SfxRealista.pouso(false, 81))
+	st["zone"] = _make(SfxRealista.sirene())
 	st["kill"] = _arpejo([784.0, 988.0, 1175.0, 1568.0], 0.05, 0.4)
 	st["heal"] = _cura()
 	st["vento"] = _vento_laco()
@@ -229,6 +251,9 @@ static func _passa_faixa(x: PackedFloat32Array, f: float, q: float, rate: int) -
 ## Tiro em camadas: estalo do disparo (transiente largo), grave do "boom" com queda de
 ## frequência, estalo médio filtrado, ação mecânica e cauda abafada com dois ecos.
 func _tiro(p: Array, semente: int) -> AudioStreamWAV:
+	return _make(_tiro_amostras(p, semente), RATE_TIRO)
+
+func _tiro_amostras(p: Array, semente: int) -> PackedFloat32Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = semente
 	var rate := RATE_TIRO
@@ -265,9 +290,11 @@ func _tiro(p: Array, semente: int) -> AudioStreamWAV:
 		lp2 += (lp - lp2) * corte
 		var amb := lp2 * 3.0 * exp(-t / (cauda * 0.35)) * minf(t * 60.0, 1.0)
 		# 5) ação mecânica (ferrolho) bem baixinha
+		# ação mecânica (ferrolho/ferragem): estalo metálico com ressonância curta
 		var mec := 0.0
-		if t > acao and t < acao + 0.012:
-			mec = ruido[i] * 0.12 * exp(-(t - acao) * 400.0)
+		if t > acao:
+			var ta := t - acao
+			mec = ruido[i] * 0.3 * exp(-ta * 420.0) + sin(TAU * 2750.0 * ta) * 0.09 * exp(-ta * 90.0)
 		s[i] = tr + boom + mid + amb + mec
 	# ecos do ambiente (paredes/morros distantes)
 	for eco in [[0.085, 0.28], [0.19, 0.16], [0.33, 0.08]]:
@@ -287,7 +314,7 @@ func _tiro(p: Array, semente: int) -> AudioStreamWAV:
 	for i in n:
 		var t := float(i) / n
 		s[i] *= k * (1.0 if t < 0.85 else (1.0 - t) / 0.15)
-	return _make(s, rate)
+	return s
 
 ## Golpe de picareta: pancada grave + ruído do material; metal ganha harmônicos que ressoam.
 func _golpe(grave: float, brilho: float, dur: float, metal: float) -> AudioStreamWAV:

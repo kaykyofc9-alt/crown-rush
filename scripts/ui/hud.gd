@@ -152,6 +152,10 @@ func _process(delta: float) -> void:
 	_message_t = maxf(_message_t - delta, 0.0)
 	_fade = maxf(_fade - delta / maxf(_fade_dur, 0.05), 0.0)
 	_golpe_t = maxf(_golpe_t - delta, 0.0)
+	for i in range(_sons.size() - 1, -1, -1):
+		_sons[i][1] = float(_sons[i][1]) - delta * 0.8
+		if float(_sons[i][1]) <= 0.0:
+			_sons.remove_at(i)
 	for m in 3:
 		_mat_pulso[m] = maxf(float(_mat_pulso[m]) - delta, 0.0)
 	if arena != null and arena.player != null:
@@ -239,6 +243,9 @@ func _draw() -> void:
 			var g := 6.0 * k
 			for d in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
 				draw_line(c + d * g, c + d * (g + l), hc, 3.0 * k)
+
+	if p.alive and not scoped:
+		_draw_sons(c, k)
 
 	# Efeito de abate (opção "Efeitos de abate").
 	if _abate_t > 0.0:
@@ -357,6 +364,61 @@ func _barra_valor(pos: Vector2, w: float, h: float, v: float, vmax: float, cor: 
 	_text(pos + Vector2(bw + tab * 0.5, h * 0.82), str(ceili(v)), int(h * 0.95), Color.WHITE, true)
 
 var _scope_in := 0.0
+# marcas de som (estilo "efeitos sonoros visuais"): [posição, tempo, tipo 0=passo 1=tiro]
+var _sons: Array = []
+var _pe_poly := PackedVector2Array()
+
+func marcar_som(pos: Vector3, tipo: int) -> void:
+	# mesma origem recente: só renova (não empilha ícones)
+	for m: Array in _sons:
+		if int(m[2]) == tipo and (m[0] as Vector3).distance_squared_to(pos) < 4.0:
+			m[0] = pos
+			m[1] = 1.0
+			return
+	_sons.append([pos, 1.0, tipo])
+	if _sons.size() > 10:
+		_sons.pop_front()
+
+## Pezinhos/tiro em volta da mira, apontando para onde veio o som.
+func _draw_sons(c: Vector2, k: float) -> void:
+	if _sons.is_empty():
+		return
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	if _pe_poly.is_empty():
+		for i in 12:
+			var a := TAU * i / 12.0
+			_pe_poly.append(Vector2(cos(a), sin(a)))
+	var raio := 150.0 * k
+	for m: Array in _sons:
+		var v: Vector3 = cam.global_basis.inverse() * ((m[0] as Vector3) - cam.global_position)
+		var ang := atan2(v.x, -v.z)                     # 0 = à frente
+		var dir := Vector2(sin(ang), -cos(ang))
+		var perto := clampf(1.0 - v.length() / (32.0 if int(m[2]) == 0 else 110.0), 0.25, 1.0)
+		var a: float = clampf(float(m[1]) * 1.4, 0.0, 1.0)
+		var centro := c + dir * raio
+		var esc := (1.25 + perto * 0.6) * k
+		draw_set_transform(centro, ang, Vector2(esc, esc))
+		if int(m[2]) == 0:
+			for lado in [-1.0, 1.0]:
+				var o := Vector2(lado * 5.5, lado * 3.0)
+				_elipse(o + Vector2(0, -3.5), Vector2(4.2, 7.0), Color(0, 0, 0, 0.45 * a), 1.25)
+				_elipse(o + Vector2(0, -3.5), Vector2(4.2, 7.0), Color(1, 1, 1, 0.92 * a), 1.0)
+				_elipse(o + Vector2(0, 6.0), Vector2(3.4, 3.6), Color(0, 0, 0, 0.45 * a), 1.3)
+				_elipse(o + Vector2(0, 6.0), Vector2(3.4, 3.6), Color(1, 1, 1, 0.92 * a), 1.0)
+		else:
+			draw_circle(Vector2.ZERO, 5.0, Color(1, 0.35, 0.2, 0.9 * a))
+			for i in 6:
+				var r := Vector2.from_angle(TAU * i / 6.0)
+				draw_line(r * 7.0, r * 12.0, Color(1, 0.55, 0.25, 0.85 * a), 2.0)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+func _elipse(o: Vector2, r: Vector2, cor: Color, cresce: float) -> void:
+	var pts := PackedVector2Array()
+	for q in _pe_poly:
+		pts.append(o + q * r * cresce)
+	draw_colored_polygon(pts, cor)
 var teste_luneta := false   # só para o teste de fotos
 
 ## Luneta de sniper: lente com borda escura e sombra interna, retícula duplex com

@@ -1,0 +1,325 @@
+class_name SfxRealista
+## Síntese dos sons "realistas" (passos por superfície, pouso, cápsula caindo, ferrolho,
+## sirene de ataque aéreo e versão distante dos tiros). Tudo por código, sem arquivos.
+## Devolve amostras (PackedFloat32Array); quem monta o AudioStreamWAV é o Sfx.
+
+const RATE := 22050
+const SUPERFICIES := ["grama", "terra", "areia", "neve", "pedra", "madeira", "metal", "gelo", "lama"]
+
+# ---------------------------------------------------------------- utilidades
+static func _rz(n: int, rng: RandomNumberGenerator) -> PackedFloat32Array:
+	var x := PackedFloat32Array()
+	x.resize(n)
+	for i in n:
+		x[i] = rng.randf_range(-1.0, 1.0)
+	return x
+
+## Filtro passa-faixa (biquad) com ressonância q.
+static func _pf(x: PackedFloat32Array, f: float, q: float) -> PackedFloat32Array:
+	var w0 := TAU * minf(f, RATE * 0.45) / RATE
+	var al := sin(w0) / (2.0 * q)
+	var a0 := 1.0 + al
+	var b0 := al / a0
+	var b2 := -al / a0
+	var a1 := -2.0 * cos(w0) / a0
+	var a2 := (1.0 - al) / a0
+	var y := PackedFloat32Array()
+	y.resize(x.size())
+	var x1 := 0.0
+	var x2 := 0.0
+	var y1 := 0.0
+	var y2 := 0.0
+	for i in x.size():
+		var v := b0 * x[i] + b2 * x2 - a1 * y1 - a2 * y2
+		x2 = x1
+		x1 = x[i]
+		y2 = y1
+		y1 = v
+		y[i] = v
+	return y
+
+## Passa-baixa de 2 polos simples (corte em Hz).
+static func _pb(x: PackedFloat32Array, f: float) -> PackedFloat32Array:
+	var a := clampf(TAU * f / RATE, 0.001, 0.99)
+	var y := PackedFloat32Array()
+	y.resize(x.size())
+	var l1 := 0.0
+	var l2 := 0.0
+	for i in x.size():
+		l1 += (x[i] - l1) * a
+		l2 += (l1 - l2) * a
+		y[i] = l2
+	return y
+
+## Estalos esparsos (grãos de terra, cascalho, neve quebrando).
+static func _graos(n: int, rng: RandomNumberGenerator, densidade: float, t0: int, t1: int) -> PackedFloat32Array:
+	var x := PackedFloat32Array()
+	x.resize(n)
+	for i in range(t0, mini(t1, n)):
+		if rng.randf() < densidade:
+			var amp := rng.randf_range(0.3, 1.0) * (1.0 if rng.randf() < 0.5 else -1.0)
+			for k in 18:
+				if i + k < n:
+					x[i + k] += amp * exp(-k * 0.35) * (1.0 if k % 2 == 0 else -0.6)
+	return x
+
+static func _normalizar(s: PackedFloat32Array, alvo: float) -> PackedFloat32Array:
+	var pico := 0.0
+	for v in s:
+		pico = maxf(pico, absf(v))
+	var k := alvo / maxf(pico, 0.0001)
+	for i in s.size():
+		s[i] *= k
+	return s
+
+static func _ecos(s: PackedFloat32Array, lista: Array) -> void:
+	for e: Array in lista:
+		var d := int(float(e[0]) * RATE)
+		var g: float = e[1]
+		for i in range(s.size() - 1, d - 1, -1):
+			s[i] += s[i - d] * g
+
+# ---------------------------------------------------------------- passos
+## Um passo: calcanhar + rolagem até a ponta do pé, com a textura do chão.
+static func passo(sup: String, semente: int) -> PackedFloat32Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = semente
+	var dur := 0.26
+	var n := int(RATE * dur)
+	var rz := _rz(n, rng)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var ponta := rng.randf_range(0.045, 0.075)    # o antepé toca depois do calcanhar
+	var ip := int(ponta * RATE)
+	match sup:
+		"grama":
+			var folhas := _pf(rz, rng.randf_range(2200.0, 3200.0), 0.7)
+			var gr := _pf(_graos(n, rng, 0.08, 0, int(0.16 * RATE)), 2600.0, 0.8)
+			var baixo := _pb(rz, 260.0)
+			for i in n:
+				var t := float(i) / RATE
+				var e1 := exp(-t * 32.0)
+				var e2 := exp(-maxf(t - ponta, 0.0) * 26.0) * (1.0 if i >= ip else 0.0)
+				s[i] = folhas[i] * (e1 * 0.55 + e2 * 0.45) * 0.7 + gr[i] * 0.35 + baixo[i] * 2.2 * e1
+		"terra":
+			var gr := _pf(_graos(n, rng, 0.16, 0, int(0.15 * RATE)), 1500.0, 0.9)
+			var meio := _pf(rz, 750.0, 0.9)
+			for i in n:
+				var t := float(i) / RATE
+				var e1 := exp(-t * 38.0)
+				var e2 := exp(-maxf(t - ponta, 0.0) * 30.0) * (1.0 if i >= ip else 0.0)
+				var baque := sin(t * TAU * (95.0 - t * 120.0)) * exp(-t * 40.0)
+				s[i] = meio[i] * (e1 + e2 * 0.6) * 0.8 + gr[i] * 0.5 + baque * 0.55
+		"areia":
+			var chiado := _pf(rz, rng.randf_range(1100.0, 1500.0), 0.6)
+			var fundo := _pb(rz, 420.0)
+			for i in n:
+				var t := float(i) / RATE
+				# areia "escorre": ataque mais lento, cauda mais longa
+				var e := smoothstep(0.0, 0.025, t) * exp(-t * 16.0)
+				var e2 := smoothstep(ponta, ponta + 0.03, t) * exp(-maxf(t - ponta, 0.0) * 14.0)
+				s[i] = chiado[i] * (e + e2 * 0.7) * 0.75 + fundo[i] * 2.0 * e
+		"neve":
+			var crocante := _pb(_graos(n, rng, 0.32, 0, int(0.2 * RATE)), 2400.0)
+			var squeak := 0.0
+			var fase := 0.0
+			for i in n:
+				var t := float(i) / RATE
+				var e := smoothstep(0.0, 0.02, t) * exp(-t * 11.0)
+				fase += (520.0 + t * 900.0) / RATE
+				squeak = sin(fase * TAU) * exp(-t * 18.0) * 0.12 * smoothstep(0.01, 0.05, t)
+				s[i] = crocante[i] * e * 1.4 + squeak
+		"pedra":
+			var clique := _pf(rz, rng.randf_range(2600.0, 3400.0), 1.4)
+			var tapa := _pf(rz, 420.0, 1.6)
+			for i in n:
+				var t := float(i) / RATE
+				var e1 := exp(-t * 95.0)
+				var e2 := exp(-maxf(t - ponta, 0.0) * 110.0) * (1.0 if i >= ip else 0.0)
+				s[i] = clique[i] * (e1 + e2 * 0.7) * 1.2 + tapa[i] * exp(-t * 55.0) * 1.3
+			_ecos(s, [[0.031, 0.22], [0.057, 0.12]])
+		"madeira":
+			var k1 := _pf(rz, rng.randf_range(190.0, 240.0), 7.0)
+			var k2 := _pf(rz, rng.randf_range(480.0, 560.0), 5.0)
+			var k3 := _pf(rz, 1700.0, 1.2)
+			for i in n:
+				var t := float(i) / RATE
+				var e := exp(-t * 34.0)
+				var e2 := exp(-maxf(t - ponta, 0.0) * 40.0) * (1.0 if i >= ip else 0.0)
+				s[i] = k1[i] * (e + e2 * 0.5) * 3.0 + k2[i] * (e + e2) * 1.6 + k3[i] * exp(-t * 120.0) * 0.6
+		"metal":
+			var parciais := [[rng.randf_range(380.0, 430.0), 9.0], [rng.randf_range(1050.0, 1200.0), 12.0], [rng.randf_range(2200.0, 2500.0), 16.0], [3700.0, 22.0]]
+			var bate := _pf(rz, 1500.0, 1.0)
+			for i in n:
+				var t := float(i) / RATE
+				var v := bate[i] * exp(-t * 90.0) * 0.8
+				for pr: Array in parciais:
+					v += sin(TAU * float(pr[0]) * t) * exp(-t * float(pr[1])) * 0.18
+					if t > ponta:
+						v += sin(TAU * float(pr[0]) * 1.03 * (t - ponta)) * exp(-(t - ponta) * float(pr[1]) * 1.3) * 0.09
+				s[i] = v
+		"gelo":
+			var clique := _pf(rz, 3800.0, 2.0)
+			var vidro := 0.0
+			var chiado := _pf(rz, 5200.0, 0.8)
+			for i in n:
+				var t := float(i) / RATE
+				vidro = sin(TAU * 2900.0 * t) * exp(-t * 45.0) * 0.12 + sin(TAU * 4700.0 * t) * exp(-t * 60.0) * 0.06
+				s[i] = clique[i] * exp(-t * 120.0) * 1.3 + vidro + chiado[i] * smoothstep(0.02, 0.06, t) * exp(-t * 14.0) * 0.12
+		"lama":
+			var agua := _rz(n, rng)
+			var corte := 0.0
+			var l1 := 0.0
+			for i in n:
+				var t := float(i) / RATE
+				corte = 0.06 + 0.1 * absf(sin(t * 60.0 + rng.randf() * 0.2))
+				l1 += (agua[i] - l1) * corte
+				var e := smoothstep(0.0, 0.01, t) * exp(-t * 14.0)
+				# "chupada" da lama quando o pé sai
+				var pop := sin(TAU * (160.0 - t * 200.0) * t) * exp(-maxf(t - 0.14, 0.0) * 50.0) * (1.0 if t > 0.14 else 0.0) * 0.35
+				s[i] = l1 * e * 2.6 + pop
+	return _normalizar(s, 0.85)
+
+# ---------------------------------------------------------------- pouso
+## Pouso: baque do corpo + botas no chão + equipamento chacoalhando + roupa.
+static func pouso(forte: bool, semente: int) -> PackedFloat32Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = semente
+	var dur := 0.75 if forte else 0.45
+	var n := int(RATE * dur)
+	var rz := _rz(n, rng)
+	var gr := _pf(_graos(n, rng, 0.25 if forte else 0.14, 0, int(0.25 * RATE)), 1600.0, 0.8)
+	var roupa := _pf(rz, 900.0, 0.5)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var clinks := []
+	for k in (6 if forte else 4):
+		clinks.append([rng.randf_range(0.015, 0.2), rng.randf_range(2300.0, 4200.0), rng.randf_range(0.3, 0.8)])
+	var fase := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		fase += (62.0 - t * 30.0) / RATE
+		var baque := sin(fase * TAU) * exp(-t * (14.0 if forte else 22.0)) * (1.5 if forte else 1.0)
+		var bota := gr[i] * exp(-t * 18.0) * (1.4 if forte else 1.0)
+		var pano := roupa[i] * smoothstep(0.0, 0.04, t) * exp(-t * 9.0) * 0.18
+		var metal := 0.0
+		for c: Array in clinks:
+			var tc := t - float(c[0])
+			if tc > 0.0:
+				metal += sin(TAU * float(c[1]) * tc) * exp(-tc * 70.0) * float(c[2]) * 0.16
+		s[i] = tanh((baque + bota + pano + metal) * 1.4)
+	if forte:
+		# terra caindo de volta e um "ronco" do impacto
+		var poeira := _pb(rz, 500.0)
+		for i in n:
+			var t := float(i) / RATE
+			s[i] += poeira[i] * smoothstep(0.05, 0.15, t) * exp(-t * 5.0) * 1.2
+	return _normalizar(s, 0.9)
+
+# ---------------------------------------------------------------- cápsula e ferrolho
+## Cápsula de latão quicando no chão: 3 toques metálicos cada vez mais fracos.
+static func capsula(semente: int) -> PackedFloat32Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = semente
+	var n := int(RATE * 0.45)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var base := rng.randf_range(3600.0, 4400.0)
+	var toques := [[0.0, 1.0], [rng.randf_range(0.09, 0.13), 0.55], [rng.randf_range(0.17, 0.22), 0.3], [rng.randf_range(0.24, 0.28), 0.15]]
+	for i in n:
+		var t := float(i) / RATE
+		var v := 0.0
+		for tq: Array in toques:
+			var tt := t - float(tq[0])
+			if tt >= 0.0:
+				var a: float = tq[1]
+				v += (sin(TAU * base * tt) * 0.5 + sin(TAU * base * 1.52 * tt) * 0.3 + sin(TAU * base * 2.31 * tt) * 0.2) * exp(-tt * 38.0) * a
+		s[i] = v
+	return _normalizar(s, 0.5)
+
+## Ferrolho da sniper: levanta, puxa (atrito metálico), empurra e trava.
+static func ferrolho(semente: int) -> PackedFloat32Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = semente
+	var n := int(RATE * 0.62)
+	var rz := _rz(n, rng)
+	var atrito := _pf(rz, 3100.0, 1.5)
+	var clique := _pf(rz, 2400.0, 3.0)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var eventos := [[0.0, 1.0], [0.18, 0.7], [0.38, 0.8], [0.52, 1.1]]
+	for i in n:
+		var t := float(i) / RATE
+		var v := 0.0
+		for ev: Array in eventos:
+			var tt := t - float(ev[0])
+			if tt >= 0.0:
+				v += clique[i] * exp(-tt * 160.0) * float(ev[1]) * 1.6
+		# deslizar para trás e para frente
+		if t > 0.05 and t < 0.17:
+			v += atrito[i] * sin((t - 0.05) / 0.12 * PI) * 0.35
+		if t > 0.27 and t < 0.37:
+			v += atrito[i] * sin((t - 0.27) / 0.1 * PI) * 0.3
+		s[i] = v
+	return _normalizar(s, 0.7)
+
+# ---------------------------------------------------------------- sirene
+## Sirene de ataque aéreo (rotor mecânico): sobe devagar, segura e desce num lamento.
+## Dois rotores em terça menor (dissonância típica), corneta girando (volume ondula),
+## ar soprado, distância (abafado) e eco da cidade/morros.
+static func sirene() -> PackedFloat32Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 777
+	var dur := 9.0
+	var n := int(RATE * dur)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var ar := _pf(_rz(n, rng), 1300.0, 0.7)
+	var f1 := 0.0
+	var f2 := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		var f: float
+		if t < 3.2:
+			f = 120.0 + 360.0 * (1.0 - exp(-t * 1.1)) / (1.0 - exp(-3.2 * 1.1))
+		elif t < 5.2:
+			f = 480.0 + sin(t * 3.1) * 3.0
+		else:
+			f = 100.0 + 380.0 * exp(-(t - 5.2) * 0.62)
+		f1 += f / RATE
+		f2 += f * 1.19 / RATE
+		# timbre de rotor: seno "quadrado" (saturado) + harmônicos
+		var r1 := tanh(sin(f1 * TAU) * 2.4) * 0.6 + sin(f1 * TAU * 2.0) * 0.18 + sin(f1 * TAU * 3.0) * 0.08
+		var r2 := tanh(sin(f2 * TAU) * 2.0) * 0.45 + sin(f2 * TAU * 2.0) * 0.12
+		var giro := 0.62 + 0.38 * cos(TAU * 0.21 * t)
+		var env := smoothstep(0.0, 0.5, t) * (1.0 - smoothstep(dur - 1.2, dur, t))
+		var sopro := ar[i] * 0.08 * clampf(f / 480.0, 0.0, 1.0)
+		s[i] = (r1 + r2 + sopro) * giro * env
+	s = _pb(s, 2300.0)
+	_ecos(s, [[0.23, 0.36], [0.47, 0.24], [0.81, 0.16], [1.3, 0.1]])
+	return _normalizar(s, 0.8)
+
+# ---------------------------------------------------------------- tiro distante
+## Versão de longe de um tiro: graves e agudos somem (só o "bum" abafado sobra),
+## ecos longos dos morros; supersônico: o estalo da bala chega antes do estampido.
+static func tiro_longe(perto: PackedFloat32Array, rate_origem: int, supersonico: bool, semente: int) -> PackedFloat32Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = semente
+	# reamostra para 22 050 Hz
+	var n0 := perto.size()
+	var n := int(n0 * float(RATE) / rate_origem)
+	var atraso := int((0.12 if supersonico else 0.0) * RATE)
+	var s := PackedFloat32Array()
+	s.resize(n + atraso + int(0.9 * RATE))
+	for i in n:
+		var j := mini(int(i * float(rate_origem) / RATE), n0 - 1)
+		s[i + atraso] = perto[j]
+	s = _pb(s, 850.0)
+	if supersonico:
+		var rz := _rz(int(0.01 * RATE), rng)
+		var estalo := _pf(rz, 3200.0, 0.8)
+		for i in estalo.size():
+			var t := float(i) / RATE
+			s[i] += estalo[i] * exp(-t * 900.0) * 1.8 + (0.9 if i < 3 else (-0.7 if i < 7 else 0.0))
+	_ecos(s, [[0.29, 0.34], [0.61, 0.22], [1.0, 0.12]])
+	return _normalizar(s, 0.75)
