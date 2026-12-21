@@ -1,0 +1,10 @@
+# Construções no Yamatō
+
+- O gerador prepara os dados em `maps/yamato/`. `YamatoMap.build` lê alturas e mantém a colisão do terreno. No mapa de 4 km de lado, blocos distantes de 1 km dão lugar a setores de 250 m. Acima de 240 m do solo a câmera usa o nível distante.
+- `YamatoContent` coordena vegetação e construções. A vegetação agrupa MultiMeshes por espécie em áreas de 500 m, com troncos físicos e detalhe em células próximas de 125 m. Reservar a planta e os acessos ao colocar os pilotos.
+- `tools/yamato/gerar_construcoes.gd` escolhe entre arquitetura japonesa e prédios modernos em `_kit`. Em `peca`, apoia a construção pela maior altura amostrada, gira e reúne superfícies, transforma loot e colisores e registra a ocupação. As casas japonesas separam peitoril, verga e ombreiras em caixas. Vidro visual e passagem física são independentes.
+- `YamatoConstrucoes` lê `construcoes.dat`, mantém caixas na camada 1 pelo PhysicsServer3D e troca malhas por ladrilho de 125 m. O detalhe chega em segundo plano a 170–420 m conforme a qualidade. Na integração, preservar o descarte separado de interiores e as rampas inclinadas. O exportador atual reduz formas não retangulares a caixas.
+- `MatchController._spawn_loot` sorteia baú ou item por posição de `island.loot_points`. Converter os pontos locais para o mundo antes de `build` terminar. `_loot_y` respeita pisos elevados até 80 m acima do terreno. O grupo sozinho ainda não gera itens.
+- `BotBrain._go_to` ignora a diferença vertical. Raios a 0,60, 1,50 e 2,18 m orientam o desvio e o Actor resolve o salto. Para perseguir entre andares faltam rotas explícitas pelos patamares ou navegação equivalente.
+- `DestructiblePiece` registra peças individuais na grade de sustentação de 2,5 × 2 × 2,5 m. `Estruturas` monta conjuntos e `PontoFraco` trata acertos. Os pilotos são estáticos. Separar futuras peças quebráveis antes de juntar superfícies.
+- Em `assets/` há o personagem Ghost em FBX e cenas SCN, além de imagens. Nenhum GLB foi encontrado. Os pilotos usam geometria original gerada em GDScript.

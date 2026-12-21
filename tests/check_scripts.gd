@@ -2,7 +2,7 @@ extends Node
 ## Carrega todos os scripts e cenas para achar erros de compilação.
 func _ready() -> void:
 	var bad := 0
-	for dir in ["res://scripts/config", "res://scripts/autoload", "res://scripts/actors", "res://scripts/camera", "res://scripts/combat", "res://scripts/world", "res://scripts/match", "res://scripts/ui", "res://scripts/ui/telas", "res://scripts/yamato", "res://scripts/yamato/kit", "res://scripts/destruicao", "res://scenes/teste"]:
+	for dir in ["res://scripts/config", "res://scripts/autoload", "res://scripts/actors", "res://scripts/camera", "res://scripts/combat", "res://scripts/world", "res://scripts/match", "res://scripts/ui", "res://scripts/ui/telas", "res://scripts/yamato", "res://scripts/yamato/kit", "res://scripts/destruicao", "res://scripts/buildings", "res://scenes/teste"]:
 		for f in DirAccess.get_files_at(dir):
 			if f.ends_with(".gd"):
 				var s = load(dir + "/" + f)

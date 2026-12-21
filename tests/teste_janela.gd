@@ -54,6 +54,10 @@ func _ready() -> void:
 	_caixa(area, BASE + Vector3(12, 0.78, -1.625), Vector3(4, 0.24, 4), cor)
 	_caixa(area, BASE + Vector3(12, 1.37, 0), Vector3(4, 0.94, 0.22), cor)
 	_caixa(area, BASE + Vector3(12, 3.75, 0), Vector3(4, 0.8, 0.22), cor)
+	# Segundo andar, sem laje externa.
+	_caixa(area, BASE + Vector3(0, 2.88, 2), Vector3(4, 0.24, 4), cor)
+	_caixa(area, BASE + Vector3(0, 3.47, 0), Vector3(4, 0.94, 0.22), cor)
+	_caixa(area, BASE + Vector3(0, 5.85, 0), Vector3(4, 0.8, 0.22), cor)
 	_caixa(area, BASE + Vector3(-12, 0.2, 0), Vector3(3, 0.4, 0.5), cor)
 	for i in 5:
 		var altura := 0.18 * (i + 1)
@@ -83,6 +87,12 @@ func _ready() -> void:
 	p._set_stance(Actor.Stance.STAND)
 	await _pular(p, Vector3(12, 0, 3.0), "janela com piso elevado", "", true)
 	_ok(absf(p.global_position.y - BASE.y - 0.90) < 0.05, "pousou sobre o piso interno")
+	await _pular(p, Vector3(0, 3, 1.6), "saída do segundo andar", "")
+	_ok(absf(p._vault_fim.y - BASE.y - 3.96) < 0.05 and p._vault_fim.z < BASE.z - 0.4, "saiu no ar à altura do peitoril")
+	await get_tree().create_timer(0.5).timeout
+	_ok(p.is_on_floor() and absf(p.global_position.y - BASE.y) < 0.05, "caiu até o chão externo")
+	_caixa(area, BASE + Vector3(0, 4.5, -0.68), Vector3(3, 3, 0.2), cor)
+	await _sem_vault(p, Vector3(0, 3, 1.6), "janela alta com saída bloqueada")
 	await _sem_vault(p, Vector3(-12, 0, 2), "degrau de 40 cm")
 	await _sem_vault(p, Vector3(-16, 0, 2), "escada de cinco degraus")
 	await _sem_vault(p, Vector3(6, 0, 2), "mirando", true)
@@ -165,7 +175,7 @@ func _pular(a: Actor, pos: Vector3, nome: String, foto: String, automatico := fa
 		await get_tree().physics_frame
 		if a.is_vaulting():
 			pulou = true
-			if foto != "" and vez < 3:
+			if pasta != "" and foto != "" and vez < 3:
 				var u: float = a._vault_t
 				if (vez == 0 and u > 0.2) or (vez == 1 and u > 0.45) or (vez == 2 and u > 0.75):
 					var lado := Vector3(-3.4, 0.6, -0.2) if foto == "muro" else Vector3(-1.6, 0.9, -3.0)

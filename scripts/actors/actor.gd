@@ -598,12 +598,19 @@ func _tentar_pular_obstaculo(so_testar := false, cintura_auto := 0.0) -> bool:
 		raio.to = Vector3(alem.x, pe.y - 2.5, alem.z)
 		var ch := space.intersect_ray(raio)
 		if ch.is_empty():
-			_vault_motivo = "sem_piso_interno"
-			return false
-		if (ch.normal as Vector3).y < cos(floor_max_angle):
+			# Janela alta: sai na altura do peitoril. A gravidade e o dano
+			# de queda voltam a valer assim que termina a animação.
+			raio.from = _vault_apoio + Vector3.UP * 0.1
+			raio.to = _vault_apoio + Vector3.UP * 3.3
+			if space.intersect_ray(raio).is_empty():
+				_vault_motivo = "sem_piso_interno"
+				return false
+			fim = Vector3(alem.x, topo + 0.02, alem.z)
+		elif (ch.normal as Vector3).y < cos(floor_max_angle):
 			_vault_motivo = "pouso_obstruido"
 			return false
-		fim = (ch.position as Vector3) + Vector3(0, 0.02, 0)
+		else:
+			fim = (ch.position as Vector3) + Vector3(0, 0.02, 0)
 	# A colisão fica desligada durante a animação. Não transpor uma parede
 	# fina encostada no obstáculo, mesmo se o ponto final estiver livre.
 	raio.from = Vector3(pe.x, topo + 0.5, pe.z)
