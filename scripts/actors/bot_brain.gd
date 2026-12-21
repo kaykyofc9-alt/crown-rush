@@ -160,6 +160,8 @@ func _go_to(goal: Vector3, delta: float, hurry: bool) -> void:
 	_avoid_and_unstick(delta)
 
 func _avoid_and_unstick(delta: float) -> void:
+	if actor.is_vaulting():
+		return
 	var inp := actor.input
 	var pos := actor.global_position
 	var fwd := -actor.global_basis.z
@@ -167,19 +169,16 @@ func _avoid_and_unstick(delta: float) -> void:
 	var q := PhysicsRayQueryParameters3D.create(pos + Vector3.UP * 0.6, pos + Vector3.UP * 0.6 + fwd * 1.6, Actor.LAYER_WORLD)
 	var bate := space.intersect_ray(q)
 	if bate:
-		# Obstáculo baixo/janela: chega perto e pula (o ator apoia a mão e passa por cima).
-		# Alto: desvia de lado.
-		var perto := pos.distance_to(bate.position) < 1.25
-		var q2 := PhysicsRayQueryParameters3D.create(pos + Vector3.UP * 1.7, pos + Vector3.UP * 1.7 + fwd * 1.6, Actor.LAYER_WORLD)
-		if perto and actor.pode_pular_obstaculo():
-			inp.jump_pressed = true      # janela, muro, caixote: passa por cima
-			inp.jump_held = false
-		elif space.intersect_ray(q2):
+		# O Actor já testa o vault durante a aproximação. Só desvia se a
+		# parede também fechar as duas alturas possíveis do vão.
+		q.from = pos + Vector3.UP * 1.5
+		q.to = q.from + fwd * 1.6
+		var alto := space.intersect_ray(q)
+		q.from = pos + Vector3.UP * 2.18
+		q.to = q.from + fwd * 1.6
+		if alto and space.intersect_ray(q):
 			actor.yaw += 1.2 * _strafe
 			inp.move = Vector2(_strafe * 0.6, 0.6)
-		elif perto:
-			inp.jump_pressed = true
-			inp.jump_held = false
 	_stuck_timer += delta
 	if _stuck_timer > 1.5:
 		if pos.distance_to(_last_pos) < 0.8 and inp.move.length() > 0.1:

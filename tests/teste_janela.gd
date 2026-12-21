@@ -50,6 +50,14 @@ func _ready() -> void:
 	_caixa(area, BASE + Vector3(4.55, 1.7, 0), Vector3(1.1, 1.51, 0.22), cor)    # laterais
 	_caixa(area, BASE + Vector3(7.45, 1.7, 0), Vector3(1.1, 1.51, 0.22), cor)
 	_caixa(area, BASE + Vector3(6, 4, 3), Vector3(0.1, 0.1, 0.1), cor)
+	# Piso projetado para fora, com o peitoril a 1,84 m do terreno.
+	_caixa(area, BASE + Vector3(12, 0.78, -1.625), Vector3(4, 0.24, 4), cor)
+	_caixa(area, BASE + Vector3(12, 1.37, 0), Vector3(4, 0.94, 0.22), cor)
+	_caixa(area, BASE + Vector3(12, 3.75, 0), Vector3(4, 0.8, 0.22), cor)
+	_caixa(area, BASE + Vector3(-12, 0.2, 0), Vector3(3, 0.4, 0.5), cor)
+	for i in 5:
+		var altura := 0.18 * (i + 1)
+		_caixa(area, BASE + Vector3(-16, altura * 0.5, -i * 0.30), Vector3(3, altura, 0.30), cor)
 	await get_tree().physics_frame
 	await get_tree().physics_frame
 	m.controller.process_mode = Node.PROCESS_MODE_DISABLED
@@ -69,9 +77,20 @@ func _ready() -> void:
 	p.collision_layer = Actor.LAYER_ACTORS
 	await _pular(p, Vector3(-6, 0, 1.6), "muro de 1 m", "muro")
 	await _pular(p, Vector3(6, 0, 1.6), "janela (vão de 1,51 m)", "janela")
+	await _pular(p, Vector3(6, 0, 3.0), "janela automática sem apertar pular", "", true)
+	p._set_stance(Actor.Stance.CROUCH)
+	await _pular(p, Vector3(6, 0, 3.0), "janela automática agachado", "", true)
+	p._set_stance(Actor.Stance.STAND)
+	await _pular(p, Vector3(12, 0, 3.0), "janela com piso elevado", "", true)
+	_ok(absf(p.global_position.y - BASE.y - 0.90) < 0.05, "pousou sobre o piso interno")
+	await _sem_vault(p, Vector3(-12, 0, 2), "degrau de 40 cm")
+	await _sem_vault(p, Vector3(-16, 0, 2), "escada de cinco degraus")
+	await _sem_vault(p, Vector3(6, 0, 2), "mirando", true)
+	await _sem_vault(p, Vector3(-6, 0, 1.6), "aproximação a 45 graus", false, PI / 4.0)
 	# parede inteira: não pode pular (sem vão)
 	_caixa(area, BASE + Vector3(0, 1.5, -8), Vector3(4, 3, 0.3), cor)
 	await get_tree().physics_frame
+	await _sem_vault(p, Vector3(0, 0, -6), "parede sem vão")
 	p.global_position = BASE + Vector3(0, 0.05, -6.4)
 	p.reset_physics_interpolation()
 	await get_tree().create_timer(0.3).timeout
@@ -107,19 +126,42 @@ func _ready() -> void:
 	print("JANELA_FIM falhas=%d" % falhas)
 	get_tree().quit()
 
-func _pular(a: Actor, pos: Vector3, nome: String, foto: String) -> void:
+func _sem_vault(a: Actor, pos: Vector3, nome: String, mirar := false, angulo := 0.0) -> void:
+	a.global_position = BASE + pos + Vector3.UP * 0.05
+	a.reset_physics_interpolation()
+	a.velocity = Vector3.ZERO
+	a.yaw = angulo
+	a.input.aim = mirar
+	a.input.move = Vector2.ZERO
+	await get_tree().create_timer(0.2).timeout
+	var pulou := false
+	for i in 45:
+		a.input.move = Vector2(0, 1)
+		await get_tree().physics_frame
+		pulou = pulou or a.is_vaulting()
+	a.input.move = Vector2.ZERO
+	a.input.aim = false
+	_ok(not pulou, "sem vault automático: " + nome)
+
+func _pular(a: Actor, pos: Vector3, nome: String, foto: String, automatico := false) -> void:
 	a.global_position = BASE + pos + Vector3(0, 0.05, 0)
 	a.reset_physics_interpolation()
 	a.velocity = Vector3.ZERO
 	a.yaw = 0.0
+	a.input.jump_pressed = false
+	a.input.move = Vector2.ZERO
+	a.input.sprint = false
 	await get_tree().create_timer(0.4).timeout
 	var vez := 0
 	var pulou := false
+	var apertou := false
 	for i in 120:
 		a.input.move = Vector2(0, 1)
 		a.yaw = 0.0
-		if i % 3 == 0 and not a.is_vaulting() and not pulou and a.global_position.z - BASE.z < 1.05:
+		# Nos casos manuais, aperta antes de entrar no raio do automático.
+		if not automatico and not apertou and a.global_position.z - BASE.z < 1.34:
 			a.input.jump_pressed = true
+			apertou = true
 		await get_tree().physics_frame
 		if a.is_vaulting():
 			pulou = true
@@ -139,7 +181,7 @@ func _pular(a: Actor, pos: Vector3, nome: String, foto: String) -> void:
 		await get_tree().create_timer(0.1).timeout
 		print("  %s t=%.1f pos=%s vel=%s chao=%s mask=%d" % [a.name, k * 0.1, a.global_position - BASE, a.velocity, a.is_on_floor(), a.collision_mask])
 	var z := a.global_position.z - BASE.z
-	_ok(pulou and z < -0.5 and a.global_position.y > BASE.y - 0.3, "%s: passou para o outro lado (z=%.2f, y=%.2f)" % [nome, z, a.global_position.y - BASE.y])
+	_ok(pulou and apertou != automatico and z < -0.5 and a.global_position.y > BASE.y - 0.3, "%s: passou para o outro lado (z=%.2f, y=%.2f)" % [nome, z, a.global_position.y - BASE.y])
 
 
 ## Deslize: termina na postura de antes (em pé correndo segue correndo; agachado segue agachado).

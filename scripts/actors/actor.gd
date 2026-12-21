@@ -253,6 +253,15 @@ func _ground_move(delta: float) -> void:
 
 	var m := input.move.limit_length(1.0)
 	var amount := m.length()
+	# O botão tem prioridade e não depende da cadência nem da velocidade.
+	# Contamos quadros de física também nos bots que simulam a cada dois.
+	if on_floor and not input.jump_pressed and stance != Stance.PRONE and not aiming and not input.aim \
+			and m.y > 0.5 and hs > 2.0 and Engine.get_physics_frames() >= _vault_proximo:
+		_vault_proximo = Engine.get_physics_frames() + 4
+		# Uma sondagem por vez, alternando entre peitoris baixos e lajes suspensas.
+		_vault_cintura_alta = not _vault_cintura_alta
+		if _tentar_pular_obstaculo(false, VAULT_CINTURA_ALTA if _vault_cintura_alta else VAULT_CINTURA_BAIXA):
+			return
 	_sprinting = input.sprint and stance == Stance.STAND and m.y > 0.5 and not aiming and _use_left <= 0.0
 	var speed := movement.run_speed
 	if _sprinting:
@@ -438,6 +447,14 @@ var _vault_dir := Vector3.ZERO
 var _vault_yaw := 0.0
 var _vault_borda := 0.0          # distância horizontal do início até a borda
 var _vault_prof := 0.0
+var _vault_motivo := ""
+var _vault_apoio := Vector3.ZERO
+var _vault_proximo := 0
+var _vault_cintura_alta := false
+const VAULT_CINTURA_ALTA := 0.9
+const VAULT_CINTURA_BAIXA := 0.65
+const VAULT_COS_ANGULO := 0.819152 # cos(35°)
+const VAULT_ALTURA_JANELA := 2.1
 signal vaulted
 
 ## Trajetória do pulo de obstáculo em fases: [avanço horizontal, altura relativa ao início].
@@ -462,51 +479,111 @@ static func vault_curva(u: float, borda: float, prof: float, total: float, topo:
 func is_vaulting() -> bool:
 	return _vault_t >= 0.0
 
-## Só verifica (para a IA dos bots): dá para pular o obstáculo à frente agora?
+## Só verifica se dá para pular o obstáculo à frente agora.
 func pode_pular_obstaculo() -> bool:
 	return is_on_floor() and _vault_t < 0.0 and _tentar_pular_obstaculo(true)
 
-func _tentar_pular_obstaculo(so_testar := false) -> bool:
+## Com cintura_auto positiva usa apenas essa altura para iniciar o teste automático.
+func _tentar_pular_obstaculo(so_testar := false, cintura_auto := 0.0) -> bool:
+	_vault_motivo = ""
+	var automatico := cintura_auto > 0.0
 	var space := get_world_3d().direct_space_state
 	var ex: Array[RID] = [get_rid()]
 	var f := Vector3(velocity.x, 0.0, velocity.z)
-	if f.length() < 0.8:
+	var velocidade := f.length()
+	if velocidade < 0.8:
 		f = Vector3(-sin(yaw), 0.0, -cos(yaw))
 	f = f.normalized()
 	var pe := global_position
 	# correndo, alcança a parede de mais longe (o pulo começa antes)
-	var alcance := movement.capsule_radius + 0.75 + Vector2(velocity.x, velocity.z).length() * 0.1
-	# 1) parede à frente (joelho, cintura ou peito)
-	var parede := {}
-	var melhor := INF
-	for h in [0.3, 0.6, 0.9, 1.15]:
-		var o: Vector3 = pe + Vector3(0, float(h), 0)
-		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(o, o + f * alcance, LAYER_WORLD, ex))
-		if hit and absf((hit.normal as Vector3).y) < 0.5:
-			var d := o.distance_to(hit.position)
-			if d < melhor:
-				melhor = d
-				parede = hit
-	if parede.is_empty():
+	var alcance := movement.capsule_radius + 0.75
+	if automatico:
+		# Mantém tempo para duas sondagens mesmo na corrida rápida.
+		alcance = maxf(alcance, movement.capsule_radius + velocidade * 0.14)
+	else:
+		alcance += velocidade * 0.1
+	# 1) Prioriza o peitoril, não a borda do piso elevado que avança para fora.
+	# No automático, sem acerto na cintura não há nenhuma outra consulta.
+	var cintura := cintura_auto if automatico else VAULT_CINTURA_BAIXA
+	var origem := pe + Vector3.UP * cintura
+	var raio := PhysicsRayQueryParameters3D.create(origem, origem + f * alcance, LAYER_WORLD, ex)
+	var parede := space.intersect_ray(raio)
+	if not automatico and (parede.is_empty() or absf(parede.normal.y) >= 0.5):
+		for h: float in [1.15, 0.3]:
+			raio.from = pe + Vector3.UP * h
+			raio.to = raio.from + f * alcance
+			parede = space.intersect_ray(raio)
+			if parede and absf(parede.normal.y) < 0.5:
+				break
+	if parede.is_empty() or absf(parede.normal.y) >= 0.5:
+		_vault_motivo = "sem_parede"
 		return false
+	# A laje de uma casa elevada pode avançar cerca de 28 cm antes da
+	# janela. Confere o peito sem buscar uma segunda parede distante.
+	raio.from = pe + Vector3.UP * 1.25
+	raio.to = raio.from + f * alcance
+	var peito := space.intersect_ray(raio)
+	if peito and absf(peito.normal.y) < 0.5:
+		var recuo: float = (peito.position - parede.position).dot(f)
+		if recuo > 0.05 and recuo < 0.40:
+			parede = peito
+	if automatico:
+		var frente := Vector3(-sin(yaw), 0.0, -cos(yaw))
+		var contra: Vector3 = -parede.normal
+		if f.dot(contra) < VAULT_COS_ANGULO or frente.dot(contra) < VAULT_COS_ANGULO \
+				or _wish_dir().normalized().dot(contra) < VAULT_COS_ANGULO:
+			_vault_motivo = "angulo"
+			return false
 	var borda: Vector3 = parede.position
-	# 2) topo: de cima para baixo, logo depois da borda
-	var dentro := borda + f * 0.12
-	var th := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(dentro.x, pe.y + 1.8, dentro.z), Vector3(dentro.x, pe.y + 0.25, dentro.z), LAYER_WORLD, ex))
+	# 2) Primeiro abaixo da verga dos pagodes menores. Se começar dentro
+	# da parede, procura mais alto (peitoril com o piso acima do terreno).
+	var dentro := borda + f * 0.09
+	raio.from = Vector3(dentro.x, pe.y + 1.5, dentro.z)
+	raio.to = Vector3(dentro.x, pe.y + 0.25, dentro.z)
+	raio.hit_from_inside = true
+	var th := space.intersect_ray(raio)
 	if th.is_empty() or (th.normal as Vector3).y < 0.7:
+		raio.from.y = pe.y + VAULT_ALTURA_JANELA + 0.08
+		th = space.intersect_ray(raio)
+	if th.is_empty() or (th.normal as Vector3).y < 0.7:
+		_vault_motivo = "sem_topo"
 		return false
 	var topo: float = th.position.y
+	_vault_apoio = th.position
 	var alt := topo - pe.y
-	if alt < 0.45 or alt > 1.6:
+	if alt < 0.45 or alt > VAULT_ALTURA_JANELA:
+		_vault_motivo = "degrau" if alt < 0.45 else "alto"
 		return false
-	# 3) vão livre em cima do topo para o corpo agachado (janela precisa ter abertura)
-	if not _livre(Vector3(dentro.x, topo + 0.05, dentro.z), movement.crouch_height, 0.27):
+	var degrau_antes := false
+	if automatico and alt <= 1.6:
+		# Uma escada pode interceptar a cintura vários degraus à frente.
+		# Se o primeiro espelho está mais perto, deixa o passo normal subir.
+		raio.from = pe + Vector3.UP * 0.3
+		raio.to = Vector3(borda.x, raio.from.y, borda.z) - f * 0.08
+		degrau_antes = not space.intersect_ray(raio).is_empty()
+		if degrau_antes and alt < 1.1:
+			_vault_motivo = "degrau"
+			return false
+	# Só uma janela com verga justifica um apoio mais alto ou uma
+	# segunda borda depois da laje. Uma escada comum segue a pé.
+	if alt > 1.6 or degrau_antes:
+		raio.from = _vault_apoio + Vector3.UP * 0.1
+		raio.to = _vault_apoio + Vector3.UP * 3.3
+		if space.intersect_ray(raio).is_empty():
+			_vault_motivo = "degrau" if degrau_antes else "alto"
+			return false
+	# 3) Na passagem o personagem recolhe as pernas. O menor pagode tem
+	# 1,06 m de vão. No pouso ainda é preciso caber agachado por inteiro.
+	if not _livre(_vault_apoio + Vector3.UP * 0.01, minf(movement.crouch_height, 0.98), 0.27):
+		_vault_motivo = "vao_obstruido"
 		return false
 	# 4) profundidade do obstáculo
-	var prof := 0.12
-	for d in [0.35, 0.6, 0.85, 1.1, 1.4]:
-		var pt: Vector3 = borda + f * float(d)
-		var h2 := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(pt.x, topo + 0.3, pt.z), Vector3(pt.x, topo - 0.15, pt.z), LAYER_WORLD, ex))
+	var prof := 0.09
+	for d: float in [0.35, 0.6, 0.85, 1.1, 1.4]:
+		var pt := borda + f * d
+		raio.from = Vector3(pt.x, topo + 0.3, pt.z)
+		raio.to = Vector3(pt.x, topo - 0.15, pt.z)
+		var h2 := space.intersect_ray(raio)
 		if h2 and absf((h2.position as Vector3).y - topo) < 0.15:
 			prof = d
 		else:
@@ -517,11 +594,25 @@ func _tentar_pular_obstaculo(so_testar := false) -> bool:
 		fim = Vector3(borda.x, topo + 0.02, borda.z) + f * (movement.capsule_radius + 0.45)
 	else:
 		var alem := borda + f * (prof + movement.capsule_radius + 0.3)
-		var ch := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(alem.x, topo + 0.3, alem.z), Vector3(alem.x, pe.y - 2.5, alem.z), LAYER_WORLD, ex))
+		raio.from = Vector3(alem.x, topo + 0.3, alem.z)
+		raio.to = Vector3(alem.x, pe.y - 2.5, alem.z)
+		var ch := space.intersect_ray(raio)
 		if ch.is_empty():
+			_vault_motivo = "sem_piso_interno"
+			return false
+		if (ch.normal as Vector3).y < cos(floor_max_angle):
+			_vault_motivo = "pouso_obstruido"
 			return false
 		fim = (ch.position as Vector3) + Vector3(0, 0.02, 0)
+	# A colisão fica desligada durante a animação. Não transpor uma parede
+	# fina encostada no obstáculo, mesmo se o ponto final estiver livre.
+	raio.from = Vector3(pe.x, topo + 0.5, pe.z)
+	raio.to = Vector3(fim.x, topo + 0.5, fim.z)
+	if space.intersect_ray(raio):
+		_vault_motivo = "passagem_bloqueada"
+		return false
 	if not _livre(fim, movement.crouch_height, movement.capsule_radius * 0.9):
+		_vault_motivo = "pouso_obstruido"
 		return false
 	if so_testar:
 		return true
@@ -537,7 +628,7 @@ func _tentar_pular_obstaculo(so_testar := false) -> bool:
 	_vault_dur = 0.5 + alt * 0.18 + (0.12 if subir else 0.0)
 	_vault_borda = Vector2(borda.x - pe.x, borda.z - pe.z).length()
 	_vault_prof = prof
-	_vault_vel = clampf(Vector2(velocity.x, velocity.z).length(), movement.walk_speed, movement.sprint_speed)
+	_vault_vel = clampf(velocidade, movement.walk_speed, movement.sprint_speed)
 	velocity = Vector3.ZERO
 	collision_mask = 0
 	_jump_buffer = 0.0
