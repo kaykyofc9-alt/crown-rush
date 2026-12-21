@@ -136,8 +136,19 @@ func _garantir_barramentos() -> void:
 			AudioServer.set_bus_name(i, nome)
 			AudioServer.set_bus_send(i, "Master")
 
+## Vibra o celular. CORREÇÃO DE CRASH: no Android, vibrar sem a permissão VIBRATE lança
+## SecurityException e fecha o app (acontecia ao abrir o paraquedas, quebrar objetos e levar
+## dano). A permissão agora vai no APK, e ainda assim só vibra se o sistema a concedeu.
+var _pode_vibrar := -1
+
 func vibrar(ms: int) -> void:
-	if vibracao and OS.has_feature("mobile"):
+	if not vibracao or not OS.has_feature("mobile"):
+		return
+	if _pode_vibrar < 0:
+		_pode_vibrar = 1
+		if OS.get_name() == "Android":
+			_pode_vibrar = 1 if "android.permission.VIBRATE" in OS.get_granted_permissions() else 0
+	if _pode_vibrar == 1:
 		Input.vibrate_handheld(ms)
 
 func _add_key(action: String, keys: Array) -> void:
