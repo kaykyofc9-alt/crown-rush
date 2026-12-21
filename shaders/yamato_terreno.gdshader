@@ -15,6 +15,10 @@ uniform vec3 neve_sombra : source_color = vec3(0.72, 0.8, 0.96);
 uniform vec2 centro_pico = vec2(270.0, -1314.0);
 uniform vec3 terra : source_color = vec3(0.66, 0.50, 0.33);
 uniform float detalhe = 1.0;
+// Biomas: cor do chão e tinta da rocha (rgb) com força (a), mapa inteiro em 512 px.
+uniform sampler2D bioma_chao : source_color, hint_default_transparent, filter_linear, repeat_disable;
+uniform sampler2D bioma_rocha : source_color, hint_default_transparent, filter_linear, repeat_disable;
+uniform float tamanho_mapa = 4000.0;
 
 varying vec3 mundo;
 varying vec3 normal_mundo;
@@ -39,6 +43,15 @@ void fragment() {
 	vec3 r = mix(rocha_escura, rocha, smoothstep(0.3, 0.7, estrato));
 	r *= 0.9 + fino.g * 0.2;
 	vec3 a = areia * (0.95 + fino.b * 0.1);
+	vec2 uvb = p / tamanho_mapa + 0.5;
+	vec4 bc = texture(bioma_chao, uvb);
+	vec4 br = texture(bioma_rocha, uvb);
+	// chão do bioma com as mesmas manchas da grama (variação de brilho, não cor chapada)
+	float var_b = 0.8 + m * 0.26 + (medio.b - 0.5) * 0.22 + (grande.g - 0.5) * 0.12;
+	vec3 chao_b = bc.rgb * var_b * (0.94 + fino.r * 0.12 * detalhe);
+	g = mix(g, chao_b, bc.a);
+	a = mix(a, chao_b * 1.04, bc.a * 0.75);
+	r = mix(r, br.rgb * (0.78 + smoothstep(0.3, 0.7, estrato) * 0.35) * (0.9 + fino.g * 0.2), br.a);
 	vec3 t = terra * (0.9 + medio.r * 0.2);
 	// Neve: sulcos descendo do pico, tom azulado nas encostas íngremes e rocha aparecendo.
 	float incl = 1.0 - normal_mundo.y;

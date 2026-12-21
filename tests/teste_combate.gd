@@ -27,6 +27,7 @@ func _ready() -> void:
 		await call("_teste_materiais")
 	if has_method("_teste_construcao"):
 		await call("_teste_construcao")
+	await _teste_gelo_lava()
 	print("COMBATE_FIM falhas=%d" % falhas)
 	get_tree().quit(1 if falhas > 0 else 0)
 
@@ -225,3 +226,26 @@ func _teste_construcao() -> void:
 	p.input.aim_dir = Vector3(0, 0, 1)
 	_ok(not p.construir_agora(), "sem material não constrói")
 	p.modo_construir = false
+
+## Lago congelado escorrega (mantém o embalo sem comando); lava queima.
+func _teste_gelo_lava() -> void:
+	var L := preload("res://scripts/yamato/yamato_layout.gd")
+	var c: Vector2 = L.px(L.LAGOS_GELO[0][0])
+	_por(p, Vector3(c.x, m.island.height_at(c.x, c.y), c.y))
+	await _esperar(0.4)
+	p.velocity = Vector3(6, 0, 0)
+	p.input.move = Vector2.ZERO
+	await _esperar(0.5)
+	var vel_gelo := Vector2(p.velocity.x, p.velocity.z).length()
+	_ok(m.island.piso_especial(p.global_position) == 1 and vel_gelo > 3.0, "gelo escorrega (%.1f m/s depois de 0,5 s solto)" % vel_gelo)
+	_por(p, base)
+	await _esperar(0.4)
+	p.velocity = Vector3(6, 0, 0)
+	await _esperar(0.5)
+	_ok(Vector2(p.velocity.x, p.velocity.z).length() < 0.5, "chão normal freia")
+	var lava: Vector3 = m.island._lava_c
+	var hp := p.health
+	_por(p, lava + Vector3(0, 0.2, 0))
+	await _esperar(1.0)
+	_ok(p.health < hp, "lava queima (vida %.0f → %.0f)" % [hp, p.health])
+	p.health = p.max_health

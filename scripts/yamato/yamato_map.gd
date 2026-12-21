@@ -43,6 +43,7 @@ func build(_rules: MatchConfig, _seed_value: int, p_quality: int) -> void:
 	_collision()
 	_far_blocks()
 	_water()
+	_extras_bioma()
 	_clouds()
 	for id in L.POIS:
 		var p: Dictionary = L.POIS[id]
@@ -132,12 +133,102 @@ func rota_local(inicio: Vector3, fim: Vector3, loot: bool) -> PackedVector3Array
 			return cena.global_transform * pontos
 	return PackedVector3Array()
 
+# ---------------------------------------------------------------- biomas (gelo, brejo, lava)
+const PISO_NORMAL := 0
+const PISO_GELO := 1
+const PISO_LAVA := 2
+var _lava_c := Vector3.INF
+
+## Lagos congelados (discos de gelo), água rasa do brejo e lava na cratera do vulcão.
+## Poucas malhas simples e sem luz dinâmica (celular).
+func _extras_bioma() -> void:
+	var gelo := StandardMaterial3D.new()
+	gelo.albedo_color = Color(0.74, 0.92, 1.0)
+	gelo.roughness = 0.06
+	gelo.metallic_specular = 0.9
+	gelo.rim_enabled = true
+	gelo.rim = 0.4
+	for lg in L.LAGOS_GELO:
+		var c := L.px(lg[0])
+		var cm := CylinderMesh.new()
+		cm.top_radius = lg[1]
+		cm.bottom_radius = lg[1]
+		cm.height = 0.12
+		cm.radial_segments = 40
+		cm.rings = 1
+		var mi := MeshInstance3D.new()
+		mi.mesh = cm
+		mi.material_override = gelo
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.position = Vector3(c.x, height_at(c.x, c.y) + 0.02, c.y)
+		mi.name = "LagoGelo"
+		add_child(mi)
+	# água rasa e turva do brejo (mesmo shader da água, cores de pântano)
+	var bc := L.px(L.BREJO_PX)
+	var am := _mat_agua.duplicate() as ShaderMaterial
+	am.set_shader_parameter("raso", Color(0.30, 0.40, 0.22))
+	am.set_shader_parameter("medio", Color(0.20, 0.30, 0.17))
+	am.set_shader_parameter("fundo", Color(0.13, 0.20, 0.12))
+	am.set_shader_parameter("espuma", Color(0.45, 0.52, 0.34))
+	var pm := CylinderMesh.new()
+	pm.top_radius = L.BREJO_RAIO
+	pm.bottom_radius = L.BREJO_RAIO
+	pm.height = 0.02
+	pm.radial_segments = 48
+	pm.rings = 1
+	var brejo := MeshInstance3D.new()
+	brejo.mesh = pm
+	brejo.material_override = am
+	brejo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	brejo.position = Vector3(bc.x, L.BREJO_NIVEL, bc.y)
+	brejo.name = "Brejo"
+	add_child(brejo)
+	# lava no fundo da cratera
+	var vc := L.px(L.VULCAO_PX)
+	# lago de lava cobre o fundo todo: nível do ponto mais alto do fundo da cratera
+	var fundo := height_at(vc.x, vc.y)
+	for k in 12:
+		var a := k * TAU / 12.0
+		for rr in [6.0, 12.0, 18.0]:
+			fundo = maxf(fundo, height_at(vc.x + cos(a) * rr, vc.y + sin(a) * rr))
+	fundo -= 1.0
+	var lava := StandardMaterial3D.new()
+	lava.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	lava.albedo_color = Color(1.0, 0.42, 0.08)
+	var lm := CylinderMesh.new()
+	lm.top_radius = L.VULCAO.w * 0.8
+	lm.bottom_radius = L.VULCAO.w * 0.8
+	lm.height = 0.1
+	lm.radial_segments = 32
+	var lmi := MeshInstance3D.new()
+	lmi.mesh = lm
+	lmi.material_override = lava
+	lmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_lava_c = Vector3(vc.x, fundo + 1.6, vc.y)
+	lmi.position = _lava_c
+	lmi.name = "Lava"
+	add_child(lmi)
+
+## Tipo de chão especial sob o ponto (gelo escorrega; lava queima).
+func piso_especial(p: Vector3) -> int:
+	for lg in L.LAGOS_GELO:
+		var c := L.px(lg[0])
+		if Vector2(p.x, p.z).distance_squared_to(c) < float(lg[1]) * float(lg[1]):
+			return PISO_GELO
+	if _lava_c != Vector3.INF and p.y < _lava_c.y + 1.2 and Vector2(p.x, p.z).distance_to(Vector2(_lava_c.x, _lava_c.z)) < L.VULCAO.w * 0.85:
+		return PISO_LAVA
+	return PISO_NORMAL
+
 # ---------------------------------------------------------------- materiais
 func _make_materials() -> void:
 	_mat_terreno = ShaderMaterial.new()
 	_mat_terreno.shader = load("res://shaders/yamato_terreno.gdshader")
 	_mat_terreno.set_shader_parameter("ruido", _ruido)
 	_mat_terreno.set_shader_parameter("detalhe", 0.6 if quality == 0 else 1.0)
+	_mat_terreno.set_shader_parameter("tamanho_mapa", L.MAP_SIZE)
+	for nome in ["bioma_chao", "bioma_rocha"]:
+		if ResourceLoader.exists(DIR + nome + ".png"):
+			_mat_terreno.set_shader_parameter(nome, load(DIR + nome + ".png"))
 	_mat_estrada = ShaderMaterial.new()
 	_mat_estrada.shader = load("res://shaders/yamato_estrada.gdshader")
 	_mat_estrada.set_shader_parameter("ruido", _ruido)

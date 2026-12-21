@@ -26,7 +26,15 @@ var _ativas := {}            # Vector2i(célula) -> Node3D
 ## Árvores/pedras destruídas (chave "cx_cz_i") e vida das atingidas.
 var _quebradas := {}
 var _vida := {}
-const VIDA := {"folhosa": 220.0, "sakura": 200.0, "pinheiro": 240.0, "conifera": 240.0, "bambu": 120.0, "pedra": 400.0}
+const VIDA := {"folhosa": 220.0, "sakura": 200.0, "pinheiro": 240.0, "conifera": 240.0, "bambu": 120.0, "pedra": 400.0,
+	"pinheiro_neve": 240.0, "cacto": 120.0, "palmeira": 180.0, "arvore_mistica": 240.0, "cogumelo": 140.0,
+	"arvore_morta": 150.0, "salgueiro": 220.0, "rocha_media": 450.0, "rocha_grande": 900.0}
+## Tinta das pedras por bioma (o "tom" da instância guarda bioma + variação).
+const TOM_PEDRA := [Color(0.5, 0.5, 0.5), Color(0.5, 0.53, 0.6), Color(0.72, 0.5, 0.38), Color(0.46, 0.52, 0.42),
+	Color(0.46, 0.5, 0.4), Color(0.52, 0.44, 0.66), Color(0.32, 0.28, 0.28), Color(0.52, 0.5, 0.46)]
+
+static func eh_pedra(e: String) -> bool:
+	return e == "pedra" or e.begins_with("rocha")
 const COR := {"folhosa": Color(0.45, 0.3, 0.18), "sakura": Color(0.95, 0.6, 0.75), "pinheiro": Color(0.42, 0.28, 0.16),
 	"conifera": Color(0.42, 0.28, 0.16), "bambu": Color(0.55, 0.75, 0.3), "pedra": Color(0.55, 0.55, 0.58)}
 
@@ -51,7 +59,12 @@ func _tom(especie: String, t: float) -> Color:
 	var d := (t - 0.5) * 0.22
 	match especie:
 		"sakura": return Color(0.5 + d * 0.2, 0.5 + d * 0.6, 0.5 + d * 0.5, t)
-		"pedra": return Color(0.5 + d * 0.3, 0.5 + d * 0.3, 0.5 + d * 0.3, t)
+		"pedra", "rocha_media", "rocha_grande", "rocha_colossal":
+			var b := clampi(int(t), 0, TOM_PEDRA.size() - 1)
+			var f := t - b
+			var c: Color = TOM_PEDRA[b]
+			var dd := (f - 0.5) * 0.12
+			return Color(c.r + dd, c.g + dd, c.b + dd, f)
 	return Color(0.5 + d * 0.9, 0.5 + d * 0.4, 0.5 - d * 0.3, t)
 
 func _montar_longe() -> void:
@@ -61,7 +74,7 @@ func _montar_longe() -> void:
 	for e in _dados:
 		var arr: PackedFloat32Array = _dados[e]
 		for i in range(0, arr.size(), 6):
-			if e in ["arbusto", "pedra"] and rng.randf() > DENSIDADE[quality]:
+			if e in ["arbusto", "pedra", "flores", "arbusto_seco"] and rng.randf() > DENSIDADE[quality]:
 				continue
 			var pos := Vector3(arr[i], arr[i + 1], arr[i + 2])
 			var esc := arr[i + 4]
@@ -154,23 +167,23 @@ func _ativar(c: Vector2i) -> void:
 			por_esp[e] = []
 		onde[idx] = [e, por_esp[e].size()]
 		por_esp[e].append(item)
-		var r := Veg.raio_tronco(e)
-		if r > 0.0:
+		var col := Veg.colisao(e)
+		if col.x > 0.0:
 			formas.append(idx)
 			var xf: Transform3D = item[3]
 			var esc := xf.basis.get_scale().x
 			var cs := CollisionShape3D.new()
-			if e == "pedra":
+			if col.x == 2.0:
 				var sp := SphereShape3D.new()
-				sp.radius = r * esc
+				sp.radius = col.y * esc
 				cs.shape = sp
-				cs.position = xf.origin + Vector3(0, 0.4 * esc, 0)
+				cs.position = xf.origin + Vector3(0, col.z * esc, 0)
 			else:
 				var cyl := CylinderShape3D.new()
-				cyl.radius = r * esc
-				cyl.height = 4.0 * esc
+				cyl.radius = col.y * esc
+				cyl.height = col.z * esc
 				cs.shape = cyl
-				cs.position = xf.origin + Vector3(0, 2.0 * esc, 0)
+				cs.position = xf.origin + Vector3(0, col.z * 0.5 * esc, 0)
 			corpo.add_child(cs)
 	corpo.set_meta("cel", c)
 	corpo.set_meta("formas", formas)
@@ -219,7 +232,7 @@ func consultar(collider: Object, forma: int) -> Dictionary:
 		return {}
 	var e: String = item[0]
 	var total: float = VIDA.get(e, 200.0) * clampf((item[3] as Transform3D).basis.get_scale().x, 0.7, 1.4)
-	return {"vida": _vida.get(chave, total), "total": total, "nome": "Pedra" if e == "pedra" else "Árvore"}
+	return {"vida": _vida.get(chave, total), "total": total, "nome": "Pedra" if eh_pedra(e) else "Árvore"}
 
 ## Golpe de picareta numa árvore/pedra. Devolve {} se o collider não é vegetação.
 func golpear(collider: Object, forma: int, dano: float) -> Dictionary:
@@ -239,8 +252,11 @@ func golpear(collider: Object, forma: int, dano: float) -> Dictionary:
 	var total: float = VIDA.get(e, 200.0) * clampf(xf.basis.get_scale().x, 0.7, 1.4)
 	var vida: float = _vida.get(chave, total) - dano
 	_vida[chave] = vida
-	var mat := "pedra" if e == "pedra" else "madeira"
-	var res := {"material": mat, "cor": COR.get(e, Color(0.45, 0.3, 0.18)), "pos": xf.origin, "frac": maxf(vida, 0.0) / total, "destruido": false}
+	if e in Veg.INDESTRUTIVEIS:
+		vida = total   # marcos gigantes: dão material mas não caem
+		_vida[chave] = vida
+	var mat := "pedra" if eh_pedra(e) else "madeira"
+	var res := {"material": mat, "cor": COR.get(e, Color(0.55, 0.55, 0.58) if eh_pedra(e) else Color(0.45, 0.3, 0.18)), "pos": xf.origin, "frac": maxf(vida, 0.0) / total, "destruido": false}
 	if vida > 0.0:
 		return res
 	# destruída: some do MultiMesh de perto, perde a colisão e não volta mais

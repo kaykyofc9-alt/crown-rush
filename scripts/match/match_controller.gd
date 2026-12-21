@@ -258,7 +258,7 @@ func golpear_cenario(a: Actor, hit: Dictionary, dano: float, dir: Vector3) -> vo
 		Sfx.play_at("quebra_" + mat, r.pos, 2.0 if eu else -4.0)
 		effects.estilhacos(r.pos + Vector3(0, 1.0, 0), cor, 22, 6.0, 0.16)
 		effects.estilhacos(r.pos + Vector3(0, 2.2, 0), cor.lightened(0.2), 14, 5.0, 0.12)
-		if r.has("malha") and r.get("especie", "") != "pedra":
+		if r.has("malha") and mat == "madeira":
 			effects.queda_arvore(r.malha, r.xf, dir, r.get("custom", Color(0.5, 0.5, 0.5, 0.0)))
 		if eu:
 			rig.shake = 0.8
@@ -300,7 +300,7 @@ func efeito_quebra(r: Dictionary, dir: Vector3) -> void:
 	var cor: Color = r.get("cor", Color(0.5, 0.5, 0.5))
 	Sfx.play_at("quebra_" + mat, r.pos, 0.0)
 	effects.estilhacos((r.pos as Vector3) + Vector3(0, 1.0, 0), cor, 14, 6.0, 0.14)
-	if r.has("malha") and r.get("especie", "") != "pedra":
+	if r.has("malha") and mat == "madeira":
 		effects.queda_arvore(r.malha, r.xf, dir, r.get("custom", Color(0.5, 0.5, 0.5, 0.0)))
 
 ## Número do golpe (branco; dourado no ponto fraco) e som de acerto crítico.

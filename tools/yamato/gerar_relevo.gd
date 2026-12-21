@@ -38,10 +38,12 @@ func gerar() -> void:
 	print("  costa: %d ms" % (Time.get_ticks_msec() - t0))
 	_base()
 	print("  base: %d ms" % (Time.get_ticks_msec() - t0))
+	_biomas()
 	_pois()
 	_roads()
 	_river()
 	_lake()
+	_lagos_gelo()
 	_smooth(1)
 	_splat()
 	print("  relevo pronto: %d ms" % (Time.get_ticks_msec() - t0))
@@ -137,6 +139,52 @@ func _stamp_flat(c: Vector2, r: float, blend: float, target: float) -> void:
 			if w > 0.0:
 				var k := idx(ix, iz)
 				h[k] = lerpf(h[k], target, w)
+
+# ---------------------------------------------------------------- relevo dos biomas
+## Mesas do deserto (degraus íngremes viram rocha estratificada pelo splat), vulcão com
+## cratera e brejo raso ondulado.
+func _biomas() -> void:
+	var vc := L.px(L.VULCAO_PX)
+	var bc := L.px(L.BREJO_PX)
+	for iz in n:
+		var z := world_of(iz)
+		for ix in n:
+			var x := world_of(ix)
+			var k := idx(ix, iz)
+			if h[k] < 2.0:
+				continue
+			var p := Vector2(x, z)
+			for m in L.MESAS:
+				var c := L.px(m[0])
+				var d := p.distance_to(c) + detail.get_noise_2d(x * 2.5, z * 2.5) * 9.0
+				var r: float = m[1]
+				if d < r * 1.6:
+					# platô com dois degraus (terraços) e paredes quase verticais
+					var alto: float = m[2]
+					var deg := smoothstep(r * 1.08, r * 0.92, d) * 0.6 + smoothstep(r * 1.5, r * 1.3, d) * 0.4
+					h[k] = maxf(h[k], h[k] + alto * deg)
+			var dv := p.distance_to(vc) + detail.get_noise_2d(x, z) * 14.0
+			if dv < L.VULCAO.y:
+				var t := 1.0 - dv / L.VULCAO.y
+				var cone := pow(t, 1.25) * L.VULCAO.z
+				# cratera: borda alta e fundo afundado
+				cone -= smoothstep(L.VULCAO.w * 1.25, L.VULCAO.w * 0.7, dv) * 30.0
+				h[k] = maxf(h[k], h[k] * (1.0 - t * 0.6) + cone)
+			var db := p.distance_to(bc) + detail.get_noise_2d(x * 1.5, z * 1.5) * 25.0
+			if db < L.BREJO_RAIO * 1.6:
+				var w := 1.0 - smoothstep(L.BREJO_RAIO * 0.75, L.BREJO_RAIO * 1.6, db)
+				# chão a ~0,3 m da água: poças onde o ruído afunda
+				var alvo := L.BREJO_NIVEL + 0.3 + detail.get_noise_2d(x * 3.0, z * 3.0) * 1.1
+				if db > L.BREJO_RAIO * 0.92:
+					alvo = maxf(alvo, L.BREJO_NIVEL + 0.25)   # borda sem água (o plano da água é um disco)
+				h[k] = lerpf(h[k], alvo, w)
+
+## Lagos congelados: fundo plano (o gelo é um disco no nível do chão).
+func _lagos_gelo() -> void:
+	for lg in L.LAGOS_GELO:
+		var c := L.px(lg[0])
+		var r: float = lg[1]
+		_stamp_flat(c, r + 4.0, 30.0, sample(c.x, c.y) - 0.6)
 
 func sample(x: float, z: float) -> float:
 	var fx := clampf((x + L.MAP_SIZE * 0.5) / L.CELL, 0.0, n - 1.001)
@@ -375,6 +423,15 @@ func _splat() -> void:
 				dirt = rm / 128.0
 			if hh > 120.0:
 				rock = maxf(rock, smoothstep(0.2, 0.6, nz + (hh - 120.0) / 140.0) * 0.6 * (1.0 - snow))
+			# biomas: neve no chão do norte (manchas de geada na transição); areia no deserto
+			var wb := L.pesos_bioma(x, z)
+			snow = maxf(snow, smoothstep(0.35, 0.8, wb[L.B_NEVE] + nz * 0.25) * (1.0 - smoothstep(0.5, 0.8, s)))
+			sand = maxf(sand, smoothstep(0.45, 0.85, wb[L.B_DESERTO] + nz * 0.2) * 0.9)
+			rock = maxf(rock, smoothstep(0.3, 0.55, s) * wb[L.B_DESERTO])   # paredes das mesas
+			dirt = maxf(dirt, smoothstep(0.5, 0.9, wb[L.B_PANTANO] + nz * 0.3) * 0.5)
+			# vulcão: veios de rocha avermelhada descendo a encosta
+			var veio := detail.get_noise_2d(atan2(z - L.px(L.VULCAO_PX).y, x - L.px(L.VULCAO_PX).x) * 160.0, 0.0)
+			rock = maxf(rock, wb[L.B_VULCAO] * smoothstep(0.05, 0.35, veio + nz * 0.15))
 			splat[k * 4] = int(clampf(sand, 0, 1) * 255)
 			splat[k * 4 + 1] = int(clampf(rock, 0, 1) * 255)
 			splat[k * 4 + 2] = int(clampf(snow, 0, 1) * 255)

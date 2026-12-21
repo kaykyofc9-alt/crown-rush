@@ -24,6 +24,11 @@ extends Resource
 @export_group("Aceleração (m/s²)")
 @export var ground_accel := 60.0
 @export var ground_decel := 80.0
+## Gelo (lagos congelados): aceleração/freio bem baixos = escorrega e mantém o embalo.
+@export var ice_accel := 7.0
+@export var ice_decel := 1.6
+## Lava na cratera do vulcão: dano por segundo.
+@export var lava_dps := 30.0
 @export var air_accel := 8.0
 
 @export_group("Pulo e gravidade")

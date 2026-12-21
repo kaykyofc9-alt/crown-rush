@@ -5,7 +5,11 @@ extends RefCounted
 ## Cada espécie gera duas malhas: "perto" (~600–900 triângulos) e "longe" (~40–80).
 ## Uma superfície por espécie. O alfa do vértice marca folhas (1) ou partes rígidas (0).
 
-const ESPECIES := ["folhosa", "sakura", "pinheiro", "conifera", "bambu", "arbusto", "pedra"]
+const ESPECIES := ["folhosa", "sakura", "pinheiro", "conifera", "bambu", "arbusto", "pedra",
+	"pinheiro_neve", "cacto", "arbusto_seco", "palmeira", "arvore_mistica", "cogumelo", "arvore_morta",
+	"salgueiro", "flores", "rocha_media", "rocha_grande", "rocha_colossal", "sakura_colossal"]
+## Espécies marco (gigantes): indestrutíveis.
+const INDESTRUTIVEIS := ["rocha_colossal", "sakura_colossal"]
 
 
 
@@ -20,14 +24,42 @@ static func malha(especie: String, longe: bool) -> ArrayMesh:
 		"bambu": v.bambu(longe)
 		"arbusto": v.arbusto(longe)
 		"pedra": v.pedra(longe)
+		"pinheiro_neve": v.conifera(longe, true)
+		"cacto": v.cacto(longe)
+		"arbusto_seco": v.arbusto_seco(longe)
+		"palmeira": v.palmeira(longe)
+		"arvore_mistica": v.mistica(longe)
+		"cogumelo": v.cogumelo(longe)
+		"arvore_morta": v.arvore_morta(longe)
+		"salgueiro": v.salgueiro(longe)
+		"flores": v.flores(longe)
+		"rocha_media": v.rocha(longe, 1.0, 1)
+		"rocha_grande": v.rocha(longe, 2.4, 2)
+		"rocha_colossal": v.rocha_colossal(longe)
+		"sakura_colossal": v.sakura_colossal(longe)
 	return v.fechar()
+
+## Colisão por espécie (escala 1): [tipo (0 nada, 1 cilindro, 2 esfera), raio, altura/alto do centro].
+static func colisao(especie: String) -> Vector3:
+	match especie:
+		"pedra": return Vector3(2, 1.3, 0.4)
+		"rocha_media": return Vector3(2, 1.5, 0.5)
+		"rocha_grande": return Vector3(2, 3.1, 1.0)
+		"rocha_colossal": return Vector3(1, 5.5, 20.0)
+		"sakura_colossal": return Vector3(1, 1.9, 14.0)
+		"cogumelo": return Vector3(1, 0.5, 4.0)
+		"cacto": return Vector3(1, 0.35, 4.0)
+		"flores", "arbusto", "arbusto_seco": return Vector3.ZERO
+	var r := raio_tronco(especie)
+	return Vector3(1, r, 4.0) if r > 0.0 else Vector3.ZERO
 
 ## Raio do tronco para colisão (m, escala 1).
 static func raio_tronco(especie: String) -> float:
 	match especie:
 		"folhosa", "sakura": return 0.35
 		"pinheiro": return 0.3
-		"conifera": return 0.32
+		"conifera", "pinheiro_neve": return 0.32
+		"palmeira", "arvore_mistica", "arvore_morta", "salgueiro": return 0.32
 		"bambu": return 0.9
 		"pedra": return 1.3
 	return 0.0
@@ -218,10 +250,10 @@ class Construtor:
 			bolha(b[1] + Vector3(r * 0.5, 0.55, 0.2), Vector3(r * 0.7, r * 0.35, r * 0.65), 1, b[1] - Vector3(0, 0.6, 0), base, topo, escuro,
 				Vector2(b[1].y - 0.6, b[1].y + 0.9), 0.6)
 
-	func conifera(longe: bool) -> void:
+	func conifera(longe: bool, neve := false) -> void:
 		var casca := Color("5a3f2f")
 		var base := Color("214d32")
-		var topo := Color("5f9a50")
+		var topo := Color("5f9a50") if not neve else Color("f2f7ff")
 		var h := 9.0
 		galho(Vector3.ZERO, Vector3(0, 2.2, 0), 0.32, 0.26, 4 if longe else 7, casca, casca, Vector3.ZERO, 1)
 		var andares := 2 if longe else 4
@@ -230,7 +262,11 @@ class Construtor:
 			var t := float(i) / andares
 			var b := lerpf(1.6, h * 0.72, t)
 			var topo_y := b + lerpf(3.6, 2.6, t) * (1.6 if longe else 1.0)
-			cone(b, topo_y, lerpf(2.6, 1.1, t), 6 if longe else 10, c, base.lerp(topo, t * 0.6), topo.lerp(Color("8cc76a"), t * 0.5))
+			if neve:
+				# saia verde com o topo de cada andar coberto de neve
+				cone(b, topo_y, lerpf(2.6, 1.1, t), 6 if longe else 10, c, base, topo)
+			else:
+				cone(b, topo_y, lerpf(2.6, 1.1, t), 6 if longe else 10, c, base.lerp(topo, t * 0.6), topo.lerp(Color("8cc76a"), t * 0.5))
 
 	func bambu(longe: bool) -> void:
 		var verde := Color("7fae45")
@@ -300,3 +336,239 @@ class Construtor:
 				superficie.set_normal(n.lerp(p.normalized(), 0.3).normalized())
 				superficie.set_color(Color(cor, 0.0))
 				superficie.add_vertex(p)
+
+	# ------------------------------------------------------------ espécies dos biomas
+	## Cacto de braços (deserto): tronco com gomos e dois braços em "L".
+	func cacto(longe: bool) -> void:
+		var v1 := Color("3f8a45")
+		var v2 := Color("6fbf5a")
+		var lados := 5 if longe else 8
+		galho(Vector3.ZERO, Vector3(0, 4.2, 0), 0.42, 0.36, lados, v1, v2, Vector3.ZERO, 1 if longe else 3)
+		bolha(Vector3(0, 4.2, 0), Vector3(0.37, 0.3, 0.37), 0, Vector3(0, 4.2, 0), v2, v2, v1, Vector2(3.8, 4.6), 0.3)
+		if longe:
+			return
+		for lado in [-1.0, 1.0]:
+			var y0 := 1.6 if lado < 0 else 2.3
+			var cotovelo := Vector3(lado * 1.0, y0 + 0.2, 0)
+			galho(Vector3(lado * 0.3, y0, 0), cotovelo, 0.26, 0.24, 6, v1, v2, Vector3(0, -0.15, 0), 2)
+			var topo := cotovelo + Vector3(0, 1.5, 0)
+			galho(cotovelo, topo, 0.24, 0.21, 6, v1, v2, Vector3.ZERO, 2)
+			bolha(topo, Vector3(0.22, 0.18, 0.22), 0, topo, v2, v2, v1, Vector2(topo.y - 0.3, topo.y + 0.3), 0.3)
+
+	## Moita seca (deserto): galhos finos alaranjados em bola.
+	func arbusto_seco(longe: bool) -> void:
+		var a := Color("b88a4c")
+		var b := Color("e0b46a")
+		var e := Color("7a5230")
+		bolha(Vector3(0, 0.45, 0), Vector3(0.9, 0.55, 0.85), 0 if longe else 1, Vector3(0, 0.3, 0), a, b, e, Vector2(0, 1.0), 0.8)
+		if not longe:
+			for i in 5:
+				var ang := TAU * i / 5.0
+				galho(Vector3(0, 0.1, 0), Vector3(cos(ang) * 1.1, 0.9, sin(ang) * 1.1), 0.05, 0.02, 3, e, a, Vector3.ZERO, 1)
+
+	## Palmeira do oásis: tronco curvo em gomos e folhas compridas caídas.
+	func palmeira(longe: bool) -> void:
+		var c1 := Color("8a6a45")
+		var c2 := Color("b08b5c")
+		var f1 := Color("2f8a3a")
+		var f2 := Color("8fd15a")
+		var topo := Vector3(1.4, 7.5, 0.3)
+		galho(Vector3.ZERO, topo, 0.32, 0.2, 4 if longe else 7, c1, c2, Vector3(0.5, 0, 0), 1 if longe else 5)
+		var folhas := 4 if longe else 7
+		for i in folhas:
+			var ang := TAU * i / folhas + rng.randf() * 0.3
+			var dir := Vector3(cos(ang), 0, sin(ang))
+			var meio := topo + dir * 1.8 + Vector3(0, 0.35, 0)
+			bolha(meio, Vector3(1.9, 0.22, 0.55) if absf(dir.x) > 0.5 else Vector3(0.55, 0.22, 1.9), 0 if longe else 1,
+				topo, f1, f2, f1.darkened(0.3), Vector2(topo.y - 1.0, topo.y + 0.5), 0.5)
+			if not longe:
+				bolha(topo + dir * 3.3 - Vector3(0, 0.5, 0), Vector3(0.7, 0.18, 0.7), 1, topo, f1, f2, f1.darkened(0.3), Vector2(topo.y - 1.5, topo.y), 0.5)
+
+	## Árvore do bosque místico: copa violeta com pontas ciano (leve brilho do shader).
+	func mistica(longe: bool) -> void:
+		var casca_a := Color("3d2f52")
+		var casca_b := Color("6a5590")
+		var base := Color("7a3fc0")
+		var topo := Color("c9a2ff")
+		var escuro := Color("3a1f66")
+		var copa_c := Vector3(0, 7.0, 0)
+		galho(Vector3.ZERO, Vector3(0.4, 5.0, 0.2), 0.45, 0.22, 4 if longe else 7, casca_a, casca_b, Vector3(0.6, 0, -0.3), 1 if longe else 4)
+		if longe:
+			bolha(copa_c, Vector3(3.4, 2.6, 3.4), 0, copa_c, base, topo, escuro, Vector2(4.5, 9.5), 1.0)
+			return
+		for i in 3:
+			var ang := TAU * i / 3.0 + 0.6
+			galho(Vector3(0, 0.6, 0), Vector3(cos(ang) * 1.0, -0.05, sin(ang) * 1.0), 0.2, 0.07, 4, casca_a, casca_a, Vector3.ZERO, 1)
+		for i in 5:
+			var ang := TAU * i / 5.0 + rng.randf() * 0.4
+			var p := Vector3(cos(ang) * 2.2, 6.2 + rng.randf() * 1.6, sin(ang) * 2.2)
+			galho(Vector3(0.3, 4.6, 0.1), p, 0.15, 0.07, 4, casca_a, casca_b, Vector3(0, 0.5, 0), 2)
+			bolha(p + Vector3(0, 0.4, 0), Vector3(1.8, 1.4, 1.8), 1, copa_c, base, topo, escuro, Vector2(4.5, 9.5))
+		bolha(copa_c + Vector3(0, 1.2, 0), Vector3(2.3, 1.8, 2.3), 1, copa_c, base, Color("8ff0ff"), escuro, Vector2(4.5, 10.0))
+
+	## Cogumelo gigante: pé claro e chapéu achatado com bolinhas.
+	func cogumelo(longe: bool) -> void:
+		var pe_a := Color("e9e1d0")
+		var pe_b := Color("fff8ea")
+		var chapeu := Color("d0417a")
+		var chapeu_t := Color("ff7fb0")
+		galho(Vector3.ZERO, Vector3(0.2, 4.0, 0), 0.5, 0.38, 5 if longe else 9, pe_a, pe_b, Vector3(0.3, 0, 0), 1 if longe else 3)
+		var c := Vector3(0.2, 4.3, 0)
+		bolha(c, Vector3(2.4, 1.0, 2.4), 0 if longe else 2, c - Vector3(0, 1.0, 0), chapeu.darkened(0.2), chapeu_t, chapeu.darkened(0.45), Vector2(3.6, 5.3), 0.6)
+		if longe:
+			return
+		for i in 7:
+			var ang := TAU * i / 7.0 + rng.randf() * 0.4
+			var rr := rng.randf_range(0.6, 1.7)
+			var pp := c + Vector3(cos(ang) * rr, 0.85 - rr * 0.28, sin(ang) * rr)
+			bolha(pp, Vector3(0.28, 0.1, 0.28), 0, pp, Color("fff3f8"), Color.WHITE, Color("e8d8e0"), Vector2(pp.y - 0.2, pp.y + 0.2), 0.2)
+
+	## Árvore morta torcida (pântano e vulcão): só galhos, tom acinzentado.
+	func arvore_morta(longe: bool) -> void:
+		var a := Color("4a4038")
+		var b := Color("7a6d60")
+		var topo := Vector3(0.8, 5.5, -0.4)
+		galho(Vector3.ZERO, topo, 0.36, 0.14, 4 if longe else 7, a, b, Vector3(-0.8, 0, 0.5), 1 if longe else 5)
+		var n_gal := 3 if longe else 7
+		for i in n_gal:
+			var ang := TAU * i / n_gal + rng.randf() * 0.5
+			var y := rng.randf_range(2.6, 5.2)
+			var base := Vector3(0, y, 0).lerp(topo, y / 5.5)
+			var ponta := base + Vector3(cos(ang) * rng.randf_range(1.5, 2.6), rng.randf_range(0.6, 1.8), sin(ang) * rng.randf_range(1.5, 2.6))
+			galho(base, ponta, 0.12, 0.03, 3 if longe else 5, a, b, Vector3(0, 0.5, 0), 1 if longe else 2)
+		if not longe:
+			for i in 4:
+				var ang := TAU * i / 4.0 + 0.3
+				galho(Vector3(0, 0.7, 0), Vector3(cos(ang) * 1.2, -0.05, sin(ang) * 1.2), 0.18, 0.05, 4, a, a, Vector3(0, 0.3, 0), 2)
+
+	## Salgueiro do brejo: copa oliva que cai em cortinas, raízes aéreas.
+	func salgueiro(longe: bool) -> void:
+		var casca_a := Color("4b3d2c")
+		var casca_b := Color("6b5a40")
+		var base := Color("5c7a2e")
+		var topo := Color("a8c25a")
+		var escuro := Color("2f4220")
+		var copa_c := Vector3(0, 5.5, 0)
+		galho(Vector3.ZERO, Vector3(0.2, 4.6, 0), 0.4, 0.22, 4 if longe else 7, casca_a, casca_b, Vector3(0.3, 0, 0.2), 1 if longe else 3)
+		if longe:
+			bolha(copa_c, Vector3(3.0, 2.6, 3.0), 0, copa_c, base, topo, escuro, Vector2(2.5, 8.0), 1.0)
+			return
+		for i in 5:
+			var ang := TAU * i / 5.0
+			galho(Vector3(0, 1.2, 0), Vector3(cos(ang) * 1.4, -0.1, sin(ang) * 1.4), 0.12, 0.05, 4, casca_a, casca_a, Vector3(0, 0.4, 0), 2)
+		bolha(copa_c + Vector3(0, 0.8, 0), Vector3(2.6, 1.4, 2.6), 1, copa_c, base, topo, escuro, Vector2(2.5, 8.0))
+		for i in 7:
+			var ang := TAU * i / 7.0 + rng.randf() * 0.3
+			var p := Vector3(cos(ang) * 2.4, 4.0, sin(ang) * 2.4)
+			bolha(p, Vector3(0.9, 2.0, 0.9), 1, copa_c, base, topo, escuro, Vector2(2.0, 8.0), 0.5)
+
+	## Canteiro de flores (campos floridos): tufos baixos coloridos, sem colisão.
+	func flores(longe: bool) -> void:
+		var cores := [Color("ff7fb3"), Color("ffd84a"), Color("ffffff"), Color("ff5a5a"), Color("b48cff")]
+		var verde := Color("4f9a3a")
+		var n_t := 5 if longe else 16
+		var cor_canteiro: Color = cores[rng.randi() % cores.size()]
+		for i in n_t:
+			var ang := rng.randf() * TAU
+			var rr := sqrt(rng.randf()) * 2.6
+			var c := Vector3(cos(ang) * rr, 0.45, sin(ang) * rr)
+			# canteiro de uma cor dominante com algumas de outra (mancha de cor de longe)
+			var cor: Color = cor_canteiro if rng.randf() < 0.7 else cores[i % cores.size()]
+			bolha(c - Vector3(0, 0.25, 0), Vector3(0.45, 0.3, 0.45), 0, c, verde, verde.lightened(0.2), verde.darkened(0.3), Vector2(0, 0.7), 0.5)
+			bolha(c + Vector3(0, 0.12, 0), Vector3(0.38, 0.16, 0.38), 0, c, cor, cor.lightened(0.3), cor.darkened(0.15), Vector2(0.2, 0.7), 0.5)
+
+	## Pedra estilizada facetada (escala base, subdivisão): cartoon com quinas largas.
+	func rocha(longe: bool, tam: float, sub: int) -> void:
+		var d := ico(0 if longe else mini(sub, 1))
+		var vs: Array = d[0]
+		var fs: Array = d[1]
+		var cinza := Color("8f8b86")
+		var claro := Color("c2bdb5")
+		var escuro := Color("5f5b58")
+		var fase := rng.randf() * 5.0
+		for f in fs:
+			var pts := []
+			for k in [0, 2, 1]:
+				var u: Vector3 = vs[f[k]]
+				var bump := 1.0 + sin(u.x * 2.1 + fase) * 0.22 + cos(u.z * 1.7 + fase) * 0.18
+				var p := Vector3(u.x * 1.5, maxf(u.y, -0.35) * 1.15 + 0.25, u.z * 1.2) * bump * tam
+				pts.append(p)
+			var n: Vector3 = (pts[1] - pts[0]).cross(pts[2] - pts[0]).normalized() * -1.0
+			for p in pts:
+				var cor := escuro.lerp(cinza, clampf(n.y * 0.6 + 0.5, 0.0, 1.0)).lerp(claro, clampf(n.y - 0.6, 0.0, 1.0) * 1.5)
+				superficie.set_normal(n)
+				superficie.set_color(Color(cor, 0.0))
+				superficie.add_vertex(p)
+
+	## Formação colossal (~22 m): blocos facetados empilhados que afinam, marco do mapa.
+	func rocha_colossal(longe: bool) -> void:
+		# base larga + corpo maciço + coroa saliente (blocos bem sobrepostos)
+		var blocos := [[Vector3(0, -1.0, 0), Vector3(9.5, 5.0, 8.0)], [Vector3(0.6, 4.0, 0.3), Vector3(7.6, 6.0, 6.8)],
+			[Vector3(-0.5, 10.5, -0.4), Vector3(6.6, 5.0, 6.0)], [Vector3(0.8, 15.5, 0.4), Vector3(7.4, 3.2, 6.4)],
+			[Vector3(-1.5, 3.0, 4.5), Vector3(4.0, 4.0, 3.6)]]
+		# facetas largas (icosaedro sem subdividir) e blocos girados: rocha talhada, não bolas
+		var d := ico(0)
+		var vs: Array = d[0]
+		var fs: Array = d[1]
+		var escuro := Color("5d5955")
+		var cinza := Color("948f88")
+		var claro := Color("cfc9c0")
+		for b in blocos:
+			var c: Vector3 = b[0]
+			var e: Vector3 = b[1] * Vector3(1.15, 1.0, 1.15)
+			var fase := rng.randf() * 6.0
+			var giro := Basis(Vector3.UP, rng.randf() * TAU)
+			for f in fs:
+				var pts := []
+				for k in [0, 2, 1]:
+					var u: Vector3 = vs[f[k]]
+					var bump := 1.0 + sin(u.x * 2.3 + fase) * 0.22 + cos(u.z * 2.0 + fase) * 0.2
+					var y := clampf(u.y * 1.35, -1.0, 1.0) * 0.5 + 0.5   # topo e base achatados
+					pts.append(c + giro * (Vector3(u.x * e.x, 0, u.z * e.z) * bump) + Vector3(0, y * e.y * 1.6, 0))
+				var n: Vector3 = (pts[1] - pts[0]).cross(pts[2] - pts[0]).normalized() * -1.0
+				for p in pts:
+					var cor := escuro.lerp(cinza, clampf(n.y * 0.6 + 0.5, 0.0, 1.0)).lerp(claro, clampf(n.y - 0.55, 0.0, 1.0) * 1.6)
+					superficie.set_normal(n)
+					superficie.set_color(Color(cor, 0.0))
+					superficie.add_vertex(p)
+
+	## Sakura colossal (~26 m): tronco grosso torcido em espiral, raízes à mostra,
+	## galhos tortos e copa em camadas fofas.
+	func sakura_colossal(longe: bool) -> void:
+		var casca_a := Color("4e3a38")
+		var casca_b := Color("7d6262")
+		var base := Color("e48fb3")
+		var topo := Color("ffe0ec")
+		var escuro := Color("a9557d")
+		var copa_c := Vector3(0, 19.0, 0)
+		var faixa := Vector2(13.0, 27.0)
+		# tronco: 3 cordões que giram um em volta do outro
+		var cordoes := 1 if longe else 3
+		var passos := 2 if longe else 6
+		for c in cordoes:
+			var fase := TAU * c / 3.0
+			var ant := Vector3(cos(fase) * 1.1, 0, sin(fase) * 1.1)
+			for s in passos:
+				var t := float(s + 1) / passos
+				var ang := fase + t * PI * 1.6
+				var raio := lerpf(1.1, 0.35, t)
+				var p := Vector3(cos(ang) * raio + t * 1.5, t * 14.0, sin(ang) * raio)
+				var esp := (1.9 if longe else 1.0) * lerpf(1.0, 0.55, t)
+				galho(ant, p, esp * 1.0, esp * 0.85, 5 if longe else 8, casca_a, casca_b, Vector3.ZERO, 1)
+				ant = p
+		if not longe:
+			for i in 6:
+				var ang := TAU * i / 6.0 + 0.3
+				galho(Vector3(cos(ang) * 0.8, 1.6, sin(ang) * 0.8), Vector3(cos(ang) * 4.2, -0.3, sin(ang) * 4.2), 0.55, 0.15, 6, casca_a, casca_a, Vector3(0, 0.9, 0), 3)
+		var tops: Array[Vector3] = []
+		var n_g := 3 if longe else 7
+		for i in n_g:
+			var ang := TAU * i / n_g + rng.randf_range(-0.25, 0.25)
+			var y0 := rng.randf_range(9.0, 13.0)
+			var ponta := Vector3(cos(ang) * rng.randf_range(6.0, 9.0) + 1.5, y0 + rng.randf_range(4.0, 7.0), sin(ang) * rng.randf_range(6.0, 9.0))
+			galho(Vector3(1.2, y0, 0), ponta, 0.5, 0.18, 4 if longe else 6, casca_a, casca_b, Vector3(0, 1.6, 0) + Vector3(cos(ang + 1.0), 0, sin(ang + 1.0)) * 1.2, 1 if longe else 3)
+			tops.append(ponta)
+		bolha(copa_c + Vector3(1.5, 2.5, 0), Vector3(8.0, 5.0, 8.0), 0 if longe else 1, copa_c, base, topo, escuro, faixa)
+		for p in tops:
+			var rr := rng.randf_range(4.0, 5.5)
+			bolha(p + Vector3(0, 0.8, 0), Vector3(rr, rr * 0.7, rr), 0 if longe else 1, copa_c, base, topo, escuro, faixa)

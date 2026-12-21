@@ -57,6 +57,13 @@ const POIS := {
 	"base":      {"name": "Base Costeira",     "px": Vector2(200, 760), "r": 160.0, "blend": 70.0, "h": 4.0},
 	"kyoto":     {"name": "Cidade de Kyoto",   "px": Vector2(545, 790), "r": 260.0, "blend": 140.0, "h": -1.0},
 	"tanaka":    {"name": "Fábrica Tanaka",    "px": Vector2(845, 800), "r": 190.0, "blend": 130.0, "h": -1.0},
+	# vilas dos biomas
+	"geada":     {"name": "Vila Geada",        "px": Vector2(470, 215), "r": 115.0, "blend": 90.0, "h": -1.0},
+	"oasis":     {"name": "Oásis Dourado",     "px": Vector2(760, 850), "r": 110.0, "blend": 80.0, "h": -1.0},
+	"palafitas": {"name": "Palafitas do Brejo", "px": Vector2(300, 820), "r": 100.0, "blend": 70.0, "h": -1.0},
+	"lumen":     {"name": "Vila Lúmen",        "px": Vector2(965, 345), "r": 110.0, "blend": 80.0, "h": -1.0},
+	"bosque":    {"name": "Vila do Bosque",    "px": Vector2(170, 430), "r": 110.0, "blend": 80.0, "h": -1.0},
+	"girassol":  {"name": "Sítio Girassol",    "px": Vector2(470, 500), "r": 100.0, "blend": 70.0, "h": -1.0},
 }
 
 ## Monte Fuji (cone nevado ao norte).
@@ -132,3 +139,83 @@ static func poi_names() -> Dictionary:
 	for id in POIS:
 		out[id] = POIS[id].name
 	return out
+
+# ================================================================ biomas
+## Tipos de bioma (índice nas tabelas abaixo). Planície = o que sobra.
+enum { B_PLANICIE, B_NEVE, B_DESERTO, B_FLORESTA, B_PANTANO, B_MISTICO, B_VULCAO, B_FLORES }
+const NOMES_BIOMA := ["Planície", "Neve", "Deserto", "Floresta", "Pântano", "Bosque Místico", "Vulcão", "Campos Floridos"]
+
+## Regiões: [tipo, centro px, raio m]. A borda é ondulada por ruído (sem linhas retas) e a
+## transição é larga (grama amarelando antes do deserto, geada antes da neve).
+const REGIOES_BIOMA := [
+	[B_NEVE, Vector2(625, 125), 920.0],
+	[B_DESERTO, Vector2(790, 875), 640.0],
+	[B_FLORESTA, Vector2(178, 400), 560.0],
+	[B_PANTANO, Vector2(360, 860), 430.0],
+	[B_MISTICO, Vector2(990, 320), 420.0],
+	[B_VULCAO, Vector2(985, 555), 300.0],
+	[B_FLORES, Vector2(300, 610), 430.0],
+]
+
+## Cor do chão por bioma (rgb) e força da troca da grama (a). Planície: grama padrão.
+const COR_CHAO := [Color(0, 0, 0, 0), Color(0.80, 0.88, 0.86, 0.85), Color(0.95, 0.73, 0.42, 1.0),
+	Color(0.17, 0.42, 0.15, 0.8), Color(0.32, 0.40, 0.19, 0.9), Color(0.60, 0.50, 0.80, 0.72),
+	Color(0.27, 0.22, 0.21, 1.0), Color(0.55, 0.80, 0.30, 0.6)]
+## Tinta da rocha por bioma (rgb) e força (a).
+const COR_ROCHA := [Color(0, 0, 0, 0), Color(0.62, 0.68, 0.78, 0.5), Color(0.86, 0.47, 0.30, 0.85),
+	Color(0.40, 0.50, 0.32, 0.45), Color(0.42, 0.44, 0.32, 0.5), Color(0.50, 0.40, 0.68, 0.7),
+	Color(0.45, 0.20, 0.14, 0.9), Color(0, 0, 0, 0)]
+
+## Mesas do deserto (cânions): [centro px, raio m, altura m].
+const MESAS := [[Vector2(705, 885), 62.0, 34.0], [Vector2(805, 895), 46.0, 46.0], [Vector2(878, 862), 38.0, 28.0],
+	[Vector2(660, 915), 34.0, 22.0], [Vector2(752, 935), 30.0, 26.0]]
+## Vulcão: centro px, raio da base (m), altura (m), raio da cratera (m).
+const VULCAO_PX := Vector2(985, 555)
+const VULCAO := Vector4(0, 270.0, 92.0, 36.0)
+## Lagos congelados (escorregam): [centro px, raio m].
+const LAGOS_GELO := [[Vector2(520, 192), 52.0], [Vector2(776, 108), 46.0], [Vector2(418, 160), 40.0]]
+## Brejo: centro px, raio m da área alagada; nível da água rasa.
+const BREJO_PX := Vector2(360, 860)
+const BREJO_RAIO := 190.0
+const BREJO_NIVEL := 3.3
+
+static var _ruido_bioma: FastNoiseLite
+
+## Pesos dos biomas no ponto (soma 1).
+static func pesos_bioma(x: float, z: float) -> PackedFloat32Array:
+	if _ruido_bioma == null:
+		_ruido_bioma = FastNoiseLite.new()
+		_ruido_bioma.seed = 4242
+		_ruido_bioma.frequency = 1.0 / 380.0
+		_ruido_bioma.fractal_octaves = 3
+	var w := PackedFloat32Array()
+	w.resize(8)
+	var soma := 0.0
+	for r in REGIOES_BIOMA:
+		var c := px(r[1])
+		var d := Vector2(x, z).distance_to(c) / float(r[2]) + _ruido_bioma.get_noise_2d(x, z) * 0.3
+		var v := 1.0 - smoothstep(0.62, 1.05, d)
+		if v > 0.0:
+			w[r[0]] = maxf(w[r[0]], v)
+			soma += v
+	if soma > 1.0:
+		for i in 8:
+			w[i] /= soma
+		soma = 1.0
+	w[B_PLANICIE] = 1.0 - soma
+	return w
+
+static func bioma_dominante(x: float, z: float) -> int:
+	var w := pesos_bioma(x, z)
+	var b := 0
+	for i in 8:
+		if w[i] > w[b]:
+			b = i
+	return b
+
+## Marcos gigantes (indestrutíveis): sakuras colossais torcidas e formações de pedra.
+const SAKURAS_COLOSSAIS := [Vector2(455, 350), Vector2(700, 520), Vector2(300, 470), Vector2(330, 650),
+	Vector2(500, 700), Vector2(880, 560), Vector2(720, 320), Vector2(420, 240), Vector2(930, 330), Vector2(340, 500)]
+const ROCHAS_COLOSSAIS := [[Vector2(690, 840), 1.2], [Vector2(850, 900), 1.0], [Vector2(585, 240), 1.1],
+	[Vector2(870, 170), 1.0], [Vector2(520, 470), 0.9], [Vector2(760, 640), 0.8], [Vector2(985, 270), 1.0],
+	[Vector2(230, 330), 1.0], [Vector2(430, 905), 0.9], [Vector2(935, 600), 0.8], [Vector2(300, 660), 0.9]]

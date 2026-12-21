@@ -100,6 +100,8 @@ func _physics_process(delta: float) -> void:
 	if state == State.IN_SHIP:
 		input.clear_pulses()
 		return
+	if state == State.GROUND:
+		_atualizar_piso(delta)
 	if not alive:
 		velocity.x = 0.0
 		velocity.z = 0.0
@@ -334,6 +336,8 @@ func _ground_move(delta: float) -> void:
 	var accel := movement.air_accel
 	if on_floor:
 		accel = movement.ground_accel if tv.length() >= hv.length() else movement.ground_decel
+		if _piso == 1:   # gelo: escorrega
+			accel = movement.ice_accel if tv.length() >= hv.length() else movement.ice_decel
 	hv = hv.move_toward(tv, accel * delta)
 	velocity.x = hv.x
 	velocity.z = hv.y
@@ -861,6 +865,20 @@ func _arremessar_granada() -> void:
 	inventory_changed.emit()
 
 var granadas_lancadas := 0
+
+# ------------------------------------------------------------------ chão especial (biomas)
+var _piso := 0
+var _piso_t := 0.0
+
+## Consulta o chão (gelo/lava) 4× por segundo e aplica o dano da lava.
+func _atualizar_piso(delta: float) -> void:
+	_piso_t -= delta
+	if _piso_t <= 0.0:
+		_piso_t = 0.25
+		var ilha = arena.get("island") if arena else null
+		_piso = ilha.piso_especial(global_position) if ilha and ilha.has_method("piso_especial") else 0
+	if _piso == 2 and alive and state == State.GROUND:
+		take_damage(movement.lava_dps * delta, null, false, "Lava", true)
 
 # ------------------------------------------------------------------ construção
 var modo_construir := false

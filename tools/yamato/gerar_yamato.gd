@@ -20,6 +20,7 @@ func _initialize() -> void:
 		relevo = Relevo.new()
 		relevo.gerar()
 		_salvar_relevo()
+		_texturas_bioma()
 		_previa()
 		_etapa("res://tools/yamato/gerar_malhas.gd", [relevo, DIR])
 	if tudo or "vegetacao" in etapas:
@@ -70,6 +71,35 @@ func _salvar_relevo() -> void:
 	f.store_buffer(relevo.road_mask)
 	f.close()
 
+## Cores dos biomas (512 px, ~7,8 m/px) lidas pelo shader do terreno: chão e rocha.
+func _texturas_bioma() -> void:
+	var s := 512
+	var chao := Image.create(s, s, false, Image.FORMAT_RGBA8)
+	var rocha := Image.create(s, s, false, Image.FORMAT_RGBA8)
+	for j in s:
+		for i in s:
+			var x := -L.MAP_SIZE * 0.5 + (i + 0.5) * L.MAP_SIZE / s
+			var z := -L.MAP_SIZE * 0.5 + (j + 0.5) * L.MAP_SIZE / s
+			var w := L.pesos_bioma(x, z)
+			var c := Color(0, 0, 0, 0)
+			var r := Color(0, 0, 0, 0)
+			for b in 8:
+				if w[b] <= 0.0:
+					continue
+				var cc: Color = L.COR_CHAO[b]
+				var rc: Color = L.COR_ROCHA[b]
+				c += Color(cc.r * cc.a, cc.g * cc.a, cc.b * cc.a, cc.a) * w[b]
+				r += Color(rc.r * rc.a, rc.g * rc.a, rc.b * rc.a, rc.a) * w[b]
+			# cor guardada "despremultiplicada" (o shader mistura pela força em a)
+			if c.a > 0.001:
+				c = Color(c.r / c.a, c.g / c.a, c.b / c.a, c.a)
+			if r.a > 0.001:
+				r = Color(r.r / r.a, r.g / r.a, r.b / r.a, r.a)
+			chao.set_pixel(i, j, c)
+			rocha.set_pixel(i, j, r)
+	chao.save_png(DIR + "bioma_chao.png")
+	rocha.save_png(DIR + "bioma_rocha.png")
+
 ## Minimapa ilustrado (1024 px): cores de material + sombreamento do relevo.
 func _previa() -> void:
 	var size := 1024
@@ -106,6 +136,10 @@ func _previa() -> void:
 			else:
 				var s := k * 4
 				col = Color("6fae45").lerp(Color("8cc357"), clampf(relevo.detail.get_noise_2d(ix * 7.0, iz * 7.0) * 0.5 + 0.5, 0, 1))
+				var wb := L.pesos_bioma(Relevo.world_of(ix), Relevo.world_of(iz))
+				for b in range(1, 8):
+					var cb: Color = L.COR_CHAO[b]
+					col = col.lerp(Color(cb.r, cb.g, cb.b), wb[b] * cb.a)
 				col = col.lerp(Color("e8d7a4"), relevo.splat[s] / 255.0)
 				col = col.lerp(Color("8a8378"), relevo.splat[s + 1] / 255.0)
 				col = col.lerp(Color("f3f6fa"), relevo.splat[s + 2] / 255.0)

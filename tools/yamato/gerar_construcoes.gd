@@ -34,6 +34,7 @@ func gerar(dir: String) -> void:
 	var extra: Dictionary = FileAccess.open(dir + "estradas.dat", FileAccess.READ).get_var()
 	_castelo(); _kyoto(); _kamakura(); _templo_zen(); _porto(); _onsen(); _fazenda()
 	_base(); _fabrica(); _santuario(); _fuji(); _lago()
+	_vilas_biomas()
 	_pontes(extra.pontes)
 	_casas_soltas(extra.estradas)
 	_salvar(dir)
@@ -756,8 +757,8 @@ func _pontes(pontes: Array) -> void:
 ## Casas e galpões soltos à beira das estradas, longe dos pontos de interesse (loot espalhado).
 func _casas_soltas(estradas: Array) -> void:
 	var feitas := 0
-	for tentativa in 400:
-		if feitas >= 34:
+	for tentativa in 900:
+		if feitas >= 60:
 			break
 		var e: Dictionary = estradas[rng.randi() % estradas.size()]
 		var pts: PackedVector3Array = e.pts
@@ -793,6 +794,102 @@ func _casas_soltas(estradas: Array) -> void:
 		arvore_decor("sakura", p.x + lado.x * 12.0 + dirv.x * 8.0, p.y + lado.y * 12.0 + dirv.y * 8.0)
 		feitas += 1
 	stats["casas soltas"] = feitas
+
+# ============================================================ vilas dos biomas
+## Casas do kit (interiores, loot e rotas de bot já vêm prontos) em volta de uma praça,
+## com enfeites do estilo de cada bioma. Áreas abertas entre as casas para combate.
+func _vila_anel(c: Vector2, n_casas: int, raio: float, tipos: Array, giro0 := 0.0) -> void:
+	for k in n_casas:
+		var a := giro0 + TAU * k / n_casas + rng.randf_range(-0.12, 0.12)
+		var q := c + Vector2(cos(a), sin(a)) * (raio + rng.randf_range(-6.0, 6.0))
+		var tipo: String = tipos[k % tipos.size()]
+		peca(tipo, k % 3 if tipo == "casa_tradicional" else 0, Vector3(q.x, -1000, q.y), olhar(q, c))
+
+func _vilas_biomas() -> void:
+	# Vila Geada (neve): cabanas e celeiros em volta de uma fogueira, pinheiros nevados
+	var c := c_of("geada")
+	_vila_anel(c, 7, 48.0, ["casa_rural", "casa_tradicional", "casa_rural", "celeiro"])
+	_vila_anel(c, 10, 88.0, ["casa_tradicional", "casa_rural", "galpao_tecnico"], 0.3)
+	var y := altura(c.x, c.y)
+	cilindro(Vector3(c.x, y, c.y), 2.2, 0.5, Color("6b6660"), "fosco", 10, true)
+	elipsoide(Vector3(c.x, y + 0.8, c.y), Vector3(0.9, 0.9, 0.9), Color("ff9a3c"), "luz", 8)
+	for k in 16:
+		var a := rng.randf() * TAU
+		var p := c + Vector2(cos(a), sin(a)) * rng.randf_range(75.0, 120.0)
+		arvore_decor("pinheiro_neve", p.x, p.y, 1.1)
+	# Oásis Dourado (deserto): lagoa com palmeiras, casas de barro e barracas do mercado
+	c = c_of("oasis")
+	y = altura(c.x, c.y)
+	cilindro(Vector3(c.x, y - 0.35, c.y), 16.0, 0.5, Color("3fb7c9"), "brilho", 24, false)
+	cilindro(Vector3(c.x, y - 0.45, c.y), 17.5, 0.5, Color("e8cf8f"), "fosco", 24, false)
+	for k in 10:
+		var a := TAU * k / 10.0 + rng.randf() * 0.3
+		arvore_decor("palmeira", c.x + cos(a) * 20.0, c.y + sin(a) * 20.0, 1.1)
+	_vila_anel(c, 6, 52.0, ["casa_rural", "galpao_tecnico", "casa_rural"], 0.4)
+	_vila_anel(c, 8, 85.0, ["casa_rural", "casa_tradicional"], 0.1)
+	for k in 6:
+		var a := TAU * k / 6.0 + 0.9
+		var p := c + Vector2(cos(a), sin(a)) * 34.0
+		var hp := altura(p.x, p.y)
+		var cor: Color = [Color("d9534f"), Color("f0ad4e"), Color("5bc0de")][k % 3]
+		caixa(Vector3(p.x, hp + 1.1, p.y), Vector3(3.0, 2.2, 2.4), a, Color("c9a26b"), "fosco", true)
+		caixa(Vector3(p.x, hp + 2.4, p.y), Vector3(3.6, 0.15, 3.0), a, cor, "fosco", false)
+	# Palafitas do Brejo: casas sobre estacas ligadas por passarelas
+	c = c_of("palafitas")
+	var casas: Array[Vector3] = []
+	for k in 6:
+		var a := TAU * k / 6.0 + 0.2
+		var q := c + Vector2(cos(a), sin(a)) * 40.0
+		var hq := altura(q.x, q.y) + 2.2
+		peca(["casa_tradicional", "casa_rural"][k % 2], k % 3, Vector3(q.x, hq, q.y), olhar(q, c))
+		for s in [Vector2(5, 5), Vector2(-5, 5), Vector2(5, -5), Vector2(-5, -5)]:
+			var e: Vector2 = q + s
+			cilindro(Vector3(e.x, altura(e.x, e.y) - 0.5, e.y), 0.22, hq - altura(e.x, e.y) + 0.5, Color("5a4630"), "fosco", 6, true)
+		casas.append(Vector3(q.x, hq, q.y))
+	for k in casas.size():
+		var a := casas[k]
+		var b := casas[(k + 1) % casas.size()]
+		var meio := (a + b) * 0.5
+		var comp := Vector2(a.x, a.z).distance_to(Vector2(b.x, b.z)) - 12.0
+		caixa(Vector3(meio.x, minf(a.y, b.y) - 0.1, meio.z), Vector3(2.0, 0.2, comp), olhar(Vector2(a.x, a.z), Vector2(b.x, b.z)), Color("8a6a45"), "fosco", true)
+	for k in 10:
+		var a := rng.randf() * TAU
+		var p := c + Vector2(cos(a), sin(a)) * rng.randf_range(65.0, 100.0)
+		arvore_decor("salgueiro", p.x, p.y, 1.1)
+	# Vila Lúmen (bosque místico): pagode no centro, casas e lanternas de papel
+	c = c_of("lumen")
+	peca("pagode", 0, Vector3(c.x, -1000, c.y), 0.0)
+	_vila_anel(c, 6, 50.0, ["casa_tradicional"], 0.3)
+	_vila_anel(c, 9, 85.0, ["casa_tradicional", "casa_rural"], 0.0)
+	for k in 8:
+		var a := TAU * k / 8.0
+		peca("lanterna_papel", 0, Vector3(c.x + cos(a) * 28.0, -1000, c.y + sin(a) * 28.0), 0.0, 1.0, false)
+	for k in 14:
+		var a := rng.randf() * TAU
+		var p := c + Vector2(cos(a), sin(a)) * rng.randf_range(70.0, 110.0)
+		arvore_decor("arvore_mistica" if k % 3 else "cogumelo", p.x, p.y, 1.1)
+	# Vila do Bosque (floresta): cabanas numa clareira
+	c = c_of("bosque")
+	_vila_anel(c, 7, 45.0, ["casa_rural", "casa_rural", "celeiro", "galpao_tecnico"], 0.7)
+	_vila_anel(c, 9, 80.0, ["casa_rural", "casa_tradicional"], 0.2)
+	for k in 6:
+		var p := c + Vector2(rng.randf_range(-30, 30), rng.randf_range(-30, 30))
+		cilindro(Vector3(p.x, altura(p.x, p.y), p.y), 0.5, 6.0 + rng.randf() * 3.0, Color("6b4a35"), "fosco", 8, false)
+	# Sítio Girassol (planície): celeiros e plantação de girassóis em fileiras
+	c = c_of("girassol")
+	peca("celeiro", 0, Vector3(c.x - 35, -1000, c.y - 25), 30.0)
+	peca("casa_rural", 0, Vector3(c.x - 45, -1000, c.y + 30), 100.0)
+	peca("casa_rural", 0, Vector3(c.x + 5, -1000, c.y - 50), 200.0)
+	peca("casa_tradicional", 1, Vector3(c.x - 70, -1000, c.y - 5), 90.0)
+	peca("galpao_tecnico", 0, Vector3(c.x + 70, -1000, c.y + 45), 250.0)
+	peca("casa_rural", 0, Vector3(c.x - 10, -1000, c.y + 70), 170.0)
+	for fila in 7:
+		for k in 9:
+			var p := c + Vector2(10.0 + k * 6.0, -30.0 + fila * 8.0)
+			var hp := altura(p.x, p.y)
+			cilindro(Vector3(p.x, hp, p.y), 0.08, 2.2, Color("4f8f37"), "fosco", 5, false)
+			elipsoide(Vector3(p.x, hp + 2.3, p.y), Vector3(0.55, 0.55, 0.2), Color("ffc928"), "fosco", 8)
+	stats["vilas dos biomas"] = 6
 
 # ============================================================ saída
 func _salvar(dir: String) -> void:
