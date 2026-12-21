@@ -81,7 +81,18 @@ func _ready() -> void:
 	cam.look_at(p.global_position + Vector3(0, 0.3, 0))
 	await _esperar(0.25)
 	await _foto("poeira")
-	# 4) mira de quadril (câmera do jogo) e 5) luneta
+	# loot no chão (várias raridades + itens)
+	var armas := ["faisca_ar", "vespa_smg", "trovao", "agulha", "rojao"]
+	for k in armas.size():
+		var d: WeaponData = load("res://resources/weapons/%s.tres" % armas[k])
+		var pos := p.global_position + frente * 6.0 + lado * (k - 2) * 1.8
+		pos.y = m.island.height_at(pos.x, pos.z)
+		m.spawn_weapon_pickup(d, pos)
+	cam.global_position = p.global_position + frente * 1.5 + Vector3(0, 1.6, 0)
+	cam.look_at(p.global_position + frente * 6.0 + Vector3(0, 0.4, 0))
+	await _esperar(0.4)
+	await _foto("loot")
+		# 4) mira de quadril (câmera do jogo) e 5) luneta
 	cam.current = false
 	m.rig.camera.current = true
 	m.hud.visible = true

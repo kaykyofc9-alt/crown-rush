@@ -53,12 +53,19 @@ func _build() -> void:
 	if kind == Kind.WEAPON:
 		rc = [Color(0.8, 0.8, 0.85), Color(0.35, 0.9, 0.4), Color(0.3, 0.6, 1), Color(0.75, 0.35, 1), Color(1, 0.75, 0.2)][clampi(weapon.rarity, 0, 4)]
 	_compartilhados()
-	Toon.mesh_instance(_disco, Toon.mat(rc, 0.8, false), self, Vector3(0, 0.03, 0))
+	var raro := clampi(weapon.rarity, 0, 4) if kind == Kind.WEAPON else 0
+	var ch := MeshInstance3D.new()
+	ch.mesh = _disco
+	ch.material_override = _mat_shader(_sh_chao, rc, 0.8 + raro * 0.15)
+	ch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ch.position.y = 0.04
+	add_child(ch)
 	var fi := MeshInstance3D.new()
 	fi.mesh = _feixe
-	fi.material_override = _mat_feixe(rc)
+	fi.material_override = _mat_shader(_sh_feixe, rc, 0.75 + raro * 0.2)
 	fi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	fi.position.y = 1.3
+	fi.scale = Vector3(1.0, 1.0 + raro * 0.3, 1.0)       # armas raras: feixe mais alto
+	fi.position.y = 1.3 * fi.scale.y
 	add_child(fi)
 	match kind:
 		Kind.WEAPON:
@@ -69,37 +76,38 @@ func _build() -> void:
 			Toon.mesh_instance(malha_item(kind, ammo_type), material_item(), _spin)
 	Toon.set_range(self, 110.0)
 
-static var _disco: CylinderMesh
+static var _disco: PlaneMesh
 static var _feixe: CylinderMesh
 static var _mats_feixe := {}
+static var _sh_chao: Shader
+static var _sh_feixe: Shader
 
 static func _compartilhados() -> void:
 	if _disco != null:
 		return
-	_disco = CylinderMesh.new()
-	_disco.top_radius = 0.45
-	_disco.bottom_radius = 0.45
-	_disco.height = 0.04
-	_disco.radial_segments = 16
-	_disco.rings = 1
+	_sh_chao = load("res://shaders/loot_chao.gdshader")
+	_sh_feixe = load("res://shaders/loot_feixe.gdshader")
+	var pl := PlaneMesh.new()
+	pl.size = Vector2(1.7, 1.7)
+	_disco = pl
 	_feixe = CylinderMesh.new()
-	_feixe.top_radius = 0.04
-	_feixe.bottom_radius = 0.16
+	_feixe.top_radius = 0.07
+	_feixe.bottom_radius = 0.2
 	_feixe.height = 2.6
-	_feixe.radial_segments = 6
+	_feixe.radial_segments = 10
 	_feixe.rings = 1
 	_feixe.cap_top = false
 	_feixe.cap_bottom = false
 
-static func _mat_feixe(rc: Color) -> StandardMaterial3D:
-	var k := rc.to_html()
+## Um material por (shader, cor, força): compartilhado entre os ~900 itens.
+static func _mat_shader(sh: Shader, rc: Color, forca: float) -> ShaderMaterial:
+	var k := "%d|%s|%.2f" % [sh.get_instance_id(), rc.to_html(), forca]
 	if not _mats_feixe.has(k):
-		var fm := StandardMaterial3D.new()
-		fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		fm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		fm.cull_mode = BaseMaterial3D.CULL_DISABLED
-		fm.albedo_color = Color(rc.r, rc.g, rc.b, 0.35)
-		_mats_feixe[k] = fm
+		var m := ShaderMaterial.new()
+		m.shader = sh
+		m.set_shader_parameter("cor", rc)
+		m.set_shader_parameter("forca", forca)
+		_mats_feixe[k] = m
 	return _mats_feixe[k]
 
 # ---------------------------------------------------------------- voo ao ser derrubado
