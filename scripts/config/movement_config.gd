@@ -53,9 +53,16 @@ extends Resource
 @export var fall_damage_per_meter := 6.0
 
 @export_group("Salto do balão")
-@export var skydive_speed := 12.0
-@export var skydive_fall := 10.0
-@export var skydive_dive_fall := 25.0
+@export var skydive_speed := 13.0
+## Velocidade terminal (m/s) de barriga para baixo e mergulhando de cabeça.
+@export var skydive_fall := 16.0
+@export var skydive_dive_fall := 38.0
+## Aceleração até a velocidade terminal (gravidade com arrasto).
+@export var skydive_accel := 9.8
+## Agilidade para mudar de direção no ar (m/s²).
+@export var skydive_steer := 9.0
 @export var parachute_open_height := 60.0
 @export var parachute_speed := 11.0
 @export var parachute_fall := 5.0
+## Tranco do paraquedas abrindo: segundos até frear para parachute_fall.
+@export var parachute_deploy_time := 0.7

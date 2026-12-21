@@ -98,11 +98,18 @@ func _sintetizar_tudo() -> void:
 	st["zone"] = _sirene()
 	st["kill"] = _arpejo([784.0, 988.0, 1175.0, 1568.0], 0.05, 0.4)
 	st["heal"] = _cura()
+	st["vento"] = _vento_laco()
+	st["tecido"] = _tecido_laco()
+	st["paraquedas"] = _paraquedas()
 	call_deferred("_entregar", st, va)
 
 func _entregar(st: Dictionary, va: Dictionary) -> void:
 	_streams.merge(st, true)
 	_variantes = va
+
+## Som pronto (ou null se ainda está sendo gerado). Usado por quem toca em laço.
+func stream(name: String) -> AudioStream:
+	return _streams.get(name)
 
 func _escolher(name: String) -> AudioStream:
 	if _variantes.has(name):
@@ -474,4 +481,67 @@ func _cura() -> AudioStreamWAV:
 		var t := float(i) / RATE
 		var rasgo := bp[i] * (0.5 + 0.5 * sin(t * 160.0)) * (exp(-t * 6.0) if t < 0.25 else 0.0) * 0.8
 		s[i] = rasgo + sin(t * TAU * (520.0 + t * 500.0)) * 0.18 * minf(t * 10.0, 1.0) * (1.0 - t / 0.5)
+	return _make(s)
+
+## Laço que fecha sem emenda: o fim é misturado com o começo.
+func _laco(s: PackedFloat32Array, cruz: int) -> AudioStreamWAV:
+	var n := s.size() - cruz
+	var out := PackedFloat32Array()
+	out.resize(n)
+	for i in n:
+		out[i] = s[i]
+	for i in cruz:
+		var k := float(i) / cruz
+		out[i] = s[i] * k + s[n + i] * (1.0 - k)
+	var w := _make(out)
+	w.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	w.loop_begin = 0
+	w.loop_end = n
+	return w
+
+## Vento da queda livre: rajadas graves e um assobio que oscila.
+func _vento_laco() -> AudioStreamWAV:
+	var n := int(RATE * 3.0)
+	var rz := _ruido(n, 71)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var lp := 0.0
+	var lp2 := 0.0
+	var assobio := _passa_faixa(rz, 900.0, 6.0, RATE)
+	for i in n:
+		var t := float(i) / RATE
+		var raj := 0.7 + 0.3 * sin(t * TAU / 3.0 * 2.0) * sin(t * 2.7 + 1.0)
+		lp += (rz[i] - lp) * 0.06
+		lp2 += (lp - lp2) * 0.15
+		s[i] = (lp2 * 2.2 * raj + assobio[i] * 0.5 * (0.5 + 0.5 * sin(t * TAU / 1.5))) * 0.55
+	return _laco(s, int(RATE * 0.3))
+
+## Paraquedas aberto: tecido tremulando (ruído batendo ~8 vezes por segundo).
+func _tecido_laco() -> AudioStreamWAV:
+	var n := int(RATE * 2.0)
+	var rz := _ruido(n, 81)
+	var bp := _passa_faixa(rz, 1300.0, 1.0, RATE)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	for i in n:
+		var t := float(i) / RATE
+		var bate := pow(0.5 + 0.5 * sin(t * TAU * 8.0 + sin(t * 3.0)), 3.0)
+		s[i] = bp[i] * (0.25 + 0.75 * bate) * 0.45
+	return _laco(s, int(RATE * 0.2))
+
+## Paraquedas abrindo: puxão (zíper), estouro do tecido enchendo e o tranco grave.
+func _paraquedas() -> AudioStreamWAV:
+	var n := int(RATE * 0.9)
+	var rz := _ruido(n, 91)
+	var bp := _passa_faixa(rz, 2200.0, 1.5, RATE)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var lp := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		var ziper := bp[i] * (0.5 + 0.5 * sin(t * 600.0)) * (1.0 if t < 0.15 else 0.0) * 0.5
+		lp += (rz[i] - lp) * 0.12
+		var estouro := lp * 3.0 * exp(-maxf(t - 0.18, 0.0) * 9.0) * (1.0 if t > 0.18 else 0.0)
+		var tranco := sin(t * TAU * (70.0 - t * 30.0)) * exp(-maxf(t - 0.2, 0.0) * 7.0) * (1.0 if t > 0.2 else 0.0)
+		s[i] = tanh((ziper + estouro + tranco) * 1.3) * 0.8
 	return _make(s)

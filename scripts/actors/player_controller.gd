@@ -31,10 +31,18 @@ func _unhandled_input(event: InputEvent) -> void:
 
 ## Curva de aceleração: movimentos pequenos são lineares (precisão), os grandes
 ## são ampliados (giro rápido). Ideia própria, ajustável pela sensibilidade.
+## Curva escolhida nas configurações: Linear (bruta) ou Exponencial.
+static func curva(px: float) -> float:
+	if Settings.curva_mira == 0:
+		return px
+	return accel_curve(px)
+
 static func accel_curve(px: float) -> float:
+	# pequenos (< 3 px) ficam mais suaves (a²/3); grandes ganham aceleração
 	var a := absf(px)
+	var base := a * a / 3.0 if a < 3.0 else a
 	var extra := maxf(a - 3.0, 0.0) * 0.8
-	return signf(px) * (a + extra)
+	return signf(px) * (base + extra)
 
 func _process(delta: float) -> void:
 	if actor == null:
@@ -81,6 +89,9 @@ func _process(delta: float) -> void:
 		inp.dive = inp.move.y > 0.8
 		if touch.pressed("slot_m") or touch.pressed("hot0"):
 			inp.switch_to = -1
+		# segurar o botão da picareta: puxa a picareta e minera sem parar
+		if touch.is_down("slot_m") and actor.inventory.held().is_melee():
+			inp.fire = true
 		for i in 3:
 			if touch.pressed("hot%d" % (i + 1)):
 				inp.switch_to = i
@@ -123,14 +134,26 @@ func _process(delta: float) -> void:
 				inp.switch_to = i
 		if Input.is_action_just_pressed("slot_melee"):
 			inp.switch_to = -1
+		if Input.is_action_pressed("attack_pickaxe"):
+			if actor.inventory.held().is_melee():
+				inp.fire = true
+			else:
+				inp.switch_to = -1
 
 	# Sensibilidade (geral e na mira) + curva de aceleração.
 	var sens := Settings.sensitivity * (Settings.sens_mira(rig.zoom) if actor.aiming else (Settings.sens_livre if actor.state != Actor.State.GROUND else 1.0))
 	if actor.aiming:
 		sens /= maxf(rig.zoom, 1.0) * 0.6 + 0.4
-	var dx := accel_curve(look.x) * LOOK_DEG_PER_PIXEL * sens
-	var dy := accel_curve(look.y) * LOOK_DEG_PER_PIXEL * sens * 0.85
-	if touch_mode and Settings.mira_assistida and Settings.aim_assist > 0.0:
+	var dx := curva(look.x) * LOOK_DEG_PER_PIXEL * sens
+	var dy := curva(look.y) * LOOK_DEG_PER_PIXEL * sens * 0.85
+	# giroscópio: inclinar o aparelho gira a câmera (valores já vêm na orientação da tela)
+	var giro_on := touch_mode and Settings.giroscopio and (Settings.giro_quando == 0 or actor.aiming)
+	if giro_on:
+		var g := Input.get_gyroscope()
+		var gs := Settings.sens_giro * (Settings.sens_mira(rig.zoom) / maxf(rig.zoom, 1.0) if actor.aiming else 1.0)
+		dx += rad_to_deg(-g.y * delta) * gs
+		dy += rad_to_deg(-g.x * delta) * gs
+	if touch_mode and not giro_on and Settings.mira_assistida and Settings.aim_assist > 0.0:
 		var t := _assist_target()
 		if t != null:
 			# Desacelera o giro em cima do alvo e puxa de leve quando atira.

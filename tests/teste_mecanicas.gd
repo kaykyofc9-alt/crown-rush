@@ -59,6 +59,9 @@ func _golpear(alvo: Vector3, n: int, parar: Callable) -> int:
 		p.input.aim_dir = (alvo - p.eye_position()).normalized()
 		w.cooldown = 0.0
 		p._melee(w)
+		# o dano sai no impacto da animação: aplica já, mirando a partir dos olhos
+		p.input.aim_origin = p.eye_position()
+		p.apply_pickaxe_hit()
 		await _esperar(0.12)
 		if parar.call():
 			return i + 1

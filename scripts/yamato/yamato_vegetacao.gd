@@ -209,6 +209,23 @@ func _desativar(c: Vector2i) -> void:
 	_ativas[c].queue_free()
 	_ativas.erase(c)
 
+## Vida atual de uma árvore/pedra (para a HUD), sem causar dano. {} se não for vegetação.
+func consultar(collider: Object, forma: int) -> Dictionary:
+	if not (collider is StaticBody3D) or not collider.has_meta("formas"):
+		return {}
+	var formas: Array = collider.get_meta("formas")
+	if forma < 0 or forma >= formas.size():
+		return {}
+	var c: Vector2i = collider.get_meta("cel")
+	var idx: int = formas[forma]
+	var item: Array = _cel[c][idx]
+	var chave := "%d_%d_%d" % [c.x, c.y, idx]
+	if _quebradas.has(chave):
+		return {}
+	var e: String = item[0]
+	var total: float = VIDA.get(e, 200.0) * clampf((item[3] as Transform3D).basis.get_scale().x, 0.7, 1.4)
+	return {"vida": _vida.get(chave, total), "total": total, "nome": "Pedra" if e == "pedra" else "Árvore"}
+
 ## Golpe de picareta numa árvore/pedra. Devolve {} se o collider não é vegetação.
 func golpear(collider: Object, forma: int, dano: float) -> Dictionary:
 	if not (collider is StaticBody3D) or not collider.has_meta("formas"):
@@ -237,6 +254,7 @@ func golpear(collider: Object, forma: int, dano: float) -> Dictionary:
 	res.malha = _malha_perto[e]
 	res.xf = xf
 	res.especie = e
+	res.custom = item[4] if item.size() > 4 else Color(0.5, 0.5, 0.5, 0.0)
 	var no: Node3D = _ativas.get(c)
 	if no != null:
 		var onde: Dictionary = no.get_meta("onde")

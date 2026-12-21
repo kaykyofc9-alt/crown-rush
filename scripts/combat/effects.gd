@@ -93,14 +93,26 @@ func estilhacos(pos: Vector3, cor: Color, n: int, forca := 4.0, tam := 0.1) -> v
 		m.visible = true
 
 ## Árvore destruída: tomba para o lado oposto ao golpe, quica e afunda.
-func queda_arvore(malha: Mesh, xf: Transform3D, dir: Vector3) -> void:
+## CORREÇÃO DE CRASH: a malha da vegetação usa um shader que lê INSTANCE_CUSTOM (dado de
+## MultiMesh). Desenhar essa malha num MeshInstance3D comum lia dados de instância que não
+## existem — no renderizador Mobile/GLES do Android isso derrubava o jogo ao quebrar árvores.
+## Agora a árvore que cai é um MultiMesh de 1 instância, com o mesmo dado de cor/vento.
+func queda_arvore(malha: Mesh, xf: Transform3D, dir: Vector3, custom := Color(0.5, 0.5, 0.5, 0.0)) -> void:
 	var pivo := Node3D.new()
 	add_child(pivo)
 	pivo.global_position = xf.origin
-	var mi := MeshInstance3D.new()
-	mi.mesh = malha
-	mi.transform = Transform3D(xf.basis, Vector3.ZERO)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = malha
+	mm.instance_count = 1
+	var mi := MultiMeshInstance3D.new()
+	mi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	mi.multimesh = mm
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	pivo.add_child(mi)
+	mm.set_instance_transform(0, Transform3D(xf.basis, Vector3.ZERO))
+	mm.set_instance_custom_data(0, custom)
 	var d := Vector3(dir.x, 0, dir.z)
 	if d.length() < 0.01:
 		d = Vector3.FORWARD
@@ -133,14 +145,25 @@ func impact(pos: Vector3) -> void:
 	m.global_position = pos
 	m.visible = true
 
-func damage_number(pos: Vector3, amount: float, headshot: bool, shield: bool) -> void:
+## Cores do número de dano:
+##  dourado = crítico (cabeça), seja no escudo ou na vida;
+##  azul = dano que caiu no escudo;  branco = dano direto na vida.
+const COR_CRITICO := Color(1.0, 0.8, 0.15)
+const COR_ESCUDO := Color(0.35, 0.72, 1.0)
+const COR_VIDA := Color(1, 1, 1)
+
+func damage_number(pos: Vector3, amount: float, headshot: bool, shield: bool, desloca := 0.0) -> void:
+	if amount < 0.5:
+		return
 	var l := _numbers[_next_num]
 	_number_life[_next_num] = 0.9
 	_next_num = (_next_num + 1) % NUMBER_POOL
 	l.text = str(roundi(amount))
-	l.modulate = Color(1, 0.85, 0.2) if headshot else (Color(0.5, 0.8, 1) if shield else Color.WHITE)
-	l.font_size = 56 if headshot else 40
-	l.global_position = pos + Vector3(randf_range(-0.3, 0.3), 0.4, randf_range(-0.3, 0.3))
+	l.modulate = COR_CRITICO if headshot else (COR_ESCUDO if shield else COR_VIDA)
+	l.outline_modulate = Color(0.35, 0.2, 0.0) if headshot else (Color(0.0, 0.12, 0.3) if shield else Color(0, 0, 0))
+	l.font_size = 58 if headshot else 40
+	l.scale = Vector3.ONE * 1.6
+	l.global_position = pos + Vector3(randf_range(-0.3, 0.3) + desloca, 0.4 + absf(desloca) * 0.5, randf_range(-0.3, 0.3))
 	l.visible = true
 
 func _process(delta: float) -> void:
@@ -153,6 +176,8 @@ func _process(delta: float) -> void:
 		if _number_life[i] > 0.0:
 			_number_life[i] -= delta
 			_numbers[i].position.y += delta * 0.8
+			# "pulo" ao aparecer: começa grande e assenta
+			_numbers[i].scale = _numbers[i].scale.lerp(Vector3.ONE, 1.0 - exp(-delta * 14.0))
 			_numbers[i].modulate.a = clampf(_number_life[i] * 2.0, 0.0, 1.0)
 			if _number_life[i] <= 0.0:
 				_numbers[i].visible = false

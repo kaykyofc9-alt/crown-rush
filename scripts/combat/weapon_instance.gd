@@ -15,8 +15,10 @@ func _init(d: WeaponData, full := true) -> void:
 func is_melee() -> bool:
 	return data.kind == WeaponData.Kind.MELEE
 
-func current_spread(aiming: bool, moving: float, airborne: bool) -> float:
+## Dispersão atual (cone em graus). Segurar o gatilho soma "bloom"; andar, correr e pular
+## abrem o cone; mirar parado fecha.
+func current_spread(aiming: bool, moving: float, airborne: bool, sprinting := false) -> float:
 	var base := data.spread_aim if aiming else data.spread_hip
 	base += bloom
-	base *= 1.0 + moving * 0.6 + (1.5 if airborne else 0.0)
+	base *= 1.0 + moving * data.spread_move_mult + (data.spread_sprint_mult if sprinting else 0.0) + (data.spread_air_mult if airborne else 0.0)
 	return base

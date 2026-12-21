@@ -41,6 +41,12 @@ func golpear(collider: Object, forma: int, ponto: Vector3, dano: float) -> Dicti
 		r = carros.golpear(collider, dano)
 	return r
 
+func consultar(collider: Object, forma: int) -> Dictionary:
+	var r := vegetacao.consultar(collider, forma)
+	if r.is_empty():
+		r = carros.consultar(collider)
+	return r
+
 func is_water(x: float, z: float) -> bool:
 	var c := L.px(L.LAKE_PX)
 	var d := Vector2(x, z) - c

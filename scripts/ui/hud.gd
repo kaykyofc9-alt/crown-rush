@@ -99,6 +99,20 @@ func fade(dur: float) -> void:
 	_fade_dur = dur
 
 ## Barra de vida do objeto atingido pela picareta (árvore, carro).
+## Objeto destrutível na mira da picareta: {vida, total, nome} ou {} (atualizado a cada 2 quadros).
+var _alvo_info := {}
+var _alvo_quadro := 0
+
+func _atualizar_alvo() -> void:
+	_alvo_quadro += 1
+	if _alvo_quadro % 2 != 0:
+		return
+	var p := arena.player
+	if p == null or not p.alive or p.state != Actor.State.GROUND or not p.inventory.held().is_melee():
+		_alvo_info = {}
+		return
+	_alvo_info = arena.info_destrutivel(p.pickaxe_ray(p.inventory.held().data.effective_range))
+
 func golpe_obj(frac: float) -> void:
 	_golpe_t = 1.2
 	_golpe_frac = frac
@@ -110,6 +124,8 @@ func _process(delta: float) -> void:
 	_message_t = maxf(_message_t - delta, 0.0)
 	_fade = maxf(_fade - delta / maxf(_fade_dur, 0.05), 0.0)
 	_golpe_t = maxf(_golpe_t - delta, 0.0)
+	if arena != null and arena.player != null:
+		_atualizar_alvo()
 	if _elim_t >= 0.0:
 		_elim_t += delta
 	_fire_kick = move_toward(_fire_kick, 0.0, delta * 6.0)
@@ -172,12 +188,28 @@ func _draw() -> void:
 		var fov := deg_to_rad(arena.rig.camera.fov)
 		var spread := deg_to_rad(p.current_spread())
 		var rad := clampf(tan(spread) / tan(fov * 0.5) * s.y * 0.5, 4.0 * k, 120.0 * k) + _fire_kick * 4.0 * k
+		# picareta mirando algo destrutível ao alcance: mira amarela
+		var cor_mira := Color(1.0, 0.82, 0.2) if not _alvo_info.is_empty() else Color.WHITE
 		for d in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
 			var a: Vector2 = c + d * rad
 			var b: Vector2 = c + d * (rad + 14.0 * k)
 			draw_line(a, b, Color(0, 0, 0, 0.7), 5.0 * k)
-			draw_line(a, b, Color.WHITE, 2.5 * k)
-		draw_circle(c, 2.0 * k, Color.WHITE)
+			draw_line(a, b, cor_mira, 2.5 * k)
+		if not _alvo_info.is_empty():
+			var vida: float = maxf(float(_alvo_info.vida), 0.0)
+			var tot: float = float(_alvo_info.total)
+			var txt := "%s  %d/%d" % [_alvo_info.nome, ceili(vida), roundi(tot)]
+			_text(c + Vector2(0, 62 * k), txt, int(17 * k), Color(1, 1, 1, 0.95), true)
+			var bw := 110.0 * k
+			var br := Rect2(c.x - bw * 0.5, c.y + 70 * k, bw, 6 * k)
+			draw_rect(br.grow(1.5 * k), Color(0, 0, 0, 0.55))
+			draw_rect(Rect2(br.position, Vector2(bw * clampf(vida / maxf(tot, 1.0), 0.0, 1.0), br.size.y)), Color(1.0, 0.82, 0.2))
+		if p.primeiro_tiro_pronto():
+			# mira fechada: o próximo tiro vai no centro exato
+			draw_circle(c, 3.2 * k, Color(0, 0, 0, 0.6))
+			draw_circle(c, 2.4 * k, Color(0.45, 1.0, 0.6))
+		else:
+			draw_circle(c, 2.0 * k, Color.WHITE)
 		if _hit_t > 0.0:
 			var hc := Color(1, 0.2, 0.2) if _hit_head else Color.WHITE
 			if _hit_kill:
@@ -236,6 +268,9 @@ func _draw() -> void:
 		var r := Rect2(c.x - w * 0.5, c.y + 38 * k, w, 9 * k)
 		draw_rect(r.grow(2 * k), Color(0, 0, 0, 0.55 * a))
 		draw_rect(Rect2(r.position, Vector2(w * _golpe_frac, r.size.y)), Color(0.4, 0.95, 0.45, a) if _golpe_frac > 0.0 else Color(1, 0.8, 0.2, a))
+	# Queda livre / paraquedas: altímetro à direita.
+	if p.alive and (p.state == Actor.State.SKYDIVE or p.state == Actor.State.PARACHUTE):
+		_draw_altimetro(s, k, p)
 	# Sala de espera: contagem regressiva.
 	if arena.aquecendo:
 		var seg := ceili(arena.espera_restante)
@@ -643,3 +678,29 @@ func _go_menu() -> void:
 	Sfx.play("ui")
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
+
+## Altímetro: régua vertical com a altura, marca do paraquedas e velocidade em km/h.
+func _draw_altimetro(s: Vector2, k: float, p: Actor) -> void:
+	var alt := maxf(p.global_position.y - p.ground_height_below(), 0.0)
+	var topo := arena.rules.ship_height
+	var x := s.x - 300.0 * k
+	var y0 := s.y * 0.3
+	var h := s.y * 0.42
+	var r := Rect2(x - 6 * k, y0, 12 * k, h)
+	draw_rect(r.grow(3 * k), Color(0, 0, 0, 0.45))
+	var f := clampf(alt / topo, 0.0, 1.0)
+	draw_rect(Rect2(r.position.x, r.end.y - h * f, r.size.x, h * f), Color(0.55, 0.85, 1.0, 0.85))
+	# marca onde o paraquedas abre
+	var ap := arena.movement.parachute_open_height / topo
+	var ym := r.end.y - h * ap
+	draw_line(Vector2(x - 14 * k, ym), Vector2(x + 14 * k, ym), Color(1, 0.8, 0.25), 2.0 * k)
+	var yp := r.end.y - h * f
+	var seta := PackedVector2Array([Vector2(x - 12 * k, yp), Vector2(x - 26 * k, yp - 8 * k), Vector2(x - 26 * k, yp + 8 * k)])
+	draw_colored_polygon(seta, Color.WHITE)
+	_text(Vector2(x - 34 * k, yp + 7 * k) - Vector2(font.get_string_size("%d m" % int(alt), HORIZONTAL_ALIGNMENT_LEFT, -1, int(20 * k)).x, 0), "%d m" % int(alt), int(20 * k))
+	var kmh := int(-p.velocity.y * 3.6)
+	var cor := Color(1, 0.55, 0.35) if p.mergulho > 0.5 else Color.WHITE
+	_text(Vector2(x, r.end.y + 30 * k), "%d km/h" % kmh, int(18 * k), cor, true)
+	if p.state == Actor.State.SKYDIVE:
+		var dica := "MERGULHANDO" if p.mergulho > 0.5 else ("Segure correr para mergulhar" if not Settings.is_touch() else "Empurre o analógico p/ mergulhar")
+		_text(Vector2(s.x * 0.5, s.y * 0.8), dica, int(16 * k), Color(1, 1, 1, 0.8), true)

@@ -173,25 +173,45 @@ func _pose_step() -> float:
 		return 1.0 / 12.0
 	return 0.0
 
+## Queda livre: acelera até a velocidade terminal (de barriga ou mergulhando de cabeça),
+## inclina e desliza para os lados; o paraquedas abre sozinho com um tranco.
+var mergulho := 0.0
+var _abrindo := 0.0
+signal parachute_opened
+
 func _sky_move(delta: float) -> void:
 	var dir := _wish_dir()
 	var speed := movement.skydive_speed if state == State.SKYDIVE else movement.parachute_speed
-	var fall := movement.skydive_fall
-	if state == State.SKYDIVE and (input.dive or input.sprint):
-		fall = movement.skydive_dive_fall
-		speed *= 0.6
-	elif state == State.PARACHUTE:
-		fall = movement.parachute_fall
-	var target := dir * speed
-	velocity.x = move_toward(velocity.x, target.x, 18.0 * delta)
-	velocity.z = move_toward(velocity.z, target.z, 18.0 * delta)
-	velocity.y = move_toward(velocity.y, -fall, 30.0 * delta)
+	if state == State.SKYDIVE:
+		var quer := 1.0 if (input.dive or input.sprint) else 0.0
+		mergulho = move_toward(mergulho, quer, delta * 1.6)
+		# mergulhando: cai muito mais rápido e avança menos para os lados
+		var fall := lerpf(movement.skydive_fall, movement.skydive_dive_fall, mergulho)
+		speed *= lerpf(1.0, 0.55, mergulho)
+		var target := dir * speed
+		velocity.x = move_toward(velocity.x, target.x, movement.skydive_steer * delta)
+		velocity.z = move_toward(velocity.z, target.z, movement.skydive_steer * delta)
+		# acelera até a terminal; se estiver acima dela (saiu do mergulho), o ar freia
+		var acc := movement.skydive_accel if -velocity.y < fall else movement.skydive_accel * 1.5
+		velocity.y = move_toward(velocity.y, -fall, acc * delta)
+	else:
+		mergulho = move_toward(mergulho, 0.0, delta * 3.0)
+		_abrindo = maxf(_abrindo - delta, 0.0)
+		var target := dir * speed
+		velocity.x = move_toward(velocity.x, target.x, 7.0 * delta)
+		velocity.z = move_toward(velocity.z, target.z, 7.0 * delta)
+		# tranco do paraquedas: freia forte da queda livre até a descida lenta
+		var freio := (absf(velocity.y) / maxf(movement.parachute_deploy_time, 0.1)) * 1.6 if _abrindo > 0.0 else 30.0
+		velocity.y = move_toward(velocity.y, -movement.parachute_fall, freio * delta)
+	visual.mergulho = mergulho
 	_slide()
 	var above := global_position.y - ground_height_below()
 	if state == State.SKYDIVE and above < movement.parachute_open_height:
 		state = State.PARACHUTE
+		_abrindo = movement.parachute_deploy_time
+		parachute_opened.emit()
 		if is_player:
-			Sfx.play("jump", -6.0)
+			Sfx.play("paraquedas", 0.0)
 	if is_on_floor() or above < 0.4:
 		state = State.GROUND
 		_was_on_floor = true
@@ -430,8 +450,14 @@ func _update_weapon(delta: float) -> void:
 		_on_weapon_changed()
 	var w := inventory.held()
 	w.cooldown -= delta
+	if _golpe_pendente > 0.0:
+		_golpe_pendente -= delta
+		if _golpe_pendente <= 0.0:
+			apply_pickaxe_hit()
 	w.bloom = move_toward(w.bloom, 0.0, w.data.spread_recovery * delta)
 	aiming = input.aim and state == State.GROUND and not w.is_melee()
+	var parado := Vector2(velocity.x, velocity.z).length() < 0.6 and is_on_floor()
+	_mira_parada = _mira_parada + delta if (aiming and parado) else 0.0
 	if w.reloading > 0.0:
 		w.reloading -= delta
 		if w.reloading <= 0.0:
@@ -492,8 +518,17 @@ func reload_progress() -> float:
 
 func current_spread() -> float:
 	var w := inventory.held()
+	if primeiro_tiro_pronto():
+		return 0.0
 	var hs := Vector2(velocity.x, velocity.z).length()
-	return w.current_spread(aiming, clampf(hs / movement.run_speed, 0.0, 1.0), not is_on_floor())
+	return w.current_spread(aiming, clampf(hs / movement.run_speed, 0.0, 1.0), not is_on_floor(), _sprinting)
+
+## Tempo mirando parado sem atirar (precisão do primeiro disparo).
+var _mira_parada := 0.0
+
+func primeiro_tiro_pronto() -> bool:
+	var w := inventory.held()
+	return aiming and w.data.first_shot_time > 0.0 and w.data.pellets <= 1 and _mira_parada >= w.data.first_shot_time and w.bloom < 0.05
 
 func _fire(w: WeaponInstance) -> void:
 	w.cooldown = 1.0 / w.data.fire_rate
@@ -510,6 +545,7 @@ func _fire(w: WeaponInstance) -> void:
 		else:
 			_hitscan(w.data, origin, dir, muzzle)
 	w.bloom = minf(w.bloom + w.data.spread_per_shot, w.data.spread_max_bloom)
+	_mira_parada = 0.0
 	visual.kick()
 	if is_player:
 		arena.on_player_fired(w.data)
@@ -573,8 +609,13 @@ func _hitscan(d: WeaponData, origin: Vector3, dir: Vector3, muzzle: Vector3) -> 
 			apply_hit(target, d, end, dist)
 		else:
 			arena.spawn_impact(end, hit.normal)
+			if hit.collider is DestructiblePiece and arena.has_method("atingir_estrutura"):
+				arena.atingir_estrutura(self, hit.collider, d.damage, end)
 
 ## Calcula o dano de um acerto (usado por hitscan e projéteis).
+var ultimo_no_escudo := 0.0
+var ultimo_na_vida := 0.0
+
 func apply_hit(target: Actor, d: WeaponData, point: Vector3, dist: float) -> void:
 	if not target.alive or target == self:
 		return
@@ -584,24 +625,62 @@ func apply_hit(target: Actor, d: WeaponData, point: Vector3, dist: float) -> voi
 	var head := point.y - target.global_position.y > target.head_line()
 	var dmg := d.damage * falloff * (d.headshot_mult if head else 1.0)
 	var shield_before := target.shield
+	var vida_antes := target.health
 	var done := target.take_damage(dmg, self, head, d.display_name)
+	# quanto foi no escudo e quanto na vida (para as cores dos números de dano)
+	ultimo_no_escudo = maxf(shield_before - target.shield, 0.0)
+	ultimo_na_vida = maxf(vida_antes - target.health, 0.0)
 	damage_dealt += done
 	dealt_damage.emit(target, done, head, point, shield_before > 0.0 and target.shield <= 0.0)
+
+## Instante do impacto dentro do golpe (s): a picareta encosta no alvo em ~38% da animação.
+const IMPACTO_PICARETA := 0.16
+var _golpe_pendente := 0.0
+var _golpe_dados: WeaponData
 
 func _melee(w: WeaponInstance) -> void:
 	w.cooldown = 1.0 / w.data.fire_rate
 	visual.kick()
 	if is_player:
 		Sfx.play("melee")
+	# o dano sai no quadro em que a picareta bate (não no começo do movimento)
+	_golpe_pendente = IMPACTO_PICARETA
+	_golpe_dados = w.data
+
+## Aplica o golpe da picareta no momento do impacto (chamado pelo temporizador do golpe;
+## também pode ser chamado por uma faixa "Call Method" de um AnimationPlayer).
+func apply_pickaxe_hit() -> void:
+	_golpe_pendente = 0.0
+	if not alive or _golpe_dados == null or state != State.GROUND:
+		return
+	var hit := pickaxe_ray(_golpe_dados.effective_range)
+	if hit.is_empty():
+		return
+	if hit.collider is Actor:
+		apply_hit(hit.collider, _golpe_dados, hit.position, 1.0)
+	elif arena.has_method("golpear_cenario"):
+		arena.golpear_cenario(self, hit, _golpe_dados.damage, input.aim_dir.normalized())
+
+## Raio da picareta. Para o jogador ele sai do CENTRO DA TELA (linha da câmera), começando
+## na altura do personagem — acerta exatamente onde a mira aponta, sem pegar o que fica entre
+## a câmera e o boneco. O alcance é medido dos olhos do personagem.
+func pickaxe_ray(alcance: float) -> Dictionary:
 	var space := get_world_3d().direct_space_state
-	var from := eye_position()
 	var dir := input.aim_dir.normalized()
-	var q := PhysicsRayQueryParameters3D.create(from, from + dir * w.data.effective_range, LAYER_ACTORS | LAYER_WORLD, [get_rid()])
-	var hit := space.intersect_ray(q)
-	if hit and hit.collider is Actor:
-		apply_hit(hit.collider, w.data, hit.position, 1.0)
-	elif hit and arena.has_method("golpear_cenario"):
-		arena.golpear_cenario(self, hit, w.data.damage, dir)
+	var olho := eye_position()
+	var mask := LAYER_ACTORS | LAYER_WORLD
+	if is_player:
+		var o := input.aim_origin
+		var ini := o + dir * maxf((olho - o).dot(dir), 0.0)
+		var h := space.intersect_ray(PhysicsRayQueryParameters3D.create(ini, ini + dir * (alcance + 1.5), mask, [get_rid()]))
+		if h and olho.distance_to(h.position) <= alcance + 0.3:
+			# nada entre o personagem e o ponto (não minerar através de paredes)
+			var para: Vector3 = h.position
+			var h2 := space.intersect_ray(PhysicsRayQueryParameters3D.create(olho, para + (para - olho).normalized() * 0.1, mask, [get_rid()]))
+			if h2.is_empty() or h2.collider == h.collider:
+				return h
+			return h2
+	return space.intersect_ray(PhysicsRayQueryParameters3D.create(olho, olho + dir * alcance, mask, [get_rid()]))
 
 # ------------------------------------------------------------------ vida
 ## Aplica dano (escudo absorve primeiro, exceto zona/queda). Devolve o dano real.

@@ -61,7 +61,7 @@ func _chave(rotulo: String, prop: String) -> void:
 		_salvar())
 	h.add_child(c)
 
-func _deslizante(rotulo: String, prop: String, minimo: float, maximo: float, passo: float, formato := "%.2f") -> void:
+func _deslizante(rotulo: String, prop: String, minimo: float, maximo: float, passo: float, formato := "%.2f", escala := 1.0) -> void:
 	var h := _linha(rotulo)
 	var s := HSlider.new()
 	s.min_value = minimo
@@ -71,12 +71,12 @@ func _deslizante(rotulo: String, prop: String, minimo: float, maximo: float, pas
 	s.custom_minimum_size = Vector2(300, 28)
 	s.focus_mode = Control.FOCUS_NONE
 	h.add_child(s)
-	var v := Tema.rotulo(formato % s.value, 18, Tema.AMARELO, false)
+	var v := Tema.rotulo(formato % (s.value * escala), 18, Tema.AMARELO, false)
 	v.custom_minimum_size = Vector2(70, 0)
 	h.add_child(v)
 	s.value_changed.connect(func(x: float) -> void:
 		Settings.set(prop, x)
-		v.text = formato % x
+		v.text = formato % (x * escala)
 		_salvar())
 
 ## Botões segmentados (escolha única).
@@ -109,7 +109,13 @@ func _geral() -> void:
 	_nota("Outros idiomas chegam em atualizações futuras.")
 	_secao("COMBATE")
 	_chave("Mira assistida (toque)", "mira_assistida")
-	_deslizante("Força da mira assistida", "aim_assist", 0.0, 1.0, 0.05)
+	_deslizante("Força da mira assistida", "aim_assist", 0.0, 1.0, 0.05, "%.0f%%", 100.0)
+	_opcoes("Curva da câmera", ["Linear", "Exponencial"], Settings.curva_mira, func(i: int) -> void: Settings.curva_mira = i)
+	_nota("Linear: o dedo/mouse move a câmera do jeito que vier (bom para acompanhar de perto). Exponencial: movimentos pequenos ficam mais suaves (microajustes de longe) e os grandes, rápidos.")
+	_chave("Mira por giroscópio", "giroscopio")
+	_opcoes("Giroscópio ativo", ["Sempre", "Só mirando"], Settings.giro_quando, func(i: int) -> void: Settings.giro_quando = i)
+	_deslizante("Sensibilidade do giroscópio", "sens_giro", 0.2, 3.0, 0.05)
+	_nota("Com o giroscópio ligado, inclinar o celular gira a câmera e a mira assistida fica desligada. Dica: atirar sem mirar (escopeta e SMG) mantém a velocidade máxima; mirar deixa você mais lento e mais preciso. Mirar parado por um instante fecha a mira e o 1º tiro vai no centro.")
 	_chave("Exibir números de dano", "exibir_dano")
 	_chave("Efeitos de abate", "efeitos_abate")
 	_secao("SISTEMA")

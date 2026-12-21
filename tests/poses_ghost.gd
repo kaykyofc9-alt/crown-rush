@@ -26,6 +26,12 @@ const POSES := [
 	["smg mira", {"arma": "vespa_smg", "aiming": true}],
 	["recarga", {"arma": "faisca_ar", "recarga": 0.35}],
 	["paraquedas", {"state": 2}],
+	["queda livre", {"state": 1, "vel_y": -16.0}],
+	["mergulho", {"state": 1, "mergulho": 1.0, "vel_y": -38.0}],
+	["queda curva", {"state": 1, "vx": 8.0, "vel_y": -16.0}],
+	["meio mergulho", {"state": 1, "mergulho": 0.5, "vel_y": -25.0}],
+	["paraquedas curva", {"state": 2, "vx": 7.0}],
+	["paraquedas 2", {"state": 2}],
 ]
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -81,7 +87,8 @@ func _ready() -> void:
 			var p: Dictionary = poses[i][1]
 			var cv := vis[i]
 			var sp: float = p.get("speed", 0.0)
-			cv.vel_local = Vector3(0, 0, sp)
+			cv.vel_local = Vector3(p.get("vx", 0.0), 0, sp)
+			cv.mergulho = p.get("mergulho", 0.0)
 			cv.vel_y = p.get("vel_y", 0.0)
 			cv.sliding = p.get("sliding", false)
 			cv.usando = p.get("usando", "")
@@ -106,8 +113,13 @@ func _ready() -> void:
 		var cx := 1.4 * 2.5
 		var d := Vector3(4, 1.6, 6).normalized() if not lado else Vector3(0, 0.3, 6).normalized()
 		add_child(cam)
-		cam.position = Vector3(cx, 0.95, 0) + d * 8.0
-		cam.look_at(Vector3(cx, 0.95, 0))
+		var cy := 0.95
+		if args.size() > 4:
+			# zoom opcional (ex.: paraquedas): tamanho da câmera e centro mais alto
+			cam.size = float(args[4])
+			cy = cam.size * 0.3
+		cam.position = Vector3(cx, cy, 0) + d * 14.0
+		cam.look_at(Vector3(cx, cy, 0))
 	for k in 3:
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw

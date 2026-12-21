@@ -30,6 +30,11 @@ func setup(dados: PackedFloat32Array) -> void:
 		corpo.add_child(mi)
 		_carros[corpo] = {"mi": mi, "vida": VIDA, "cor": cor}
 
+func consultar(collider: Object) -> Dictionary:
+	if not _carros.has(collider):
+		return {}
+	return {"vida": float(_carros[collider].vida), "total": VIDA, "nome": "Carro"}
+
 ## Golpe de picareta. Devolve o que aconteceu (vazio se não é um carro).
 func golpear(collider: Object, dano: float) -> Dictionary:
 	if not _carros.has(collider):

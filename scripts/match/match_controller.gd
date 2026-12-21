@@ -36,11 +36,16 @@ var stress := false
 var autopilot := false   # teste: o jogador é controlado por um bot
 
 var _rng := RandomNumberGenerator.new()
+## Destruição modular: torres de peças (grade + sustentação) e o ponto fraco da picareta.
+var ponto_fraco: PontoFraco
+var estruturas: Node3D
+var _estruturas_sala: Node3D
 var _pickup_grid := {}
 var _all_pickups: Array[LootPickup] = []
 var _crown_holder: Actor
 var _crown_timer := 0.0
 var _anim_index := 0
+var efeito_queda: EfeitoQueda
 var _baus: Array[Bau] = []
 ## Sala de espera: sem dano até o balão sair.
 var aquecendo := false
@@ -74,12 +79,20 @@ func _ready() -> void:
 	effects = Effects.new()
 	effects.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(effects)
+	ponto_fraco = PontoFraco.new()
+	ponto_fraco.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	add_child(ponto_fraco)
 	zone = ZoneController.new()
 	zone.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(zone)
 	zone.setup(zone_cfg, island, seed_value)
 	zone.warning.connect(func(t: String) -> void: message.emit(t))
 	_spawn_loot()
+	BuildingGridManager.limpar()
+	estruturas = Node3D.new()
+	estruturas.name = "Estruturas"
+	add_child(estruturas)
+	_spawn_estruturas.call_deferred(seed_value)
 	_spawn_actors(seed_value)
 	_build_ui()
 	if stress:
@@ -194,8 +207,19 @@ func abrir_bau_perto(a: Actor) -> bool:
 
 # ---------------------------------------------------------------- picareta no cenário
 func golpear_cenario(a: Actor, hit: Dictionary, dano: float, dir: Vector3) -> void:
-	var r: Dictionary = island.golpear(hit.collider, int(hit.get("shape", 0)), hit.position, dano)
 	var eu := a == player
+	var col: Object = hit.collider
+	var forma := int(hit.get("shape", 0))
+	if col is DestructiblePiece:
+		_golpear_peca(a, col as DestructiblePiece, hit, dano * DestruicaoDados.MULT_PICARETA)
+		return
+	# ponto fraco também vale para árvores, pedras e carros (só o jogador)
+	var critico := false
+	if eu and not island.consultar(col, forma).is_empty():
+		critico = ponto_fraco.golpe(col, forma, hit.position, hit.normal, get_world_3d().direct_space_state)
+		if critico:
+			dano *= 2.0
+	var r: Dictionary = island.golpear(col, forma, hit.position, dano)
 	if r.is_empty():
 		# parede, chão, casa: só lascas e som (não destrói)
 		if eu:
@@ -212,16 +236,109 @@ func golpear_cenario(a: Actor, hit: Dictionary, dano: float, dir: Vector3) -> vo
 		hud.hit_marker(false, false)
 		hud.golpe_obj(r.frac)
 		rig.shake = maxf(rig.shake, 0.25)
+		_feedback_critico(critico, hit.position, dano)
 	if r.destruido:
+		if eu:
+			ponto_fraco.esconder()
 		Sfx.play_at("quebra_" + mat, r.pos, 2.0 if eu else -4.0)
 		effects.estilhacos(r.pos + Vector3(0, 1.0, 0), cor, 22, 6.0, 0.16)
 		effects.estilhacos(r.pos + Vector3(0, 2.2, 0), cor.lightened(0.2), 14, 5.0, 0.12)
 		if r.has("malha") and r.get("especie", "") != "pedra":
-			effects.queda_arvore(r.malha, r.xf, dir)
+			effects.queda_arvore(r.malha, r.xf, dir, r.get("custom", Color(0.5, 0.5, 0.5, 0.0)))
 		if eu:
 			rig.shake = 0.8
 			hud.toast("Destruído!")
 			Settings.vibrar(40)
+
+## Golpe de picareta numa peça da grade (parede, piso, rampa, pilar, bloco).
+func _golpear_peca(a: Actor, pc: DestructiblePiece, hit: Dictionary, dano: float) -> void:
+	var eu := a == player
+	var critico := false
+	if eu:
+		critico = ponto_fraco.golpe(pc, -1, hit.position, hit.normal, get_world_3d().direct_space_state)
+	var feito := pc.take_damage(dano, critico)
+	if not eu and a.global_position.distance_squared_to(player.global_position) > 60.0 * 60.0:
+		return
+	var mat: String = ["madeira", "pedra", "metal"][pc.material_type]
+	var cor: Color = [Color(0.62, 0.42, 0.22), Color(0.6, 0.6, 0.63), Color(0.55, 0.6, 0.68)][pc.material_type]
+	effects.estilhacos(hit.position, cor, 7 if eu else 3, 3.5, 0.08)
+	Sfx.play_at("golpe_" + mat, hit.position, 0.0 if eu else -6.0)
+	if eu:
+		hud.hit_marker(false, false)
+		hud.golpe_obj(maxf(pc.hp, 0.0) / pc.max_hp)
+		rig.shake = maxf(rig.shake, 0.25)
+		_feedback_critico(critico, hit.position, feito)
+	if pc.destruida:
+		Sfx.play_at("quebra_" + mat, pc.centro(), 1.0 if eu else -4.0)
+		if eu:
+			ponto_fraco.esconder()
+			rig.shake = 0.6
+			Settings.vibrar(30)
+
+## Número do golpe (branco; dourado no ponto fraco) e som de acerto crítico.
+func _feedback_critico(critico: bool, pos: Vector3, dano: float) -> void:
+	if Settings.exibir_dano:
+		effects.damage_number(pos, dano, critico, false)
+	if critico:
+		Sfx.play("headshot", -5.0)
+		Settings.vibrar(15)
+
+## Tiros e projéteis também quebram peças (fração do dano).
+func atingir_estrutura(atirador: Actor, pc: DestructiblePiece, dano: float, ponto: Vector3) -> void:
+	var feito := pc.take_damage(dano * DestruicaoDados.MULT_BALA)
+	if atirador == player and feito > 0.0:
+		hud.golpe_obj(maxf(pc.hp, 0.0) / pc.max_hp)
+		if Settings.exibir_dano:
+			effects.damage_number(ponto, feito, false, false)
+
+## O que está na mira da picareta (para a HUD): {vida, total, nome} ou {}.
+func info_destrutivel(hit: Dictionary) -> Dictionary:
+	if hit.is_empty():
+		return {}
+	var col: Object = hit.collider
+	if col is DestructiblePiece:
+		var pc := col as DestructiblePiece
+		return {} if pc.destruida else {"vida": pc.hp, "total": pc.max_hp, "nome": pc.nome()}
+	return island.consultar(col, int(hit.get("shape", 0)))
+
+## Torres de vigia de madeira em pontos planos e livres do mapa (esperam 1 quadro de física
+## para os raios enxergarem as casas e não montar torre dentro de nenhuma).
+func _spawn_estruturas(seed_value: int) -> void:
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	if not is_inside_tree():
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value + 77
+	var space := get_world_3d().direct_space_state
+	var feitas: Array[Vector3] = []
+	for tentativa in 300:
+		if feitas.size() >= DestruicaoDados.TORRES_NO_MAPA:
+			break
+		var p: Vector3 = island.random_land_point(rng, rules.island_radius * 0.85)
+		var longe := true
+		for f in feitas:
+			if f.distance_to(p) < 70.0:
+				longe = false
+				break
+		if not longe:
+			continue
+		var hmin := INF
+		var hmax := -INF
+		var livre := true
+		for o in [Vector3(0, 0, 0), Vector3(4.5, 0, 4.5), Vector3(-4.5, 0, 4.5), Vector3(4.5, 0, -4.5), Vector3(-4.5, 0, -4.5), Vector3(0, 0, -8.5)]:
+			var q: Vector3 = p + o
+			var h: float = island.height_at(q.x, q.z)
+			hmin = minf(hmin, h)
+			hmax = maxf(hmax, h)
+			var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(q.x, h + 30.0, q.z), Vector3(q.x, h - 1.0, q.z), Actor.LAYER_WORLD))
+			if hit.is_empty() or (hit.position as Vector3).y > h + 0.4 or not island.is_land(q.x, q.z):
+				livre = false
+				break
+		if not livre or hmax - hmin > 1.2:
+			continue
+		Estruturas.torre_vigia(estruturas, Vector3(p.x, hmin - 0.05, p.z), rng.randi() % 4)
+		feitas.append(p)
 
 # ---------------------------------------------------------------- sala de espera
 const NA_SALA := 16
@@ -256,7 +373,11 @@ func _abrir_sala() -> void:
 		_sala_pickups.append(_all_pickups[-1])
 		_spawn_item(LootPickup.Kind.AMMO, 200, pos + Vector3(0, 0, 1.4), w.ammo_type)
 		_sala_pickups.append(_all_pickups[-1])
-	message.emit("Sala de espera — armas de treino, sem dano")
+	# estrutura de treino para testar a picareta, o ponto fraco e o desmoronamento em cadeia
+	_estruturas_sala = Node3D.new()
+	add_child(_estruturas_sala)
+	Estruturas.torre_teste(_estruturas_sala, sala.centro + Vector3(-9.0, 0.0, 14.0), DestructiblePiece.MaterialType.PEDRA, false)
+	message.emit("Sala de espera — armas de treino, sem dano. Quebre a torre com a picareta!")
 
 func _tick_sala(delta: float) -> void:
 	espera_restante -= delta
@@ -281,6 +402,9 @@ func _fechar_sala() -> void:
 	for a in actors:
 		a.reiniciar_para_balao(melee)
 	sala.queue_free()
+	if is_instance_valid(_estruturas_sala):
+		_estruturas_sala.queue_free()
+	ponto_fraco.esconder()
 	sala = null
 	_start_ship()
 
@@ -451,6 +575,12 @@ func _build_ui() -> void:
 	add_child(controller)
 	controller.setup(player, rig, touch, self)
 	player.dealt_damage.connect(_on_player_dealt)
+	efeito_queda = EfeitoQueda.new()
+	add_child(efeito_queda)
+	efeito_queda.setup(self)
+	player.parachute_opened.connect(func() -> void:
+		rig.shake = maxf(rig.shake, 0.7)
+		Settings.vibrar(35))
 	player.damaged.connect(func(_amt: float, _h: bool, att: Actor) -> void: hud.flash_damage(att))
 
 func _start_ship() -> void:
@@ -496,6 +626,7 @@ func eject(a: Actor) -> void:
 	if a == player:
 		rig.follow_actor(player)
 		touch.in_ship = false
+		efeito_queda.ao_saltar(a.global_position, island.height_at(a.global_position.x, a.global_position.z))
 		message.emit("Paraquedas abre sozinho a %dm" % int(movement.parachute_open_height))
 
 func _on_ship_finished() -> void:
@@ -569,7 +700,15 @@ func on_player_fired(d: WeaponData) -> void:
 
 func _on_player_dealt(target: Actor, amount: float, headshot: bool, point: Vector3, shield_broke: bool) -> void:
 	if Settings.exibir_dano:
-		effects.damage_number(point, amount, headshot, target.shield > 0.0)
+		var esc := player.ultimo_no_escudo
+		var vida := player.ultimo_na_vida
+		if headshot:
+			effects.damage_number(point, esc + vida, true, false)
+		else:
+			# escudo e vida no mesmo tiro: dois números (azul e branco) lado a lado
+			var dois := esc > 0.5 and vida > 0.5
+			effects.damage_number(point, esc, false, true, -0.35 if dois else 0.0)
+			effects.damage_number(point, vida, false, false, 0.35 if dois else 0.0)
 	hud.hit_marker(headshot, not target.alive)
 	if not target.alive:
 		Sfx.play("kill", -2.0)
@@ -666,6 +805,8 @@ func _process(delta: float) -> void:
 	if player.state == Actor.State.GROUND and bau_perto(player.global_position) != null:
 		touch.context_swap = "Abrir baú"
 	hud.swap_hint = touch.context_swap
+	if ponto_fraco.ativo() and ponto_fraco.global_position.distance_squared_to(player.global_position) > 64.0:
+		ponto_fraco.esconder()
 
 ## O líder de abates usa a coroa (visível a todos).
 func _update_crown() -> void:

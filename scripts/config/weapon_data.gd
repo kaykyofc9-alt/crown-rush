@@ -35,6 +35,13 @@ enum Ammo { NONE, LIGHT, MEDIUM, SHELLS, HEAVY }
 @export var spread_per_shot := 0.35
 @export var spread_max_bloom := 3.0
 @export var spread_recovery := 6.0
+## Precisão do primeiro disparo: parado, mirando e sem atirar por este tempo (s), o próximo
+## tiro vai exatamente no centro. 0 = desligado (escopeta).
+@export var first_shot_time := 0.35
+## Multiplicadores da dispersão: andando (no máximo), correndo e no ar.
+@export var spread_move_mult := 0.6
+@export var spread_sprint_mult := 1.2
+@export var spread_air_mult := 1.8
 @export var recoil_pitch := 0.6
 @export var recoil_yaw := 0.2
 

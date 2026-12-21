@@ -48,6 +48,8 @@ var G: Array[Transform3D] = []    # transformações globais (espaço do persona
 # ---------------------------------------------------------------- entradas (CharacterVisual preenche)
 var speed := 0.0
 var vel_local := Vector3.ZERO     # velocidade no espaço do personagem (+Z = frente)
+var mergulho := 0.0               # queda livre: 0 de barriga, 1 de cabeça para baixo
+var _rolagem := 0.0
 var on_floor := true
 var vel_y := 0.0
 var state := 3                    # Actor.State
@@ -267,7 +269,8 @@ func atualizar(dt: float) -> void:
 		pe_d = Vector3(-0.22, 0.135, 0.05)
 		arma_vis = false
 	elif state == Actor.State.SKYDIVE:
-		deit = 0.85
+		# de barriga (0,85) até de cabeça para baixo (1,55) no mergulho
+		deit = 0.85 + mergulho * 0.7
 		hp = Vector3(0, 0.95, 0)
 		arma_vis = false
 	elif state == Actor.State.PARACHUTE:
@@ -371,6 +374,13 @@ func atualizar(dt: float) -> void:
 
 	# --- quadril e coluna (FK) -------------------------------------------
 	var giro := Basis(Vector3.RIGHT, _corpo_rot * PI * 0.5 * (-1.0 if _corpo_vira > 0.5 else 1.0))
+	# no ar o corpo inclina para o lado da curva (e balança de leve)
+	var quer_rol := 0.0
+	if state == Actor.State.SKYDIVE or state == Actor.State.PARACHUTE:
+		quer_rol = clampf(vel_local.x * 0.045, -0.5, 0.5) + sin(_t * 1.1) * 0.04
+	_rolagem = lerpf(_rolagem, quer_rol, 1.0 - exp(-dt * 3.0))
+	if absf(_rolagem) > 0.001:
+		giro = Basis(Vector3.BACK, _rolagem) * giro
 	var hip_b := giro * Basis(_hq)
 	var hip_pos := _hp
 	var deitado := _corpo_rot > 0.02
@@ -387,7 +397,9 @@ func atualizar(dt: float) -> void:
 	var resp2 := sin(_t * 1.8) * 0.012
 	var c := _coluna
 	if state == Actor.State.SKYDIVE:
-		c = Vector3(-0.35 + sin(_t * 2.0) * 0.04, 0, sin(_t * 1.3) * 0.05)
+		# arco de paraquedista (barriga) que se estica no mergulho; tremor do vento
+		var tre := sin(_t * 23.0) * 0.012 * (0.4 + mergulho)
+		c = Vector3(lerpf(-0.35, 0.05, mergulho) + sin(_t * 2.0) * 0.04 + tre, 0, sin(_t * 1.3) * 0.05)
 	elif de_brucos:
 		# de bruços: peito um pouco levantado, apoiado nos cotovelos
 		var rast := sin(_fase * TAU * 0.5) * clampf(speed / 1.2, 0.0, 1.0)
@@ -434,11 +446,16 @@ func atualizar(dt: float) -> void:
 		polo_e = G[HIPS] * Vector3(0.4, 0.4, -0.5)
 		polo_d = G[HIPS] * Vector3(-0.4, 0.4, -0.5)
 	elif state == Actor.State.SKYDIVE:
+		# de barriga: braços abertos em "W"; no mergulho, colados ao corpo apontando para trás
 		var bal := sin(_t * 2.2) * 0.04
-		alvo_e = G[SPINE2] * Vector3(0.5, 0.18 + bal, -0.05)
-		alvo_d = G[SPINE2] * Vector3(-0.5, 0.18 - bal, -0.05)
-		polo_e = G[SPINE2] * Vector3(0.3, -0.2, -0.4)
-		polo_d = G[SPINE2] * Vector3(-0.3, -0.2, -0.4)
+		var aberto_e := Vector3(0.55, 0.22 + bal, -0.02)
+		var aberto_d := Vector3(-0.55, 0.22 - bal, -0.02)
+		var colado_e := Vector3(0.2, -0.45, -0.1)
+		var colado_d := Vector3(-0.2, -0.45, -0.1)
+		alvo_e = G[SPINE2] * aberto_e.lerp(colado_e, mergulho)
+		alvo_d = G[SPINE2] * aberto_d.lerp(colado_d, mergulho)
+		polo_e = G[SPINE2] * Vector3(0.3, -0.2, -0.4).lerp(Vector3(0.5, 0.0, -0.2), mergulho)
+		polo_d = G[SPINE2] * Vector3(-0.3, -0.2, -0.4).lerp(Vector3(-0.5, 0.0, -0.2), mergulho)
 	elif state == Actor.State.PARACHUTE:
 		alvo_e = G[SPINE2] * Vector3(0.2, 0.5, 0.06)
 		alvo_d = G[SPINE2] * Vector3(-0.2, 0.5, 0.06)
@@ -693,8 +710,12 @@ static func _passada(f: float, md: Vector3, passo: float, levanta: float, apoio:
 func _pes_deitado() -> Array:
 	var hb := G[HIPS]
 	if state == Actor.State.SKYDIVE:
+		# de barriga: joelhos dobrados e pernas abertas; mergulho: pernas juntas e esticadas
 		var b := sin(_t * 1.7) * 0.05
-		return [hb * Vector3(0.24, -0.66, -0.22 + b), hb * Vector3(-0.24, -0.66, -0.22 - b)]
+		var ab := lerpf(0.24, 0.1, mergulho)
+		var y := lerpf(-0.66, -0.86, mergulho)
+		var z := lerpf(-0.22, -0.04, mergulho)
+		return [hb * Vector3(ab, y, z + b), hb * Vector3(-ab, y, z - b)]
 	if not alive:
 		return [hb * Vector3(0.16, -0.74, 0.05), hb * Vector3(-0.2, -0.73, 0.02)]
 	# de bruços: pernas esticadas para trás, um pouco abertas, rentes ao chão;

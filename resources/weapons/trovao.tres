@@ -23,6 +23,7 @@ spread_hip = 6.0
 spread_aim = 5.0
 spread_per_shot = 0.0
 spread_max_bloom = 0.0
+first_shot_time = 0.0
 recoil_pitch = 3.0
 recoil_yaw = 0.6
 zoom = 1.0

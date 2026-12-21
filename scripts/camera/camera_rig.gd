@@ -88,11 +88,17 @@ func _process(delta: float) -> void:
 			want_len = 5.5
 			want_x = 0.0
 			drop = -0.5
+			# quanto mais rápido cai, mais o campo de visão abre (sensação de velocidade)
+			if target.state == Actor.State.SKYDIVE:
+				want_fov += clampf((target.velocity.length() - 14.0) / 24.0, 0.0, 1.0) * 10.0
+				want_len = lerpf(5.5, 4.6, target.mergulho)
 		if not target.alive:
 			want_len = 6.0
 		if target.aiming and target.alive:
 			drop += cfg.aim_drop
-		_pivot_y = lerpf(_pivot_y, t.y + cfg.pivot_height - drop, clampf(delta * 14.0, 0.0, 1.0))
+		# no ar segue bem mais rápido (a 38 m/s o atraso afastava a câmera do personagem)
+		var seg := 60.0 if target.state == Actor.State.SKYDIVE else 14.0
+		_pivot_y = lerpf(_pivot_y, t.y + cfg.pivot_height - drop, clampf(delta * seg, 0.0, 1.0))
 		pivot = Vector3(t.x, _pivot_y, t.z)
 		if target.aiming:
 			want_len = cfg.aim_arm_length

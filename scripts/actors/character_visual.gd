@@ -36,6 +36,9 @@ var rig: GhostRig
 var lobby := false
 var vel_local := Vector3.ZERO
 var vel_y := 0.0
+## Queda livre: 0 = de barriga, 1 = mergulho de cabeça.
+var mergulho := 0.0
+var _velame_t := 0.0
 var sliding := false
 var usando := ""
 var recarga := -1.0
@@ -309,22 +312,76 @@ func _make_crown() -> Node3D:
 		m.rotation.y = a
 	return n
 
+## Paraquedas tipo asa (ram-air): 9 gomos em arco com listras, nervuras, bordas e as
+## cordas descendo até os ombros. Uma malha só (cores por vértice), em cache por cor.
+static var _velames := {}
+
 func _make_canopy() -> Node3D:
 	var n := Node3D.new()
-	var dome := SphereMesh.new()
-	dome.radius = 2.2
-	dome.height = 1.6
-	dome.is_hemisphere = true
-	var mi := Toon.mesh_instance(dome, Toon.mat(hoodie.lerp(Color.WHITE, 0.25)), n, Vector3(0, 3.4, 0))
-	mi.scale = Vector3(1, 0.6, 0.8)
-	var line := CylinderMesh.new()
-	line.top_radius = 0.015
-	line.bottom_radius = 0.015
-	line.height = 2.6
-	for x in [-1.3, 1.3]:
-		var l := Toon.mesh_instance(line, Toon.mat(Color(0.95, 0.95, 0.95), 0.0, false), n, Vector3(x * 0.5, 2.3, 0))
-		l.rotation.z = -x * 0.22
+	var chave := hoodie.to_html()
+	if not _velames.has(chave):
+		_velames[chave] = _malha_velame(hoodie)
+	var mi := MeshInstance3D.new()
+	mi.mesh = _velames[chave]
+	mi.material_override = LootPickup.material_item()
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	n.add_child(mi)
 	return n
+
+static func _malha_velame(cor: Color) -> ArrayMesh:
+	var j := LootPickup._Junta.new()
+	var cores := [cor, Color(0.97, 0.97, 0.97), Color(1.0, 0.78, 0.22)]
+	const GOMOS := 9
+	const ARCO := 2.1          # abertura do arco (rad)
+	const RAIO := 3.0
+	const ALTURA := 1.6        # centro do arco acima dos ombros
+	var ombro_y := 1.45
+	for g in GOMOS:
+		var a := lerpf(-ARCO * 0.5, ARCO * 0.5, (g + 0.5) / GOMOS)
+		var pos := Vector3(sin(a) * RAIO, ombro_y + ALTURA + cos(a) * RAIO - RAIO * 0.62, 0)
+		var larg := 2.0 * RAIO * sin(ARCO * 0.5 / GOMOS) * 1.02
+		var gomo := BoxMesh.new()
+		gomo.size = Vector3(larg, 0.32, 1.7)
+		var c: Color = cores[0] if g % 2 == 0 else cores[1]
+		if g == GOMOS / 2:
+			c = cores[2]
+		j.add(gomo, c, Transform3D(Basis(Vector3.BACK, -a), pos))
+		# bordo de ataque (frente arredondada) e nervura
+		var frente := CylinderMesh.new()
+		frente.top_radius = 0.16
+		frente.bottom_radius = 0.16
+		frente.height = larg
+		frente.radial_segments = 8
+		j.add(frente, c.darkened(0.08), Transform3D(Basis(Vector3.BACK, -a) * Basis(Vector3.BACK, PI * 0.5), pos + Vector3(0, 0, 0.85)))
+		var nerv := BoxMesh.new()
+		nerv.size = Vector3(0.03, 0.34, 1.72)
+		j.add(nerv, c.darkened(0.25), Transform3D(Basis(Vector3.BACK, -a), pos + Basis(Vector3.BACK, -a) * Vector3(larg * 0.5, 0, 0)))
+	# cordas: de cada ponta e do meio da asa até os ombros
+	var ombros := [Vector3(0.2, ombro_y, 0.02), Vector3(-0.2, ombro_y, 0.02)]
+	for g in [0, 2, 4, 6, 8]:
+		var a := lerpf(-ARCO * 0.5, ARCO * 0.5, (g + 0.5) / GOMOS)
+		for z in [-0.6, 0.6]:
+			var topo := Vector3(sin(a) * RAIO, ombro_y + ALTURA + cos(a) * RAIO - RAIO * 0.62 - 0.16, z)
+			var o: Vector3 = ombros[0] if topo.x >= 0.0 else ombros[1]
+			var d := topo - o
+			var corda := CylinderMesh.new()
+			corda.top_radius = 0.012
+			corda.bottom_radius = 0.012
+			corda.height = d.length()
+			corda.radial_segments = 4
+			corda.rings = 1
+			var y := d.normalized()
+			var x := y.cross(Vector3.FORWARD).normalized()
+			if x.length_squared() < 0.01:
+				x = Vector3.RIGHT
+			var b := Basis(x, y, x.cross(y))
+			j.add(corda, Color(0.92, 0.92, 0.95), Transform3D(b, o + d * 0.5))
+	# tirantes (correias) nos ombros
+	for o in ombros:
+		var t := BoxMesh.new()
+		t.size = Vector3(0.05, 0.35, 0.04)
+		j.add(t, Color(0.15, 0.15, 0.18), Transform3D(Basis(), o + Vector3(0, 0.17, 0)))
+	return j.st.commit()
 
 func set_weapon(data: WeaponData) -> void:
 	var id := data.id if data != null else ""
@@ -376,6 +433,7 @@ func _pose_rig(delta: float, speed: float, on_floor: bool, state: int, stance: i
 	rig.speed = speed
 	rig.vel_local = vel_local
 	rig.vel_y = vel_y
+	rig.mergulho = mergulho
 	rig.on_floor = on_floor
 	rig.state = state
 	rig.stance = stance
@@ -393,7 +451,18 @@ func _pose_rig(delta: float, speed: float, on_floor: bool, state: int, stance: i
 	_weapon_holder.visible = rig.arma_visivel
 	if _crown.visible:
 		_crown.transform = rig.G[GhostRig.HEAD] * Transform3D(Basis.from_scale(Vector3.ONE * 0.75), Vector3(0, 0.3, 0))
-	_canopy.visible = state == Actor.State.PARACHUTE and alive
+	var quer_velame := state == Actor.State.PARACHUTE and alive
+	if quer_velame and not _canopy.visible:
+		_velame_t = 0.0
+	_canopy.visible = quer_velame
+	if quer_velame:
+		# abre num estouro (passa um pouco do tamanho e volta) e balança com a curva
+		_velame_t += delta
+		var k := clampf(_velame_t / 0.55, 0.0, 1.0)
+		var s := ease(k, 0.4) * (1.0 + sin(k * PI) * 0.18)
+		_canopy.scale = Vector3(maxf(s, 0.05), maxf(k, 0.05), maxf(s, 0.05))
+		_canopy.rotation.z = clampf(vel_local.x * -0.03, -0.3, 0.3) + sin(_velame_t * 1.3) * 0.04
+		_canopy.rotation.x = sin(_velame_t * 0.9) * 0.03
 
 ## Pose procedural. state/stance usam os enums do Actor.
 func update_pose(delta: float, speed: float, on_floor: bool, state: int, stance: int, pitch: float, aiming: bool, has_gun: bool, alive: bool) -> void:

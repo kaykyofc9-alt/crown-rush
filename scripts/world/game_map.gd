@@ -39,5 +39,8 @@ func minimap_texture() -> Texture2D:
 	return null
 
 ## Golpe de picareta num objeto do cenário. {} = não destrutível.
+func consultar(_collider: Object, _forma: int) -> Dictionary:
+	return {}
+
 func golpear(_collider: Object, _forma: int, _ponto: Vector3, _dano: float) -> Dictionary:
 	return {}

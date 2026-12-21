@@ -20,6 +20,14 @@ var master_volume := 0.8
 var force_touch := false      # mostra controles de toque também no PC
 # geral
 var mira_assistida := true
+## Curva de entrada da câmera: 0 = Linear (movimento bruto), 1 = Exponencial (suaviza o
+## começo do movimento para microajustes; movimentos grandes ficam rápidos).
+var curva_mira := 1
+## Mira por giroscópio (celular): inclinar o aparelho gira a câmera. Desliga a mira assistida.
+var giroscopio := false
+var sens_giro := 1.0
+## 0 = sempre, 1 = só mirando.
+var giro_quando := 0
 var vibracao := true
 var exibir_dano := true
 var efeitos_abate := true
@@ -70,7 +78,7 @@ func load_settings() -> void:
 	for k in _EXTRAS:
 		set(k, cfg.get_value("extra", k, get(k)))
 
-const _EXTRAS := ["mira_assistida", "vibracao", "exibir_dano", "efeitos_abate", "notificacoes",
+const _EXTRAS := ["mira_assistida", "curva_mira", "giroscopio", "sens_giro", "giro_quando", "vibracao", "exibir_dano", "efeitos_abate", "notificacoes",
 	"sens_ponto", "sens_2x", "sens_4x", "sens_sniper", "sens_livre", "sombras", "antialias",
 	"distancia", "vegetacao", "efeitos", "vol_musica", "vol_efeitos", "vol_ui", "hud_layout"]
 
@@ -164,6 +172,7 @@ func _register_inputs() -> void:
 	_add_key("slot_2", [KEY_2])
 	_add_key("slot_3", [KEY_3])
 	_add_key("slot_melee", [KEY_4])
+	_add_key("attack_pickaxe", [KEY_Q])   # segura: puxa a picareta e minera sem parar
 	_add_key("shoulder", [KEY_V])
 	_add_key("debug_fps", [KEY_F3])
 	_add_key("pause", [KEY_ESCAPE])
