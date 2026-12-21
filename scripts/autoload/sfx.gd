@@ -99,8 +99,9 @@ func _sintetizar_tudo() -> void:
 	st["kill"] = _arpejo([784.0, 988.0, 1175.0, 1568.0], 0.05, 0.4)
 	st["heal"] = _cura()
 	st["vento"] = _vento_laco()
-	st["tecido"] = _tecido_laco()
-	st["paraquedas"] = _paraquedas()
+	st["planador_vento"] = _asa_laco()
+	st["planador_abrir"] = _trava_asa(true)
+	st["planador_fechar"] = _trava_asa(false)
 	st["drone"] = _drone_laco()
 	st["drone_sai"] = _drone_sai()
 	st["alma"] = _alma()
@@ -521,34 +522,44 @@ func _vento_laco() -> AudioStreamWAV:
 		s[i] = (lp2 * 2.2 * raj + assobio[i] * 0.5 * (0.5 + 0.5 * sin(t * TAU / 1.5))) * 0.55
 	return _laco(s, int(RATE * 0.3))
 
-## Paraquedas aberto: tecido tremulando (ruído batendo ~8 vezes por segundo).
-func _tecido_laco() -> AudioStreamWAV:
-	var n := int(RATE * 2.0)
-	var rz := _ruido(n, 81)
-	var bp := _passa_faixa(rz, 1300.0, 1.0, RATE)
+## Fluxo de ar nas nervuras e rajadas irregulares na borda do tecido.
+func _asa_laco() -> AudioStreamWAV:
+	var n := int(RATE * 2.6)
+	var ruido := _ruido(n, 81)
+	var sopro := _passa_faixa(ruido, 460.0, 1.2, RATE)
+	var pano := _passa_faixa(ruido, 1760.0, 1.8, RATE)
 	var s := PackedFloat32Array()
 	s.resize(n)
 	for i in n:
 		var t := float(i) / RATE
-		var bate := pow(0.5 + 0.5 * sin(t * TAU * 8.0 + sin(t * 3.0)), 3.0)
-		s[i] = bp[i] * (0.25 + 0.75 * bate) * 0.45
-	return _laco(s, int(RATE * 0.2))
+		var rajada := 0.65 + 0.24 * sin(5.2 * t) + 0.1 * sin(11.0 * t)
+		var vibra := pow(0.5 + 0.5 * sin(56.0 * t + 2.7 * sin(7.6 * t)), 4.0)
+		s[i] = rajada * (sopro[i] * 1.1 + pano[i] * (0.16 + 0.6 * vibra))
+	return _laco(s, int(RATE * 0.25))
 
-## Paraquedas abrindo: puxão (zíper), estouro do tecido enchendo e o tranco grave.
-func _paraquedas() -> AudioStreamWAV:
-	var n := int(RATE * 0.9)
-	var rz := _ruido(n, 91)
-	var bp := _passa_faixa(rz, 2200.0, 1.5, RATE)
+## Ao abrir, o pano estala sob tensão e a dobradiça trava. Ao recolher,
+## primeiro destrava, depois o tecido se dobra em dois golpes mais graves.
+func _trava_asa(abrir: bool) -> AudioStreamWAV:
+	var dur := 0.52 if abrir else 0.34
+	var n := int(RATE * dur)
+	var ruido := _ruido(n, 117 if abrir else 118)
+	var pano := _passa_faixa(ruido, 1550.0 if abrir else 850.0, 1.3, RATE)
 	var s := PackedFloat32Array()
 	s.resize(n)
-	var lp := 0.0
 	for i in n:
 		var t := float(i) / RATE
-		var ziper := bp[i] * (0.5 + 0.5 * sin(t * 600.0)) * (1.0 if t < 0.15 else 0.0) * 0.5
-		lp += (rz[i] - lp) * 0.12
-		var estouro := lp * 3.0 * exp(-maxf(t - 0.18, 0.0) * 9.0) * (1.0 if t > 0.18 else 0.0)
-		var tranco := sin(t * TAU * (70.0 - t * 30.0)) * exp(-maxf(t - 0.2, 0.0) * 7.0) * (1.0 if t > 0.2 else 0.0)
-		s[i] = tanh((ziper + estouro + tranco) * 1.3) * 0.8
+		var u := t - (0.23 if abrir else 0.09)
+		var tecido := pano[i] * sin(PI * t / dur) * (0.45 + 0.23 * sin(t * 103.0))
+		if u >= 0.0:
+			tecido += (pano[i] * 1.8 + 0.48 * sin(TAU * u * (148.0 - 220.0 * u))) * exp(-u * 24.0)
+		var v := t - (0.345 if abrir else 0.012)
+		var metal := 0.0
+		if v >= 0.0:
+			var fase := TAU * v * (1.0 if abrir else 0.78)
+			metal = ruido[i] * exp(-v * 270.0) + (sin(fase * 1830.0) + 0.55 * sin(fase * 3100.0)) * 0.54 * exp(-v * 63.0)
+		if not abrir and t > 0.19:
+			tecido += pano[i] * exp(-(t - 0.19) * 28.0)
+		s[i] = tanh(tecido + metal) * 0.9
 	return _make(s)
 
 # ---------------------------------------------------------------- drone coletor

@@ -26,6 +26,7 @@ func _rodar() -> void:
 		if c.get_class() == "CanvasLayer" and c.has_method("_barra_dummy") or (c.get_script() != null and str(c.get_script().resource_path).ends_with("tela_carregando.gd")):
 			resto = true
 	print("FLUXO_TELA_SUMIU=", not resto)
-	await RenderingServer.frame_post_draw
-	root.get_texture().get_image().save_png(OS.get_cmdline_user_args()[0] + "/sala.png")
+	if DisplayServer.get_name() != "headless" and not OS.get_cmdline_user_args().is_empty():
+		await RenderingServer.frame_post_draw
+		root.get_texture().get_image().save_png(OS.get_cmdline_user_args()[0] + "/sala.png")
 	quit()

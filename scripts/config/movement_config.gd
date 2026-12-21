@@ -62,8 +62,21 @@ extends Resource
 @export var skydive_accel := 9.8
 ## Agilidade para mudar de direção no ar (m/s²).
 @export var skydive_steer := 9.0
-@export var parachute_open_height := 60.0
-@export var parachute_speed := 11.0
-@export var parachute_fall := 5.0
-## Tranco do paraquedas abrindo: segundos até frear para parachute_fall.
-@export var parachute_deploy_time := 0.7
+
+@export_group("Planador")
+## Nome mantido para a mensagem de salto do MatchController.
+@export var parachute_open_height := 90.0
+@export var glider_min_height := 12.0
+@export var glider_cooldown := 0.6
+@export var glider_deploy_time := 0.4
+@export var glider_speed := 17.0
+@export var glider_fast_speed := 21.0
+@export var glider_brake_speed := 2.0
+@export var glider_fall := 5.0
+@export var glider_fast_fall := 6.5
+@export var glider_brake_fall := 4.0
+@export var glider_dive_speed := 28.0
+@export var glider_dive_fall := 15.0
+@export var glider_accel := 24.0
+## Velocidade angular em radianos por segundo.
+@export var glider_turn := 1.65

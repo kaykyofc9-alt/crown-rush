@@ -21,7 +21,8 @@ var _arm_r: Node3D
 var _weapon_holder: Node3D
 var _weapon_model: Node3D
 var _crown: Node3D
-var _canopy: Node3D
+var _planador: Node3D
+var _asas: Array[MeshInstance3D] = []
 var _phase := 0.0
 var _land_squash := 0.0
 var _recoil := 0.0
@@ -38,7 +39,9 @@ var vel_local := Vector3.ZERO
 var vel_y := 0.0
 ## Queda livre: 0 = de barriga, 1 = mergulho de cabeça.
 var mergulho := 0.0
-var _velame_t := 0.0
+var banco_asa := 0.0
+var tempo_abertura := 0.4
+var abertura := 0.0
 var sliding := false
 ## Pulo de obstáculo: progresso 0..1 (negativo = não), onde a mão apoia (espaço local) e se sobe em cima.
 var vault := -1.0
@@ -97,9 +100,7 @@ func build(hoodie_color: Color, pants_color := Color(0.2, 0.42, 0.95), p_estilo 
 	_crown.scale = Vector3.ONE * 0.75
 	_crown.visible = false
 	_head.add_child(_crown)
-	_canopy = _make_canopy()
-	_canopy.visible = false
-	_root.add_child(_canopy)
+	_montar_planador(hoodie)
 
 ## Ghost de verdade (modelo do Tripo com esqueleto próprio). Bots usam a malha leve e
 ## uma skin do catálogo; o jogador usa a skin equipada.
@@ -121,9 +122,7 @@ func _montar_rig() -> void:
 	_crown.scale = Vector3.ONE * 0.75
 	_crown.visible = false
 	add_child(_crown)
-	_canopy = _make_canopy()
-	_canopy.visible = false
-	add_child(_canopy)
+	_montar_planador(cor)
 	_root = rig
 
 ## Refaz o corpo com outras cores (skins no lobby).
@@ -316,76 +315,139 @@ func _make_crown() -> Node3D:
 		m.rotation.y = a
 	return n
 
-## Paraquedas tipo asa (ram-air): 9 gomos em arco com listras, nervuras, bordas e as
-## cordas descendo até os ombros. Uma malha só (cores por vértice), em cache por cor.
-static var _velames := {}
+## Duas cópias espelhadas da mesma meia-asa e uma armação. Dobram na
+## quilha, sem reconstruir vértices por quadro. +Z é o nariz do planador.
+static var _tecidos := {}
+static var _armacao: ArrayMesh
+static var _material_asa: StandardMaterial3D
+const QUILHA := Vector3(0, 2.63, 0)
+const CARVAO := Color("191a36")
+const OURO := Color("ffb72e")
+const GELO := Color("f4fcff")
 
-func _make_canopy() -> Node3D:
-	var n := Node3D.new()
-	var chave := hoodie.to_html()
-	if not _velames.has(chave):
-		_velames[chave] = _malha_velame(hoodie)
+func _montar_planador(cor: Color) -> void:
+	if _material_asa == null:
+		_material_asa = StandardMaterial3D.new()
+		_material_asa.vertex_color_use_as_albedo = true
+		_material_asa.vertex_color_is_srgb = true
+		_material_asa.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_material_asa.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_armacao = _estrutura()
+	var chave := cor.to_html()
+	if not _tecidos.has(chave):
+		_tecidos[chave] = _meia_asa(cor)
+	_planador = Node3D.new()
+	_planador.visible = false
+	add_child(_planador)
+	_asas.clear()
+	abertura = 0.0
+	_parte_asa(_armacao)
+	for i in 2:
+		var asa := _parte_asa(_tecidos[chave])
+		asa.position = QUILHA
+		_asas.append(asa)
+
+func _parte_asa(malha: ArrayMesh) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	mi.mesh = _velames[chave]
-	mi.material_override = LootPickup.material_item()
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	n.add_child(mi)
-	return n
+	mi.mesh = malha
+	mi.material_override = _material_asa
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_planador.add_child(mi)
+	return mi
 
-static func _malha_velame(cor: Color) -> ArrayMesh:
+static func _tubo(j: LootPickup._Junta, a: Vector3, b: Vector3, r: float, cor: Color) -> void:
+	var d := b - a
+	var tubo := CylinderMesh.new()
+	tubo.height = d.length()
+	tubo.top_radius = r
+	tubo.bottom_radius = r
+	tubo.radial_segments = 6
+	tubo.rings = 0
+	j.add(tubo, cor, Transform3D(Basis(Quaternion(Vector3.UP, d.normalized())), (a + b) * 0.5))
+
+static func _estrutura() -> ArrayMesh:
 	var j := LootPickup._Junta.new()
-	var cores := [cor, Color(0.97, 0.97, 0.97), Color(1.0, 0.78, 0.22)]
-	const GOMOS := 9
-	const ARCO := 2.1          # abertura do arco (rad)
-	const RAIO := 3.0
-	const ALTURA := 1.6        # centro do arco acima dos ombros
-	var ombro_y := 1.45
-	for g in GOMOS:
-		var a := lerpf(-ARCO * 0.5, ARCO * 0.5, (g + 0.5) / GOMOS)
-		var pos := Vector3(sin(a) * RAIO, ombro_y + ALTURA + cos(a) * RAIO - RAIO * 0.62, 0)
-		var larg := 2.0 * RAIO * sin(ARCO * 0.5 / GOMOS) * 1.02
-		var gomo := BoxMesh.new()
-		gomo.size = Vector3(larg, 0.32, 1.7)
-		var c: Color = cores[0] if g % 2 == 0 else cores[1]
-		if g == GOMOS / 2:
-			c = cores[2]
-		j.add(gomo, c, Transform3D(Basis(Vector3.BACK, -a), pos))
-		# bordo de ataque (frente arredondada) e nervura
-		var frente := CylinderMesh.new()
-		frente.top_radius = 0.16
-		frente.bottom_radius = 0.16
-		frente.height = larg
-		frente.radial_segments = 8
-		j.add(frente, c.darkened(0.08), Transform3D(Basis(Vector3.BACK, -a) * Basis(Vector3.BACK, PI * 0.5), pos + Vector3(0, 0, 0.85)))
-		var nerv := BoxMesh.new()
-		nerv.size = Vector3(0.03, 0.34, 1.72)
-		j.add(nerv, c.darkened(0.25), Transform3D(Basis(Vector3.BACK, -a), pos + Basis(Vector3.BACK, -a) * Vector3(larg * 0.5, 0, 0)))
-	# cordas: de cada ponta e do meio da asa até os ombros
-	var ombros := [Vector3(0.2, ombro_y, 0.02), Vector3(-0.2, ombro_y, 0.02)]
-	for g in [0, 2, 4, 6, 8]:
-		var a := lerpf(-ARCO * 0.5, ARCO * 0.5, (g + 0.5) / GOMOS)
-		for z in [-0.6, 0.6]:
-			var topo := Vector3(sin(a) * RAIO, ombro_y + ALTURA + cos(a) * RAIO - RAIO * 0.62 - 0.16, z)
-			var o: Vector3 = ombros[0] if topo.x >= 0.0 else ombros[1]
-			var d := topo - o
-			var corda := CylinderMesh.new()
-			corda.top_radius = 0.012
-			corda.bottom_radius = 0.012
-			corda.height = d.length()
-			corda.radial_segments = 4
-			corda.rings = 1
-			var y := d.normalized()
-			var x := y.cross(Vector3.FORWARD).normalized()
-			if x.length_squared() < 0.01:
-				x = Vector3.RIGHT
-			var b := Basis(x, y, x.cross(y))
-			j.add(corda, Color(0.92, 0.92, 0.95), Transform3D(b, o + d * 0.5))
-	# tirantes (correias) nos ombros
-	for o in ombros:
-		var t := BoxMesh.new()
-		t.size = Vector3(0.05, 0.35, 0.04)
-		j.add(t, Color(0.15, 0.15, 0.18), Transform3D(Basis(), o + Vector3(0, 0.17, 0)))
+	var barra := GhostRig.BARRA
+	_tubo(j, barra - Vector3.RIGHT * 0.65, barra + Vector3.RIGHT * 0.65, 0.033, CARVAO)
+	_tubo(j, QUILHA + Vector3(0, -0.13, -1.28), QUILHA + Vector3(0, 0.15, 1.69), 0.055, CARVAO)
+	for lado: float in [-1.0, 1.0]:
+		var ponta := barra + Vector3.RIGHT * lado * 0.61
+		var topo := QUILHA + Vector3(0, 0.015, 0.32)
+		_tubo(j, ponta, topo, 0.032, Color("a5bada"))
+		_tubo(j, ponta, ponta.lerp(topo, 0.16), 0.049, OURO)
+		_tubo(j, barra + Vector3.RIGHT * lado * 0.22, barra + Vector3.RIGHT * lado * 0.44, 0.041, OURO)
+		# Tiras da suspensão prendem o tronco à quilha.
+		_tubo(j, Vector3(0.14 * lado, 1.24, 0.02), QUILHA + Vector3(0, -0.05, -0.33), 0.026, CARVAO)
 	return j.st.commit()
+
+static func _painel(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, cor: Color) -> void:
+	st.set_normal(Vector3.UP)
+	st.set_color(cor)
+	for v in [a, b, c, a, c, d]:
+		st.add_vertex(v)
+
+static func _meia_asa(cor: Color) -> ArrayMesh:
+	var j := LootPickup._Junta.new()
+	# Bordo traseiro recortado em três arcos. A costura clara acompanha as pontas.
+	var cauda := PackedVector3Array([
+		Vector3(0, -0.12, -1.29), Vector3(0.42, -0.09, -0.69),
+		Vector3(0.74, -0.12, -0.58), Vector3(1.13, -0.21, -0.98),
+		Vector3(1.37, -0.13, -0.66), Vector3(1.68, -0.15, -0.72),
+		Vector3(1.94, -0.27, -1.19), Vector3(2.21, -0.17, -0.96),
+		Vector3(2.48, -0.19, -1.12), Vector3(2.87, -0.24, -1.46)])
+	var nariz := Vector3(0, 0.15, 1.7)
+	var ponta := cauda[-1]
+	var cotovelo := Vector3(2.21, -0.09, -0.22)
+	var tecido := cor.lightened(0.12)
+	for i in range(1, cauda.size()):
+		var a := cauda[i - 1]
+		var b := cauda[i]
+		var c := _bordo(nariz, cotovelo, ponta, b.x)
+		var d := _bordo(nariz, cotovelo, ponta, a.x)
+		var tom := tecido if i % 3 == 1 else (cor if i % 3 == 2 else cor.darkened(0.21))
+		# Faixas de cor alinhadas às nervuras, com vinco no meio do tecido.
+		var v := a.lerp(d, 0.57) + Vector3.UP * 0.085 * (1.0 - a.x / ponta.x)
+		var w := b.lerp(c, 0.57) + Vector3.UP * 0.085 * (1.0 - b.x / ponta.x)
+		_painel(j.st, a, b, b.lerp(w, 0.16), a.lerp(v, 0.16), CARVAO)
+		_painel(j.st, a.lerp(v, 0.16), b.lerp(w, 0.16), b.lerp(w, 0.28), a.lerp(v, 0.28), OURO)
+		_painel(j.st, a.lerp(v, 0.28), b.lerp(w, 0.28), w, v, tom)
+		_painel(j.st, v, w, w.lerp(c, 0.62), v.lerp(d, 0.62), tom.lightened(0.11))
+		_painel(j.st, v.lerp(d, 0.62), w.lerp(c, 0.62), w.lerp(c, 0.8), v.lerp(d, 0.8), GELO)
+		_painel(j.st, v.lerp(d, 0.8), w.lerp(c, 0.8), c, d, CARVAO)
+		if i % 3 == 0 and i < cauda.size() - 1:
+			_tubo(j, b, w, 0.018, CARVAO)
+			_tubo(j, w, c, 0.018, CARVAO)
+	_tubo(j, nariz, cotovelo, 0.046, CARVAO)
+	_tubo(j, cotovelo, ponta, 0.046, CARVAO)
+	_tubo(j, cotovelo.lerp(ponta, 0.72), ponta, 0.055, OURO)
+	_tubo(j, nariz, nariz.lerp(cotovelo, 0.1), 0.063, OURO)
+	return j.st.commit()
+
+static func _bordo(nariz: Vector3, cotovelo: Vector3, ponta: Vector3, x: float) -> Vector3:
+	if x < cotovelo.x:
+		return nariz.lerp(cotovelo, x / cotovelo.x)
+	return cotovelo.lerp(ponta, inverse_lerp(cotovelo.x, ponta.x, x))
+
+func _animar_planador(delta: float, aberto: bool) -> void:
+	if not aberto and abertura <= 0.0:
+		return
+	abertura = move_toward(abertura, 1.0 if aberto else 0.0, delta / (maxf(tempo_abertura, 0.01) if aberto else 0.26))
+	_planador.visible = abertura > 0.0
+	# Girar corpo e barra juntos em torno do quadril, inclusive no mergulho.
+	var k := smoothstep(0.0, 1.0, abertura)
+	var giro := Basis(Vector3.BACK, banco_asa * k) * Basis(Vector3.RIGHT, mergulho * 0.24 if aberto else 0.0)
+	var pivo := Vector3.UP * 0.95
+	var xf := Transform3D(giro, pivo - giro * pivo)
+	if rig:
+		rig.transform = xf
+	else:
+		_root.rotation.z = banco_asa * k
+	var escala := lerpf(0.035, 1.0, smoothstep(0.0, 0.56, abertura))
+	_planador.transform = xf * Transform3D(Basis.from_scale(Vector3.ONE * escala), pivo * (1.0 - escala))
+	var dobra := (1.0 - k) * 1.38 - sin(k * PI) * 0.13
+	for i in 2:
+		var lado := 1.0 if i == 0 else -1.0
+		_asas[i].basis = Basis(Vector3.BACK, lado * dobra) * Basis.from_scale(Vector3(lado, 1, 1))
 
 func set_weapon(data: WeaponData) -> void:
 	var id := data.id if data != null else ""
@@ -459,26 +521,16 @@ func _pose_rig(delta: float, speed: float, on_floor: bool, state: int, stance: i
 	_weapon_holder.visible = rig.arma_visivel
 	if _crown.visible:
 		_crown.transform = rig.G[GhostRig.HEAD] * Transform3D(Basis.from_scale(Vector3.ONE * 0.75), Vector3(0, 0.3, 0))
-	var quer_velame := state == Actor.State.PARACHUTE and alive
-	if quer_velame and not _canopy.visible:
-		_velame_t = 0.0
-	_canopy.visible = quer_velame
-	if quer_velame:
-		# abre num estouro (passa um pouco do tamanho e volta) e balança com a curva
-		_velame_t += delta
-		var k := clampf(_velame_t / 0.55, 0.0, 1.0)
-		var s := ease(k, 0.4) * (1.0 + sin(k * PI) * 0.18)
-		_canopy.scale = Vector3(maxf(s, 0.05), maxf(k, 0.05), maxf(s, 0.05))
-		_canopy.rotation.z = clampf(vel_local.x * -0.03, -0.3, 0.3) + sin(_velame_t * 1.3) * 0.04
-		_canopy.rotation.x = sin(_velame_t * 0.9) * 0.03
 
 ## Pose procedural. state/stance usam os enums do Actor.
 func update_pose(delta: float, speed: float, on_floor: bool, state: int, stance: int, pitch: float, aiming: bool, has_gun: bool, alive: bool) -> void:
 	if _root == null:
 		return
+	_animar_planador(delta, state == Actor.State.PARACHUTE and alive)
 	if rig:
 		_pose_rig(delta, speed, on_floor, state, stance, pitch, aiming, alive)
 		return
+	_weapon_holder.visible = state != Actor.State.PARACHUTE and state != Actor.State.SKYDIVE
 	_recoil = move_toward(_recoil, 0.0, delta * 8.0)
 	_land_squash = move_toward(_land_squash, 0.0, delta * 5.0)
 	var moving := clampf(speed / 7.0, 0.0, 1.0)
@@ -491,7 +543,6 @@ func update_pose(delta: float, speed: float, on_floor: bool, state: int, stance:
 	var arm_l := -swing * 0.6
 	var arm_r := swing * 0.6
 	var arms_side := 0.12
-	_canopy.visible = false
 
 	if not alive:
 		target_lie = 1.0
@@ -508,12 +559,11 @@ func update_pose(delta: float, speed: float, on_floor: bool, state: int, stance:
 		arms_side = 1.0
 		_phase += delta * 3.0
 	elif state == Actor.State.PARACHUTE:
-		_canopy.visible = true
-		arm_l = -2.8
-		arm_r = -2.8
-		arms_side = 0.35
-		leg_l = 0.25
-		leg_r = -0.1
+		arm_l = -1.91
+		arm_r = -1.91
+		arms_side = 0.15
+		leg_l = 0.75
+		leg_r = 0.69
 	else:
 		if stance == Actor.Stance.CROUCH:
 			hips_y = HIPS_CROUCH

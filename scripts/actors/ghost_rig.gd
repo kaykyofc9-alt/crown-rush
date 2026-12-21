@@ -9,6 +9,7 @@ extends Node3D
 const CENA_JOGADOR := "res://assets/ghost/ghost_jogador.scn"
 const CENA_BOT := "res://assets/ghost/ghost_bot.scn"
 
+const BARRA := Vector3(0, 1.63, 0.63)
 const HIPS := 0
 const SPINE := 1
 const SPINE1 := 2
@@ -281,8 +282,12 @@ func atualizar(dt: float) -> void:
 		arma_vis = false
 	elif state == Actor.State.PARACHUTE:
 		hp = Vector3(0, 0.95, 0)
-		pe_e = Vector3(0.14, 0.2 + sin(_t * 1.3) * 0.03, 0.12)
-		pe_d = Vector3(-0.13, 0.17 - sin(_t * 1.3) * 0.03, 0.04)
+		hrot.x = 0.46
+		col.x = 0.09
+		cab.x = -0.47 - pitch * 0.2
+		var balanco := sin(_t * 2.3) * 0.035
+		pe_e = Vector3(0.16, 0.43 + balanco, -0.62)
+		pe_d = Vector3(-0.16, 0.47 - balanco, -0.59)
 		arma_vis = false
 	elif vault >= 0.0:
 		# pulo de obstáculo: corre, planta as mãos no topo, passa encolhido de lado e pousa
@@ -404,14 +409,14 @@ func atualizar(dt: float) -> void:
 	var giro := Basis(Vector3.RIGHT, _corpo_rot * PI * 0.5 * (-1.0 if _corpo_vira > 0.5 else 1.0))
 	# no ar o corpo inclina para o lado da curva (e balança de leve)
 	var quer_rol := 0.0
-	if state == Actor.State.SKYDIVE or state == Actor.State.PARACHUTE:
+	if state == Actor.State.SKYDIVE:
 		quer_rol = clampf(vel_local.x * 0.045, -0.5, 0.5) + sin(_t * 1.1) * 0.04
 	_rolagem = lerpf(_rolagem, quer_rol, 1.0 - exp(-dt * 3.0))
 	if absf(_rolagem) > 0.001:
 		giro = Basis(Vector3.BACK, _rolagem) * giro
 	var hip_b := giro * Basis(_hq)
 	var hip_pos := _hp
-	var deitado := _corpo_rot > 0.02
+	var deitado := _corpo_rot > 0.02 and state != Actor.State.PARACHUTE
 	var de_brucos := deitado and alive and state == Actor.State.GROUND
 	if deitado:
 		# deitado: o quadril desce até rente ao chão
@@ -501,10 +506,11 @@ func atualizar(dt: float) -> void:
 		polo_e = G[SPINE2] * Vector3(0.3, -0.2, -0.4).lerp(Vector3(0.5, 0.0, -0.2), mergulho)
 		polo_d = G[SPINE2] * Vector3(-0.3, -0.2, -0.4).lerp(Vector3(-0.5, 0.0, -0.2), mergulho)
 	elif state == Actor.State.PARACHUTE:
-		alvo_e = G[SPINE2] * Vector3(0.2, 0.5, 0.06)
-		alvo_d = G[SPINE2] * Vector3(-0.2, 0.5, 0.06)
-		polo_e = G[SPINE2] * Vector3(0.6, 0.1, -0.2)
-		polo_d = G[SPINE2] * Vector3(-0.6, 0.1, -0.2)
+		# A barra passa pelas palmas, alguns centímetros além dos pulsos.
+		alvo_e = BARRA + Vector3(0.32, -0.055, -0.04)
+		alvo_d = BARRA + Vector3(-0.32, -0.055, -0.04)
+		polo_e = ombro_e + Vector3(0.32, -0.48, 0.06)
+		polo_d = ombro_d + Vector3(-0.32, -0.48, 0.06)
 	elif usando == "shield":
 		# energético: lata na mão direita, leva à boca em goles; a outra mão solta
 		alvo_d = G[SPINE2] * Vector3(-0.1, -0.06, 0.26).lerp(Vector3(-0.03, 0.29, 0.15), gole)

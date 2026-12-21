@@ -58,7 +58,8 @@ func _botao_invisivel(y: float, cb: Callable) -> Button:
 func _on_message(t: String) -> void:
 	if not Settings.notificacoes:
 		return
-	_message = t
+	# Compatibilidade com o aviso de salto emitido pela partida.
+	_message = t.replace("Paraquedas abre sozinho", "Planador abre sozinho")
 	_message_t = 3.0
 
 func toast(t: String) -> void:
@@ -268,7 +269,7 @@ func _draw() -> void:
 		var r := Rect2(c.x - w * 0.5, c.y + 38 * k, w, 9 * k)
 		draw_rect(r.grow(2 * k), Color(0, 0, 0, 0.55 * a))
 		draw_rect(Rect2(r.position, Vector2(w * _golpe_frac, r.size.y)), Color(0.4, 0.95, 0.45, a) if _golpe_frac > 0.0 else Color(1, 0.8, 0.2, a))
-	# Queda livre / paraquedas: altímetro à direita.
+	# Queda livre / planador: altímetro à direita.
 	if p.alive and (p.state == Actor.State.SKYDIVE or p.state == Actor.State.PARACHUTE):
 		_draw_altimetro(s, k, p)
 	# Sala de espera: contagem regressiva.
@@ -637,18 +638,19 @@ func _go_menu() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
 
-## Altímetro: régua vertical com a altura, marca do paraquedas e velocidade em km/h.
+## Altímetro: régua vertical com a altura, marca do planador e velocidade em km/h.
 func _draw_altimetro(s: Vector2, k: float, p: Actor) -> void:
 	var alt := maxf(p.global_position.y - p.ground_height_below(), 0.0)
 	var topo := arena.rules.ship_height
-	var x := s.x - 300.0 * k
-	var y0 := s.y * 0.3
-	var h := s.y * 0.42
+	var toque := Settings.is_touch()
+	var x := s.x - (365.0 if toque else 130.0) * k
+	var y0 := s.y * (0.3 if toque else 0.40)
+	var h := s.y * (0.42 if toque else 0.35)
 	var r := Rect2(x - 6 * k, y0, 12 * k, h)
 	draw_rect(r.grow(3 * k), Color(0, 0, 0, 0.45))
 	var f := clampf(alt / topo, 0.0, 1.0)
 	draw_rect(Rect2(r.position.x, r.end.y - h * f, r.size.x, h * f), Color(0.55, 0.85, 1.0, 0.85))
-	# marca onde o paraquedas abre
+	# marca onde o planador abre
 	var ap := arena.movement.parachute_open_height / topo
 	var ym := r.end.y - h * ap
 	draw_line(Vector2(x - 14 * k, ym), Vector2(x + 14 * k, ym), Color(1, 0.8, 0.25), 2.0 * k)
@@ -659,6 +661,17 @@ func _draw_altimetro(s: Vector2, k: float, p: Actor) -> void:
 	var kmh := int(-p.velocity.y * 3.6)
 	var cor := Color(1, 0.55, 0.35) if p.mergulho > 0.5 else Color.WHITE
 	_text(Vector2(x, r.end.y + 30 * k), "%d km/h" % kmh, int(18 * k), cor, true)
-	if p.state == Actor.State.SKYDIVE:
-		var dica := "MERGULHANDO" if p.mergulho > 0.5 else ("Analógico: planar · Correr: mergulhar" if Settings.is_touch() else "WASD: planar · Shift: mergulhar")
-		_text(Vector2(s.x * 0.5, s.y * 0.8), dica, int(16 * k), Color(1, 1, 1, 0.8), true)
+	var limite := arena.movement.glider_min_height
+	var minimo := r.end.y - h * limite / topo
+	draw_line(Vector2(x - 10 * k, minimo), Vector2(x + 10 * k, minimo), Color("ff7754"), 2.0 * k)
+	var aberto := p.state == Actor.State.PARACHUTE
+	var dica := "Pular: abrir/fechar planador"
+	if alt <= limite:
+		dica = "Planador até o pouso" if aberto else "Muito baixo para abrir"
+	var acao := "Correr" if Settings.is_touch() else "Shift"
+	var direcao := "Analógico" if Settings.is_touch() else "WASD"
+	var guia := "%s: %s · %s: mergulhar" % [direcao, "pilotar" if aberto else "planar", acao]
+	var centro := Vector2(s.x * 0.5, s.y * 0.81)
+	draw_rect(Rect2(centro - Vector2(160, 21) * k, Vector2(320, 53) * k), Color(0.04, 0.05, 0.12, 0.68))
+	_text(centro, dica, int(18 * k), Color("ffe09a"), true)
+	_text(centro + Vector2(0, 22 * k), guia, int(15 * k), Color.WHITE, true)

@@ -12,6 +12,8 @@ var mode: Mode = Mode.SHIP
 var skill := 0.5
 var jump_at := 0.5
 var landing := Vector3.ZERO
+var _atalho_queda := false
+var _avaliou_pouso := false
 var target_pos := Vector3.ZERO
 var target_pickup: LootPickup
 var enemy: Actor
@@ -58,19 +60,57 @@ func update(delta: float) -> void:
 				mode = Mode.SKY
 			return
 		Actor.State.SKYDIVE, Actor.State.PARACHUTE:
+			if not _avaliou_pouso:
+				_avaliou_pouso = true
+				_escolher_pouso_alcancavel()
 			var to := landing - actor.global_position
 			to.y = 0.0
 			_face(to)
 			var dist := to.length()
-			inp.move = Vector2(0, clampf(dist / 20.0, 0.0, 1.0))
-			# Mergulha quando já está quase em cima do ponto.
-			inp.dive = dist < (actor.global_position.y - landing.y) * 1.1
+			var altura := actor.global_position.y - landing.y
+			if actor.state == Actor.State.SKYDIVE:
+				inp.move = Vector2(0, clampf(dist / 20.0, 0.0, 1.0))
+				inp.dive = dist < altura * 1.1
+				# Reservar altura para frear e corrigir a aproximação final.
+				if _atalho_queda and (altura < 35.0 or dist > altura * 1.4):
+					inp.jump_pressed = true
+			else:
+				# Só encurtar a descida quando o ponto já estiver ao alcance.
+				if not _atalho_queda and altura > 65.0 and dist < altura * 0.78 and actor.recarga_asa <= delta:
+					inp.jump_pressed = true
+					_atalho_queda = true
+				inp.dive = dist > 28.0 and dist < altura * 1.7
+				# Cruzeiro dá o maior alcance. Nas últimas dezenas de metros,
+				# reduzir aos poucos até o freio total sobre o destino.
+				var comando := clampf(3.4 - dist / maxf(altura, 1.0), 0.0, 1.0)
+				if dist < 24.0:
+					comando = minf(comando, clampf((dist - 13.0) / 11.0, -1.0, 1.0))
+				inp.move = Vector2(0, comando)
 			return
 	_think -= delta
 	if _think <= 0.0:
 		_think = 0.25 + _rng.randf() * 0.1
 		_decide()
 	_act(delta)
+
+## No mapa grande o sorteio pode dar uma vila do outro lado da ilha.
+## Ao entrar em SKY, preferir um alvo ao alcance com abertura automática.
+func _escolher_pouso_alcancavel() -> void:
+	var cfg := actor.movement
+	var pos := actor.global_position
+	var melhor := INF
+	var ponto := landing
+	for i in 12:
+		var altura := maxf(0.0, pos.y - ponto.y)
+		var asa := minf(altura, cfg.parachute_open_height)
+		var alcance := (altura - asa) * cfg.skydive_speed / cfg.skydive_fall + asa * cfg.glider_speed / cfg.glider_fall
+		var falta := Vector2(pos.x - ponto.x, pos.z - ponto.z).length() - alcance * 0.88
+		if falta < melhor:
+			landing = ponto
+			melhor = falta
+		if melhor <= 0.0:
+			break
+		ponto = arena.pick_landing(_rng)
 
 # ---------------------------------------------------------------- decisão
 func _decide() -> void:

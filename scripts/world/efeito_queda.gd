@@ -4,7 +4,7 @@ extends Node3D
 ##  - linhas de vento passando pela câmera (mais fortes no mergulho);
 ##  - rastro colorido saindo das mãos;
 ##  - camada de nuvens para atravessar no meio da queda;
-##  - vento (som em laço) que aumenta com a velocidade e tecido tremulando no paraquedas.
+##  - vento (som em laço) que aumenta com a velocidade e tecido tremulando no planador.
 
 const LINHAS := 28
 const RASTRO_PONTOS := 34
@@ -221,7 +221,7 @@ func _atualizar_rastro(delta: float, p: Actor, ativo: bool, forca: float) -> voi
 
 func _sons(p: Actor, vel: float, no_ar: bool) -> void:
 	var vento: AudioStream = Sfx.stream("vento")
-	var tecido: AudioStream = Sfx.stream("tecido")
+	var tecido: AudioStream = Sfx.stream("planador_vento")
 	if vento != null and _som_vento.stream != vento:
 		_som_vento.stream = vento
 	if tecido != null and _som_tecido.stream != tecido:
@@ -238,8 +238,11 @@ func _sons(p: Actor, vel: float, no_ar: bool) -> void:
 		if _som_vento.volume_db < -40.0:
 			_som_vento.stop()
 	var quer_tecido := no_ar and p.state == Actor.State.PARACHUTE and _som_tecido.stream != null
-	if quer_tecido and not _som_tecido.playing:
-		_som_tecido.volume_db = -10.0
-		_som_tecido.play()
-	elif not quer_tecido and _som_tecido.playing:
+	if quer_tecido:
+		var fluxo := clampf(vel / 32.0, 0.0, 1.0)
+		_som_tecido.volume_db = lerpf(-15.0, -3.0, fluxo)
+		_som_tecido.pitch_scale = lerpf(0.76, 1.26, fluxo)
+		if not _som_tecido.playing:
+			_som_tecido.play()
+	elif _som_tecido.playing:
 		_som_tecido.stop()

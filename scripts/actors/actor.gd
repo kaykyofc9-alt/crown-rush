@@ -176,16 +176,68 @@ func _pose_step() -> float:
 		return 1.0 / 12.0
 	return 0.0
 
-## Queda livre: acelera até a velocidade terminal (de barriga ou mergulhando de cabeça),
-## inclina e desliza para os lados; o paraquedas abre sozinho com um tranco.
+## A abertura automática vale uma vez por salto. Depois de cruzar a marca,
+## fechar mantém a queda livre até o próximo comando, mesmo abaixo dos 90 m.
 var mergulho := 0.0
-var _abrindo := 0.0
+var _auto_pendente := true
+var recarga_asa := 0.0
+var _rumo_asa := 0.0
+var _freio_abertura := 0.0
 signal parachute_opened
 
+func _alternar_planador() -> void:
+	recarga_asa = movement.glider_cooldown
+	if state == State.PARACHUTE:
+		state = State.SKYDIVE
+		if is_player:
+			Sfx.play("planador_fechar")
+		return
+	state = State.PARACHUTE
+	_rumo_asa = yaw
+	_freio_abertura = absf(velocity.y + movement.glider_fall) / maxf(movement.glider_deploy_time, 0.01)
+	visual.tempo_abertura = movement.glider_deploy_time
+	parachute_opened.emit()
+	if is_player:
+		Sfx.play("planador_abrir")
+
+func _voar(delta: float) -> void:
+	var m := input.move.limit_length(1.0)
+	yaw -= m.x * movement.glider_turn * delta
+	var erro := angle_difference(_rumo_asa, yaw)
+	var giro := clampf(erro * 6.0, -movement.glider_turn, movement.glider_turn)
+	_rumo_asa += giro * delta
+	rotation.y = _rumo_asa
+	# O personagem olha para +Z no espaço do modelo. Curva à direita abaixa -X.
+	visual.banco_asa = lerpf(visual.banco_asa, -giro * 0.32, 1.0 - exp(-7.0 * delta))
+	var acelerar := maxf(m.y, 0.0)
+	var frear := maxf(-m.y, 0.0)
+	var speed := lerpf(movement.glider_speed, movement.glider_fast_speed, acelerar)
+	var fall := lerpf(movement.glider_fall, movement.glider_fast_fall, acelerar)
+	speed = lerpf(speed, movement.glider_brake_speed, frear)
+	fall = lerpf(fall, movement.glider_brake_fall, frear)
+	mergulho = move_toward(mergulho, 1.0 if input.sprint or input.dive else 0.0, delta * 3.0)
+	speed = lerpf(speed, movement.glider_dive_speed, mergulho)
+	fall = lerpf(fall, movement.glider_dive_fall, mergulho)
+	var atual := Vector2(velocity.x, velocity.z).length()
+	var frente := Vector3.FORWARD.rotated(Vector3.UP, _rumo_asa)
+	var horizontal := frente * move_toward(atual, speed, movement.glider_accel * delta)
+	velocity.x = horizontal.x
+	velocity.z = horizontal.z
+	velocity.y = move_toward(velocity.y, -fall, maxf(_freio_abertura, movement.glider_accel) * delta)
+	if is_equal_approx(velocity.y, -fall):
+		_freio_abertura = 0.0
+
 func _sky_move(delta: float) -> void:
-	var dir := _wish_dir()
-	var speed := movement.skydive_speed if state == State.SKYDIVE else movement.parachute_speed
+	recarga_asa = maxf(0.0, recarga_asa - delta)
+	if input.jump_pressed and recarga_asa <= 0.0001:
+		# Conferir a superfície atual ao apertar, inclusive sobre a borda de um telhado.
+		_ground_check_timer = 0.0
+		if global_position.y - ground_height_below() > movement.glider_min_height:
+			_alternar_planador()
 	if state == State.SKYDIVE:
+		visual.banco_asa = move_toward(visual.banco_asa, 0.0, delta * 3.0)
+		var dir := _wish_dir()
+		var speed := movement.skydive_speed
 		var quer := 1.0 if (input.dive or input.sprint) else 0.0
 		mergulho = move_toward(mergulho, quer, delta * 1.6)
 		# mergulhando: cai muito mais rápido E continua viajando para onde o analógico aponta
@@ -200,31 +252,27 @@ func _sky_move(delta: float) -> void:
 		var acc := movement.skydive_accel if -velocity.y < fall else movement.skydive_accel * 1.5
 		velocity.y = move_toward(velocity.y, -fall, acc * delta)
 	else:
-		mergulho = move_toward(mergulho, 0.0, delta * 3.0)
-		_abrindo = maxf(_abrindo - delta, 0.0)
-		var target := dir * speed
-		velocity.x = move_toward(velocity.x, target.x, 7.0 * delta)
-		velocity.z = move_toward(velocity.z, target.z, 7.0 * delta)
-		# tranco do paraquedas: freia forte da queda livre até a descida lenta
-		var freio := (absf(velocity.y) / maxf(movement.parachute_deploy_time, 0.1)) * 1.6 if _abrindo > 0.0 else 30.0
-		velocity.y = move_toward(velocity.y, -movement.parachute_fall, freio * delta)
+		_voar(delta)
 	visual.mergulho = mergulho
 	_slide()
 	var above := global_position.y - ground_height_below()
-	if state == State.SKYDIVE and above < movement.parachute_open_height:
-		state = State.PARACHUTE
-		_abrindo = movement.parachute_deploy_time
-		parachute_opened.emit()
-		if is_player:
-			Sfx.play("paraquedas", 0.0)
 	if is_on_floor() or above < 0.4:
+		if is_player and state == State.PARACHUTE:
+			Sfx.play("planador_fechar", -4.0)
 		state = State.GROUND
+		_auto_pendente = true
+		recarga_asa = 0.0
+		visual.banco_asa = 0.0
 		_was_on_floor = true
 		_peak_y = global_position.y
 		visual.land()
 		landed_from_sky.emit()
 		if is_player:
 			Sfx.play("land")
+	elif _auto_pendente and above <= movement.parachute_open_height:
+		_auto_pendente = false
+		if state == State.SKYDIVE and above > movement.glider_min_height:
+			_alternar_planador()
 
 func _wish_dir() -> Vector3:
 	var m := input.move.limit_length(1.0)

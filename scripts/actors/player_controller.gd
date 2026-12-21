@@ -60,7 +60,8 @@ func _process(delta: float) -> void:
 	if touch_mode:
 		look = touch.take_look()
 		inp.move = touch.move_vector()
-		inp.sprint = touch.sprint_active()
+		# Ao pilotar, puxar todo o analógico acelera. Só CORRER mergulha.
+		inp.sprint = touch.sprint_lock if actor.state == Actor.State.PARACHUTE else touch.sprint_active()
 		inp.fire = touch.is_down("fire")
 		if touch.pressed("fire"):
 			inp.fire_pressed = true
@@ -163,6 +164,9 @@ func _process(delta: float) -> void:
 			dy *= slow
 			if inp.fire:
 				_pull_toward(t, delta)
+	if actor.state == Actor.State.PARACHUTE:
+		# Acompanhar o giro contínuo do analógico entre dois quadros de câmera.
+		rig.yaw = actor.yaw
 	rig.add_look(dx, dy)
 
 	var held := actor.inventory.held()
@@ -174,6 +178,9 @@ func _process(delta: float) -> void:
 	inp.aim_origin = rig.aim_origin()
 	inp.aim_dir = rig.aim_forward()
 	if inp.exit_ship and actor.state == Actor.State.IN_SHIP:
+		# O salto do balão não pode também abrir o planador.
+		inp.jump_pressed = false
+		inp.exit_ship = false
 		arena.eject(actor)
 
 func _assist_target() -> Actor:
