@@ -25,6 +25,9 @@ func _trilha(pontos: Array) -> void:
 		anterior = id
 
 func montar(tipo: String, dados: Dictionary) -> void:
+	if dados.has("meia_planta"):
+		_urbanas(dados)
+		return
 	_meia_planta = {"escola":Vector2(12,7), "biblioteca":Vector2(10,7), "castelo":Vector2(13,11)}[tipo]
 	_base = dados.andares[0].y
 	_topo = dados.andares[-1].y
@@ -77,6 +80,48 @@ func montar(tipo: String, dados: Dictionary) -> void:
 			_trilha([centro, p])
 		else:
 			_trilha([Vector3(0,p.y,p.z), p])
+
+## Eixo de circulação entre as duas portas e acessos aos quartos.
+## Nos pisos técnicos só existe o retorno lateral da escada.
+func _urbanas(dados: Dictionary) -> void:
+	_meia_planta = dados.meia_planta
+	_topo = dados.andares[-1].y
+	_lado = _meia_planta.x+2.8
+	_frente = 11.5
+	_fundo = -9.8
+	for s: float in [-1,1]:
+		_trilha([Vector3(0,0,9), Vector3(0,0,_frente), Vector3(s*_lado,0,_frente),
+			Vector3(s*_lado,0,0), Vector3(s*_lado,0,_fundo), Vector3(0,0,_fundo)])
+	_externos = grafo.get_point_count()
+	_trilha([Vector3(0,0,9), Vector3(0,0,4.5)])
+	_trilha([Vector3(0,0,_fundo), Vector3(0,0,-4.5)])
+	for andar: Vector3 in dados.andares:
+		var y := andar.y
+		var frente := Vector3(andar.x,y,4.5)
+		var fundo := Vector3(andar.x,y,-4.5)
+		var escada: float = dados.escadas[0].a.x
+		if andar.x > 0:
+			_trilha([fundo,frente])
+		else:
+			var porta := Vector3(0,y,-3.5)
+			_trilha([fundo,porta,frente])
+			for p: Vector3 in dados.loot:
+				if is_equal_approx(p.y,y) and p.x < 0:
+					_trilha([porta,p])
+		if y > 0:
+			var retorno := [Vector3(escada,y,-4.5)]
+			if andar.x == 0:
+				retorno.append(Vector3(2.6,y,-4.5))
+			retorno.append(fundo)
+			_trilha(retorno)
+		else:
+			_trilha([fundo,Vector3(2.6,y,-4.5)])
+		if y < _topo:
+			_trilha([frente,Vector3(escada,y,4.5)])
+	for e in dados.escadas:
+		var a: Vector3 = e.a
+		var b: Vector3 = e.fim
+		_trilha([a+Vector3.BACK*1.5,a,a.lerp(b,0.5),b,b+Vector3.FORWARD*1.5])
 
 func dentro(p: Vector3) -> bool:
 	if p.y > _topo + 1.25:

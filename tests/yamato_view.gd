@@ -48,12 +48,9 @@ func _ready() -> void:
 		map.update_streaming(cam.global_position)
 		if cam.global_position.y - map.height_at(cam.global_position.x, cam.global_position.z) < 240.0:
 			map.preload_around(cam.global_position)
-		map._content.vegetacao._timer = 0.0
-		map._content.construcoes._timer = 0.0
 		map.preload_around(cam.global_position) if cam.global_position.y - map.height_at(cam.global_position.x, cam.global_position.z) < 240.0 else null
 		for f in 4:
 			map.update_streaming(cam.global_position)
-			map._content.vegetacao._timer = 0.0
 			await get_tree().process_frame
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("%s/%s.png" % [out, s[0]])

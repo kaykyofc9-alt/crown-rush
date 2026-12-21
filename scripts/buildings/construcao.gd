@@ -2,7 +2,8 @@
 extends Node3D
 ## As cenas partilham malhas e formas, mas cada instância tem seus próprios marcadores.
 const Plantas := preload("res://scripts/buildings/pilotos.gd")
-@export_enum("biblioteca","escola","castelo") var tipo := "biblioteca"
+const Urbanas := preload("res://scripts/buildings/urbanas.gd")
+@export_enum("biblioteca","escola","castelo","hospital","hotel","delegacia","bombeiros","prefeitura","residencial","residencial_grande","arranha_ceu") var tipo := "biblioteca"
 static var _cache := {}
 var dados: Dictionary
 var loot: Array[Vector3] = []
@@ -11,16 +12,26 @@ var _gerado: Node3D
 var registro: Dictionary
 var rotas := preload("res://scripts/buildings/rotas.gd").new()
 var _interior: Node3D
+var _estrutura: GeometryInstance3D
+var _panorama: GeometryInstance3D
 
 func registrar(local: Dictionary, alcance: float) -> void:
 	registro = local
 	rotas.montar(tipo, dados)
-	_gerado.get_node(KitConstrucao.CASCA).visibility_range_end = alcance
+	if _panorama:
+		_panorama.visibility_range_end = alcance
+	else:
+		_estrutura.visibility_range_end = alcance
 	_interior.visible = false
 
 func atualizar_visibilidade(cam: Vector3, alto: bool, alcance: float) -> void:
 	var dist := cam.distance_squared_to(global_position)
 	visible = dist < alcance * alcance
+	if _panorama:
+		var troca := Urbanas.TROCA + (-8.0 if _panorama.visible else 8.0)
+		var longe := dist > troca*troca
+		_panorama.visible = longe
+		_estrutura.visible = not longe
 	var limite := KitConstrucao.MOBILIA + (6.0 if _interior.visible else 0.0)
 	_interior.visible = not alto and dist < limite * limite
 
@@ -31,7 +42,8 @@ func construir() -> void:
 	if is_instance_valid(_gerado):
 		_gerado.free()
 	if not _cache.has(tipo):
-		_cache[tipo] = Plantas.new().gerar(tipo)
+		var planta := Plantas.new() if tipo in ["biblioteca","escola","castelo"] else Urbanas.new()
+		_cache[tipo] = planta.gerar(tipo)
 	dados = _cache[tipo]
 	loot.assign(dados.loot)
 	cobertura.assign(dados.cobertura)
@@ -55,7 +67,13 @@ func construir() -> void:
 			mi = unico
 		mi.name = chave
 		# LOD por subtração. A estrutura de longe conserva as aberturas e a silhueta.
-		if chave != KitConstrucao.CASCA:
+		if chave == Urbanas.DISTANTE:
+			_panorama = mi
+			mi.visible = false
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		elif chave == KitConstrucao.CASCA:
+			_estrutura = mi
+		else:
 			mi.visibility_range_end = KitConstrucao.MOBILIA if par[1] else KitConstrucao.ALCANCE
 			mi.visibility_range_end_margin = 3.0
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

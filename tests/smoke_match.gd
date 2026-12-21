@@ -39,6 +39,8 @@ func _process(delta: float) -> void:
 		if f < 45.0 and _t - _ultimo_aviso > 1.0:
 			_ultimo_aviso = _t
 			print("FPS_BAIXO t=%.1f fps=%d vivos=%d estado=%d" % [_t, f, _match.alive_count if is_instance_valid(_match) else -1, _match.player.state if is_instance_valid(_match) else -1])
+		if f < _min_fps and f < 59.0 and is_instance_valid(_match):
+			print("NOVO_MIN t=%.1f fps=%d pos=%s draw=%d" % [_t, f, _match.player.global_position, Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)])
 		_min_fps = minf(_min_fps, f)
 	if _shots_dir != "" and _shot_times.size() > 0 and _t >= _shot_times[0]:
 		_shot_times.pop_front()

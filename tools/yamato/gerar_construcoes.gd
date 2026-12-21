@@ -131,7 +131,12 @@ func peca(tipo: String, v: int, pos: Vector3, giro_graus: float, escala := 1.0, 
 	for s in malha.get_surface_count():
 		_st_near(t, malha.surface_get_name(s)).append_from(malha, s, xf)
 	var longe: ArrayMesh = d.longe
-	if tipo in Pre.tipos():
+	if tipo in ["predio_hikari", "loja_hikari"]:
+		# O kit Hikari já fornece janelas, toldos e caixa d'água simplificados.
+		# Fundir todas as cores no mesmo lote opaco, inclusive os letreiros.
+		for s in longe.get_surface_count():
+			_st_far(t).append_from(longe, s, xf)
+	elif tipo in Pre.tipos():
 		# Versão distante dos prédios do kit: bloco na cor média da fachada (o "longe" do kit
 		# só tem a estrutura). Peças finas (torres, cercas, tubos) somem de longe.
 		if not tipo in ["guindaste_porto", "torre_transmissao", "torre_pico", "parabolica", "cerca_arame", "tubulacao", "pier"]:

@@ -8,6 +8,10 @@ const MK := preload("res://scripts/yamato/kit/materiais_kit.gd")
 const TILE := 125.0
 ## Distância (m) para trocar para a versão completa, por qualidade (Baixo..Ultra).
 const PERTO := [170.0, 240.0, 320.0, 420.0]
+# Hikari mantém janelas e cobertura no LOD. Limitar as quadras detalhadas
+# nos dois perfis móveis, preservando a distância dos outros pontos do mapa.
+const PERTO_KYOTO := [125.0,160.0,320.0,420.0]
+const SOMBRA := [0.0,110.0,140.0,180.0]
 const LONGE := [900.0, 1300.0, 1800.0, 2400.0]
 
 var quality := 1
@@ -15,23 +19,39 @@ var dir := ""
 var loot_points: Array[Vector3] = []
 var locais: Array[Node3D] = []
 var municao := {}
+var loot_interno := {}
 var decor := {}
 var carros := PackedFloat32Array()
 var _tiles: Array = []
+var _kyoto := {}
 var _far := {}       # Vector2i -> MeshInstance3D
 var _near := {}      # Vector2i -> MeshInstance3D
+const CARGAS_SIMULTANEAS := 2
+var _carregando := {}
 var _pend := {}      # caminho -> Vector2i
-var _timer := 0.0
+var _ultima_camera := Vector3.INF
+var _em_altura := false
 
 func setup(p_dir: String, p_quality: int) -> void:
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	dir = p_dir
 	quality = p_quality
 	var d: Dictionary = FileAccess.open(dir + "construcoes.dat", FileAccess.READ).get_var()
 	_tiles = d.tiles
 	decor = d.decor
 	carros = d.get("carros", PackedFloat32Array())
-	for p in d.loot:
+	# Só pontos fixos do kit nas quadras. O loot solto ao ar livre é
+	# adicionado depois, em YamatoMap, e conserva o alcance original.
+	var centro := L.poi_position("kyoto")
+	var quadras := Rect2(centro-Vector2(205,198),Vector2(410,396))
+	for t in _tiles:
+		var canto: Vector2 = Vector2(t)*TILE-Vector2.ONE*L.MAP_SIZE/2
+		if quadras.intersects(Rect2(canto,Vector2.ONE*TILE)):
+			_kyoto[t] = true
+	for p: Vector3 in d.loot:
 		loot_points.append(p)
+		if quadras.has_point(Vector2(p.x,p.z)):
+			loot_interno[p] = true
 	for t in d.far:
 		var mi := MeshInstance3D.new()
 		mi.mesh = MK.aplicar(load(dir + "construcoes/f_%02d_%02d.res" % [t.x, t.y]))
@@ -50,6 +70,7 @@ func setup(p_dir: String, p_quality: int) -> void:
 		for p: Vector3 in cena.loot:
 			var mundo := cena.to_global(p)
 			loot_points.append(mundo)
+			loot_interno[mundo] = true
 			# Nas salas, deixar a munição ao longo do corredor, longe da parede.
 			municao[mundo] = cena.to_global(p + Vector3(0, 0, 0.75))
 
@@ -92,23 +113,30 @@ func update_streaming(cam: Vector3, high: bool) -> void:
 	# de câmera, antes da cadência mais lenta dos ladrilhos.
 	for cena in locais:
 		cena.atualizar_visibilidade(cam, high, LONGE[quality])
-	_timer -= get_process_delta_time()
-	if _timer > 0.0:
+	# O mapa já espaça chamadas em 0,2 s. Acumular o delta de um único
+	# quadro aqui atrasava o detalhe por segundos após um salto da câmera.
+	if high == _em_altura and _pend.is_empty() and (high or _ultima_camera.distance_squared_to(cam) < 4.0):
 		return
-	_timer = 0.25
-	var perto: float = PERTO[quality]
+	_ultima_camera = cam
+	_em_altura = high
+	var p := Vector2(cam.x,cam.z)
 	for t in _tiles:
 		var rect := Rect2(-L.MAP_SIZE * 0.5 + t.x * TILE, -L.MAP_SIZE * 0.5 + t.y * TILE, TILE, TILE)
-		var p := Vector2(cam.x, cam.z)
 		var q := Vector2(clampf(p.x, rect.position.x, rect.end.x), clampf(p.y, rect.position.y, rect.end.y))
 		var d := p.distance_to(q)
+		var perto: float = PERTO_KYOTO[quality] if _kyoto.has(t) else PERTO[quality]
 		var quer := not high and d < perto
+		if _near.has(t):
+			# A sombra do sol termina em 45 m no médio. Reservar margem para
+			# as peças que passam da borda do ladrilho e para prédios altos.
+			var sombra := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if d < SOMBRA[quality] else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			if _near[t].cast_shadow != sombra:
+				_near[t].cast_shadow = sombra
 		if quer and not _near.has(t):
 			var caminho := dir + "construcoes/n_%02d_%02d.res" % [t.x, t.y]
 			if _pend.has(caminho):
 				continue
 			_pend[caminho] = t
-			ResourceLoader.load_threaded_request(caminho, "", false)
 		elif not quer and _near.has(t) and (high or d > perto + 60.0):
 			_near[t].queue_free()
 			_near.erase(t)
@@ -117,17 +145,34 @@ func update_streaming(cam: Vector3, high: bool) -> void:
 
 func _poll(limite := 32) -> void:
 	for caminho in _pend.keys():
+		# Limitar também a descompressão em paralelo na descida sobre Kyoto.
+		if not _carregando.has(caminho):
+			if _em_altura:
+				_pend.erase(caminho)
+				continue
+			if _carregando.size() >= CARGAS_SIMULTANEAS:
+				break
+			if ResourceLoader.load_threaded_request(caminho, "", false) != OK:
+				_pend.erase(caminho)
+				continue
+			_carregando[caminho] = true
 		var st := ResourceLoader.load_threaded_get_status(caminho)
 		if st == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 			continue
+		_carregando.erase(caminho)
 		var t: Vector2i = _pend[caminho]
 		_pend.erase(caminho)
 		if st != ResourceLoader.THREAD_LOAD_LOADED:
 			continue
+		var recurso := ResourceLoader.load_threaded_get(caminho)
+		if _em_altura:
+			continue
 		var mi := MeshInstance3D.new()
-		mi.mesh = MK.aplicar(ResourceLoader.load_threaded_get(caminho))
+		mi.mesh = MK.aplicar(recurso)
 		add_child(mi)
 		_near[t] = mi
+		# Rever inclusive as cargas concluídas após um salto de câmera.
+		_ultima_camera = Vector3.INF
 		if _far.has(t):
 			_far[t].visible = false
 		limite -= 1

@@ -146,7 +146,8 @@ func _build_environment() -> Array:
 	return [env, sun]
 
 func _spawn_loot() -> void:
-	var internos: Dictionary = island._content.construcoes.municao if island is YamatoMap else {}
+	var internos: Dictionary = island._content.construcoes.loot_interno if island is YamatoMap else {}
+	var municao: Dictionary = island._content.construcoes.municao if island is YamatoMap else {}
 	for p in island.loot_points:
 		var primeiro := _all_pickups.size()
 		if _rng.randf() < rules.chest_chance:
@@ -154,7 +155,7 @@ func _spawn_loot() -> void:
 			if internos.has(p):
 				Toon.set_range(_baus[-1], KitConstrucao.MOBILIA)
 		else:
-			_random_loot(p, internos.get(p, p + Vector3(0.9, 0, 0.3)))
+			_random_loot(p, municao.get(p, p + Vector3(0.9, 0, 0.3)))
 			if internos.has(p):
 				for i in range(primeiro, _all_pickups.size()):
 					Toon.set_range(_all_pickups[i], KitConstrucao.MOBILIA)
@@ -762,7 +763,10 @@ const MAX_DRONES := 4
 func _coletar_alma(victim: Actor) -> void:
 	if not victim.visible or victim.visual == null:
 		return
-	_drones = _drones.filter(func(d: DroneAlma) -> bool: return is_instance_valid(d))
+	# limpa os que já foram embora (sem lambda tipada: drones liberados não convertem para DroneAlma)
+	for i in range(_drones.size() - 1, -1, -1):
+		if not is_instance_valid(_drones[i]):
+			_drones.remove_at(i)
 	var perto := victim.global_position.distance_squared_to(rig.camera.global_position) < 22500.0
 	if perto and _drones.size() < MAX_DRONES:
 		var d := DroneAlma.new()

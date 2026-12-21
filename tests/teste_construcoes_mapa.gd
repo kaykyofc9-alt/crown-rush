@@ -35,8 +35,10 @@ func _ready() -> void:
 	for c in mapa._content.construcoes.locais:
 		tipos[c.tipo] = true
 		_validar(c)
+	# Validar os spawns antes de isolar as coletas em quarteirões vizinhos.
+	for c in mapa._content.construcoes.locais:
 		_preparar_bot(c, partida.brains[casos.size()])
-	for nome in ["biblioteca", "escola", "castelo"]:
+	for nome in ["biblioteca","escola","castelo","hospital","hotel","delegacia","bombeiros","prefeitura","residencial","residencial_grande","arranha_ceu"]:
 		_ok(tipos.has(nome), "ausente "+nome)
 	await _percorrer(false)
 	partida.zone.radius = 50.0
@@ -55,6 +57,10 @@ func _validar(c: Node3D) -> void:
 	var solo: StaticBody3D = mapa.get_node("Relevo")
 	mapa._content.update_streaming(Vector3(0,500,0), true)
 	_ok(not c.get_node("Construcao/Interior").is_visible_in_tree(), nome+" interior distante")
+	if c.dados.has("meia_planta"):
+		var distante := c.global_position+Vector3.BACK*300
+		c.atualizar_visibilidade(distante,false,900.0)
+		_ok(c.get_node("Construcao/Panorama").is_visible_in_tree() and not c.get_node("Construcao/Estrutura").visible,nome+" panorama")
 	var maior := 0.0
 	var raios := 0
 	for x in 5:
@@ -81,6 +87,16 @@ func _validar(c: Node3D) -> void:
 	for arr: PackedFloat32Array in mapa._content.vegetacao._dados.values():
 		for i in range(0,arr.size(),6):
 			_ok(not r.grow(4).has_point(Vector2(arr[i], arr[i+2])), nome+" vegetação")
+	if c.dados.has("meia_planta"):
+		# O grafo precisa ligar as duas entradas a cada destino no piso certo,
+		# incluindo o telhado após o trecho fechado da torre.
+		for p: Vector3 in c.loot:
+			for lado: float in [-1,1]:
+				var caminho: PackedVector3Array = c.rotas.caminho(Vector3(0,0,9.5*lado),p,true)
+				_ok(not caminho.is_empty() and caminho[-1].is_equal_approx(p),nome+" rota de loot "+str(p))
+				for e in c.dados.escadas:
+					if e.fim.y <= p.y:
+						_ok(caminho.has(e.a) and caminho.has(e.fim),nome+" rota sem lance "+str(e.a))
 	var itens := 0
 	var baus := 0
 	for ponto: Vector3 in c.loot:
@@ -94,6 +110,8 @@ func _validar(c: Node3D) -> void:
 		baus += bau
 	mapa._content.update_streaming(c.global_position, false)
 	_ok(c.get_node("Construcao/Interior").is_visible_in_tree(), nome+" interior próximo")
+	if c.dados.has("meia_planta"):
+		_ok(not c.get_node("Construcao/Panorama").visible and c.get_node("Construcao/Estrutura").visible,nome+" estrutura próxima")
 	print("%s pos=%s raios=%d folga_max=%.4f pickups=%d baus=%d" % [nome,c.global_position,raios,maior,itens,baus])
 
 func _estrada(r: Rect2) -> bool:
@@ -156,7 +174,6 @@ func _posicionar(c: Node3D, brain: BotBrain, alvo: LootPickup, inicio: Vector3) 
 ## Ensaio opcional, após verificar o sorteio real. Cada percurso começa
 ## atrás ou ao lado do edifício, com um único consumível no ponto ensaiado.
 func _todos_os_pontos() -> void:
-	var indice := casos.size()
 	var quantidade := 0
 	for c in mapa._content.construcoes.locais:
 		quantidade = maxi(quantidade, c.loot.size())
@@ -172,8 +189,11 @@ func _todos_os_pontos() -> void:
 				continue
 			partida._spawn_item(LootPickup.Kind.BANDAGE, 1, c.to_global(c.loot[j]))
 			var inicio: Vector3 = [Vector3(-19,0.08,0),Vector3(0,0.08,-17),Vector3(19,0.08,0)][j%3]
-			_posicionar(c, partida.brains[indice], partida._all_pickups[-1], inicio)
-			indice += 1
+			# Cada rodada reutiliza até onze bots. Forçar apenas a próxima
+			# decisão do cérebro, pois a rodada anterior terminou em fuga.
+			var brain: BotBrain = partida.brains[casos.size()]
+			brain._think = 0
+			_posicionar(c, brain, partida._all_pickups[-1], inicio)
 		await _percorrer(false)
 		partida.zone.radius = 50
 		await _percorrer(true)
@@ -184,7 +204,12 @@ func _percorrer(saida: bool) -> void:
 	var etapa := "saída" if saida else "coleta"
 	for caso in fila:
 		caso.brain.actor.set_physics_process(true)
-	for i in 40*hz:
+	# Só o ensaio opcional de telhado percorre nove lances completos.
+	var limite := 40
+	for caso in fila:
+		if caso.c.tipo=="arranha_ceu" and caso.c.to_local(caso.p).y > 30.0:
+			limite = 100
+	for i in limite*hz:
 		for caso in fila.duplicate():
 			var brain: BotBrain = caso.brain
 			var bot := brain.actor
@@ -194,7 +219,8 @@ func _percorrer(saida: bool) -> void:
 				print(c.tipo, " t=", i/60, " modo=", brain.mode, " pos=",p," passo=",brain._passo, " alvo=",c.to_local(brain.target_pos))
 			var chegou: bool = not is_instance_valid(caso.alvo) or caso.alvo.taken
 			if saida:
-				chegou = brain.mode == BotBrain.Mode.ZONE and p.z > (15.5 if c.tipo == "castelo" else 9.0) and absf(p.y)<0.3
+				var dist := absf(p.z) if c.dados.has("meia_planta") else p.z
+				chegou = brain.mode == BotBrain.Mode.ZONE and dist > (15.5 if c.tipo == "castelo" else 9.0) and absf(p.y)<0.3
 			if chegou:
 				if not saida:
 					_ok(bot.global_position.distance_to(caso.p)<1.9 and absf(bot.global_position.y-caso.p.y)<0.25, c.tipo+" coleta fora do piso")
@@ -207,4 +233,4 @@ func _percorrer(saida: bool) -> void:
 			return
 		await get_tree().physics_frame
 	for caso in fila:
-		_ok(false, "%s %s >40s local=%s alvo=%s passo=%d" % [caso.c.tipo,etapa,caso.c.to_local(caso.brain.actor.global_position),caso.c.to_local(caso.p),caso.brain._passo])
+		_ok(false, "%s %s >%ds local=%s alvo=%s passo=%d" % [caso.c.tipo,etapa,limite,caso.c.to_local(caso.brain.actor.global_position),caso.c.to_local(caso.p),caso.brain._passo])

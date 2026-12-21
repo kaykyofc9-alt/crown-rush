@@ -26,8 +26,10 @@ var _near_state: Array = []  # 0 = longe, 1 = carregando, 2 = perto
 var _pending: Dictionary = {} # caminho -> [bloco, cx, cz]
 var _em_carga := {}
 var _falhou := {}
-const CARGAS_SIMULTANEAS := 4
-const MALHAS_POR_QUADRO := 2
+# Distribuir o envio à GPU durante a descida. O streaming de edifícios
+# também envia uma malha por quadro e tem sua própria fila de leitura.
+const CARGAS_SIMULTANEAS := 2
+const MALHAS_POR_QUADRO := 1
 var _timer := 0.0
 var _content: YamatoContent
 

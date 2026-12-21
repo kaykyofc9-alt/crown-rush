@@ -30,7 +30,7 @@ func _ready() -> void:
 	solo.position.y = -0.25
 	solo.add_child(cs)
 	add_child(solo)
-	for nome in ["biblioteca","escola","castelo"]:
+	for nome in ["biblioteca","escola","castelo","hospital","hotel","delegacia","bombeiros","prefeitura","residencial","residencial_grande","arranha_ceu"]:
 		atual = nome
 		var cena: Node3D = load("res://scenes/buildings/%s.tscn" % nome).instantiate()
 		add_child(cena)
@@ -63,6 +63,8 @@ func _validar(cena: Node3D) -> void:
 	var d: Dictionary = cena.dados
 	var portas := 0
 	var erros := falhas
+	if d.has("meia_planta"):
+		_ok(d.vaos.filter(func(v): return v.porta and v.pe.y == 0 and absf(v.pe.z) == d.meia_planta.y).size() >= 2,"entradas externas")
 	_ok(not d.vaos.is_empty() and not d.loot.is_empty() and not d.cobertura.is_empty(),"planta incompleta")
 	for abertura in d.vaos:
 		var p: Vector3 = abertura.pe
@@ -93,6 +95,10 @@ func _validar(cena: Node3D) -> void:
 		for marcador in pontos:
 			var p: Vector3 = marcador.global_position
 			_ok(_piso(p) and _livre(p,1.8),grupo+" sem piso ou obstruído em "+str(p))
+	if d.has("meia_planta"):
+		for p: Vector3 in d.loot:
+			var municao := p + Vector3.BACK*0.75
+			_ok(_piso(municao) and _livre(municao,0.8),"munição obstruída "+str(municao))
 	var chegadas := [0.0]
 	for e in d.escadas:
 		_validar_lance(e)
@@ -187,15 +193,18 @@ func _contar(cena: Node3D) -> void:
 		for s in m.get_surface_count():
 			var indices := m.surface_get_array_index_len(s)
 			var triangulos := (indices if indices>0 else m.surface_get_array_len(s))*quantidade/3
-			perto += 1
-			tris += triangulos
-			if mi.visibility_range_end == 0:
+			if mi.visible:
+				perto += 1
+				tris += triangulos
+			if mi.name == "Panorama" or (not cena.dados.has("meia_planta") and mi.visibility_range_end == 0):
 				longe += 1
 				tris_longe += triangulos
+	if cena.dados.has("meia_planta"):
+		_ok(tris_longe < 600,"panorama pesado")
 	var corpo: StaticBody3D = cena.get_node("Construcao/Fisica")
 	var formas := 0
 	for dono in corpo.get_shape_owners():
 		formas += corpo.shape_owner_get_shape_count(dono)
-	_ok(perto<=25 and longe<=8 and longe>0,"orçamento de superfícies")
+	_ok(perto<=25 and longe<=2 and longe>0,"orçamento de superfícies")
 	print("%s MeshInstance3D=%d MultiMeshInstance3D=%d superficies=%d longe=%d triangulos=%d longe=%d colisores=%d" %
 		[atual,simples.size(),multiplas.size(),perto,longe,tris,tris_longe,formas])

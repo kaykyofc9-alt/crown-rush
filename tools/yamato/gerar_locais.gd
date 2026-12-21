@@ -1,11 +1,19 @@
 extends RefCounted
-## Atualiza só os registros dos pilotos. As rampas e a mobília ficam nas cenas
+## Atualiza os registros das cenas exploráveis. As rampas e a mobília ficam nas cenas
 ## originais, sem a conversão para caixas dos ladrilhos estáticos.
 const L := preload("res://scripts/yamato/yamato_layout.gd")
 const LOTES := [
 	["biblioteca", "Biblioteca de Kyoto", "kyoto", Vector2(165, 147), PI, Rect2(-11, -8, 22, 18)],
 	["escola", "Escola de Kyoto", "kyoto", Vector2(-165, -153), 0.0, Rect2(-13, -8, 26, 27)],
 	["castelo", "Castelo Kamakura", "kamakura", Vector2(75, -82), 0.0, Rect2(-14, -12, 28, 27)],
+	["hospital", "Hospital de Kyoto", "kyoto", Vector2(-55, -160), 0.0, Rect2(-13, -8, 26, 19)],
+	["hotel", "Hotel Sakura", "kyoto", Vector2(165, -151), 0.0, Rect2(-12, -8, 24, 19)],
+	["delegacia", "Delegacia de Kyoto", "kyoto", Vector2(-55, 55), PI, Rect2(-11, -8, 22, 19)],
+	["bombeiros", "Corpo de Bombeiros", "kyoto", Vector2(55, 55), 0.0, Rect2(-13, -8, 26, 19)],
+	["prefeitura", "Prefeitura de Kyoto", "kyoto", Vector2(-55, -55), 0.0, Rect2(-13, -8, 26, 19)],
+	["residencial", "Residencial Ume", "kyoto", Vector2(-165, 55), PI, Rect2(-10, -8, 20, 19)],
+	["residencial_grande", "Residencial Aoi", "kyoto", Vector2(-55, 160), PI, Rect2(-12, -8, 24, 19)],
+	["arranha_ceu", "Torre Kyoto", "kyoto", Vector2(55, -55), PI, Rect2(-12, -8, 24, 19)],
 ]
 
 func gerar(dir: String) -> void:

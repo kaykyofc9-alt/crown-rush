@@ -114,7 +114,11 @@ func _ready() -> void:
 	_ok(not atravessou, "loot não atravessa a parede")
 	_ok(m.pickups_near(BASE, 3.0).size() == novos.size(), "loot aparece na busca de coleta")
 	_ok(not bot.visual.visible, "corpo some depois da coleta")
-	m._drones = m._drones.filter(func(d) -> bool: return is_instance_valid(d))
-	_ok(m._drones.is_empty(), "drone foi embora e foi liberado")
+	var vivos := 0
+	for d in m._drones:
+		if is_instance_valid(d):
+			vivos += 1
+	_ok(vivos == 0, "drone foi embora e foi liberado")
+	m._coletar_alma(bot)   # chamar de novo com drone liberado na lista não pode dar erro
 	print("DRONE_FIM falhas=%d" % falhas)
 	get_tree().quit()
