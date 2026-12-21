@@ -123,6 +123,8 @@ class Construtor:
 			for k in [0, 2, 1]:
 				var u: Vector3 = vs[f[k]]
 				var bump := 1.0 + sin(u.x * 5.1 + fase) * cos(u.z * 4.3 + fase) * 0.09 + sin(u.y * 6.7) * 0.05
+				if sub == 0:
+					bump += sin(u.x * 11.0 + u.z * 7.0 + fase * 2.0) * 0.07   # borda irregular de folhagem
 				var p := c + Vector3(u.x * raio.x, u.y * raio.y, u.z * raio.z) * bump
 				var n_copa := (p - centro_copa).normalized()
 				var n := u.lerp(n_copa, mistura).normalized().lerp(Vector3.UP, 0.25).normalized()
@@ -202,25 +204,48 @@ class Construtor:
 		var faixa := Vector2(altura + 0.4, altura + 5.0)
 		if longe:
 			galho(Vector3.ZERO, Vector3(0, altura + 0.6, 0), 0.32, 0.18, 4, casca_a, casca_b, Vector3.ZERO, 1)
-			bolha(copa_c, Vector3(3.1 * largura, 2.5, 3.1 * largura), 0, copa_c, base, topo, escuro, faixa, 1.0)
+			bolha(copa_c, Vector3(2.9 * largura, 2.3, 2.9 * largura), 0, copa_c, base, topo, escuro, faixa, 1.0)
+			bolha(copa_c + Vector3(1.6 * largura, 1.0, 0.4), Vector3(1.5, 1.2, 1.5), 0, copa_c, base, topo, escuro, faixa, 1.0)
+			bolha(copa_c + Vector3(-1.2 * largura, 1.3, -1.0), Vector3(1.4, 1.1, 1.4), 0, copa_c, base, topo, escuro, faixa, 1.0)
 			return
-		galho(Vector3.ZERO, Vector3(0.25, altura + 0.6, 0.1), 0.38, 0.2, 7, casca_a, casca_b, Vector3(0.25, 0, 0.1), 4)
-		# raízes aparentes
-		for i in 3:
-			var a := TAU * i / 3.0 + 0.4
-			galho(Vector3(0, 0.5, 0), Vector3(cos(a) * 0.75, -0.05, sin(a) * 0.75), 0.17, 0.06, 4, casca_a, casca_a, Vector3.ZERO, 1)
+		# tronco com base alargada, um pouco torto
+		galho(Vector3.ZERO, Vector3(0.05, 0.9, 0.02), 0.5, 0.36, 7, casca_a, casca_a, Vector3.ZERO, 1)
+		galho(Vector3(0.05, 0.9, 0.02), Vector3(0.3, altura + 0.4, 0.12), 0.36, 0.2, 7, casca_a, casca_b, Vector3(0.3, 0, 0.12), 3)
+		for i in 4:
+			var a := TAU * i / 4.0 + 0.4
+			galho(Vector3(0, 0.55, 0), Vector3(cos(a) * 0.85, -0.05, sin(a) * 0.85), 0.18, 0.05, 4, casca_a, casca_a, Vector3(0, 0.1, 0), 1)
+		# galhos principais que se dividem em dois (copa com estrutura de verdade)
 		var nb := 4 if not sakura else 5
-		var tops: Array[Vector3] = []
+		var pontas: Array[Vector3] = []
 		for i in nb:
-			var a := TAU * i / nb + rng.randf_range(-0.3, 0.3)
-			var r := rng.randf_range(1.4, 2.2) * largura
-			var p := Vector3(cos(a) * r, altura + rng.randf_range(1.2, 2.4), sin(a) * r)
-			galho(Vector3(0.2, altura - 0.4 + rng.randf() * 0.6, 0.05), p, 0.16, 0.07, 4, casca_a, casca_b, Vector3(0, 0.4, 0), 2)
-			tops.append(p)
-		bolha(copa_c + Vector3(0, 1.2, 0), Vector3(2.4, 2.0, 2.4) * Vector3(largura, 1, largura), 1, copa_c, base, topo, escuro, faixa)
-		for p in tops:
-			var r := rng.randf_range(1.5, 2.0)
-			bolha(p + Vector3(0, 0.3, 0), Vector3(r * largura, r * 0.85, r * largura), 1, copa_c, base, topo, escuro, faixa)
+			var a := TAU * i / nb + rng.randf_range(-0.35, 0.35)
+			var r := rng.randf_range(1.5, 2.3) * largura
+			var nasce := Vector3(0.22, altura - 0.6 + rng.randf() * 0.8, 0.08)
+			var meio := Vector3(cos(a) * r * 0.55, altura + rng.randf_range(0.6, 1.3), sin(a) * r * 0.55)
+			galho(nasce, meio, 0.17, 0.11, 5, casca_a, casca_b, Vector3(0, 0.25, 0), 2)
+			for lado in [-1.0, 1.0]:
+				var a2: float = a + lado * rng.randf_range(0.3, 0.6)
+				var fim := Vector3(cos(a2) * r, meio.y + rng.randf_range(0.6, 1.5), sin(a2) * r)
+				galho(meio, fim, 0.1, 0.04, 4, casca_b, casca_b, Vector3(0, 0.2, 0), 1)
+				pontas.append(fim)
+		# miolo da copa (preenche por dentro, mais escuro)
+		bolha(copa_c + Vector3(0, 0.9, 0), Vector3(2.0, 1.7, 2.0) * Vector3(largura, 1, largura), 1, copa_c, base.darkened(0.12), topo.darkened(0.1), escuro, faixa)
+		# tufos de folhas nas pontas e no alto: muitos e menores = silhueta recortada
+		var tufos: Array[Vector3] = []
+		for pt in pontas:
+			tufos.append(pt + Vector3(0, 0.2, 0))
+		for i in (5 if not sakura else 4):
+			var a := rng.randf() * TAU
+			var r := rng.randf_range(0.4, 1.6) * largura
+			tufos.append(copa_c + Vector3(cos(a) * r, rng.randf_range(1.4, 2.7), sin(a) * r))
+		for c in tufos:
+			var r := rng.randf_range(1.0, 1.45) * (1.0 if not sakura else 1.1)
+			# cada tufo com um tom: mais claro/amarelado no alto (sol), mais frio embaixo
+			var alto := clampf((c.y - faixa.x) / (faixa.y - faixa.x), 0.0, 1.0)
+			var var_cor := rng.randf_range(-0.06, 0.06)
+			var b2 := base.lightened(var_cor + alto * 0.05)
+			var t2 := topo.lerp(Color(1.0, 0.95, 0.6) if not sakura else Color(1, 0.95, 0.97), alto * 0.12)
+			bolha(c, Vector3(r * largura * 0.95, r * 0.8, r * largura * 0.95), 0, copa_c, b2, t2, escuro, faixa, 0.82)
 
 	func pinheiro(longe: bool) -> void:
 		var casca := Color("5b4334")

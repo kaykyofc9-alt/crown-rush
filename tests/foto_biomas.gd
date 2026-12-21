@@ -12,6 +12,8 @@ const FOTOS := {
 	"brejo": [Vector2(395, 820), Vector2(358, 862), 10.0],
 	"flores": [Vector2(340, 640), Vector2(290, 605), 8.0],
 	"transicao_deserto": [Vector2(650, 760), Vector2(740, 850), 25.0],
+	"arvore_perto": [Vector2(160, 470), Vector2(166, 466), 4.0],
+	"arvore_perto2": [Vector2(560, 560), Vector2(566, 556), 4.0],
 	"gelo_cima": [Vector2(505, 215), Vector2(520, 192), 45.0],
 	"cratera": [Vector2(972, 548), Vector2(985, 555), 50.0],
 	"sakura_colossal": [Vector2(425, 385), Vector2(455, 350), 22.0],
