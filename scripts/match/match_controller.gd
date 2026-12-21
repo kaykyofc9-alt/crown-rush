@@ -738,13 +738,28 @@ func has_line_of_sight(a: Actor, b: Actor) -> bool:
 	return not get_world_3d().direct_space_state.intersect_ray(q)
 
 # ---------------------------------------------------------------- efeitos
-func spawn_tracer(from: Vector3, to: Vector3, color: Color) -> void:
-	if from.distance_squared_to(rig.camera.global_position) < 200.0 * 200.0:
-		effects.tracer(from, to, color)
+func spawn_tracer(from: Vector3, to: Vector3, _color: Color, tipo := 0) -> void:
+	if from.distance_squared_to(rig.camera.global_position) < 250.0 * 250.0:
+		effects.tiro.tracante(from, to, tipo)
 
-func spawn_impact(pos: Vector3, _normal: Vector3) -> void:
+func spawn_impact(pos: Vector3, normal: Vector3) -> void:
 	if Settings.efeitos and pos.distance_squared_to(rig.camera.global_position) < 80.0 * 80.0:
-		effects.impact(pos)
+		effects.tiro.impacto(pos, normal)
+
+## Fogo do cano, fumaça e cápsula (só perto da câmera: longe não se enxerga).
+func spawn_tiro(atirador: Actor, d: WeaponData, cano: Vector3, dir: Vector3) -> void:
+	if cano.distance_squared_to(rig.camera.global_position) > 90.0 * 90.0:
+		return
+	var lado := dir.cross(Vector3.UP).normalized()
+	effects.tiro.tiro(cano, dir, lado, d.kind, atirador.global_position.y)
+
+func spawn_sangue(pos: Vector3, dir: Vector3, forte: bool) -> void:
+	if Settings.efeitos and pos.distance_squared_to(rig.camera.global_position) < 70.0 * 70.0:
+		effects.tiro.sangue(pos, dir, forte)
+
+func spawn_poeira(pos: Vector3, forca: float, anel: bool) -> void:
+	if Settings.efeitos and pos.distance_squared_to(rig.camera.global_position) < 60.0 * 60.0:
+		effects.tiro.poeira(pos, forca, anel)
 
 func spawn_projectile(shooter: Actor, d: WeaponData, from: Vector3, dir: Vector3) -> void:
 	var p := Projectile.new()

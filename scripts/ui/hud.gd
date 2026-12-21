@@ -195,15 +195,10 @@ func _draw() -> void:
 	var c := s * 0.5
 
 	# Tela de luneta (sniper mirando): vinheta preta + retícula.
-	var scoped := arena.rig.scoped and p.aiming and p.alive
+	var scoped := (arena.rig.scoped and p.aiming and p.alive) or teste_luneta
+	_scope_in = move_toward(_scope_in, 1.0 if scoped else 0.0, get_process_delta_time() * 6.0)
 	if scoped:
-		var r := s.y * 0.46
-		draw_rect(Rect2(0, 0, c.x - r, s.y), Color.BLACK)
-		draw_rect(Rect2(c.x + r, 0, s.x - c.x - r, s.y), Color.BLACK)
-		draw_arc(c, r, 0, TAU, 96, Color.BLACK, s.y * 0.12)
-		draw_line(c - Vector2(r, 0), c + Vector2(r, 0), Color(0, 0, 0, 0.8), 2.0)
-		draw_line(c - Vector2(0, r), c + Vector2(0, r), Color(0, 0, 0, 0.8), 2.0)
-		draw_circle(c, 2.5, Color(1, 0.2, 0.2))
+		_draw_luneta(s, c, k)
 
 	# Vinheta vermelha de dano / vida baixa.
 	if _damage_t > 0.0 or (p.alive and p.health < p.max_health * 0.25):
@@ -220,11 +215,10 @@ func _draw() -> void:
 		var rad := clampf(tan(spread) / tan(fov * 0.5) * s.y * 0.5, 4.0 * k, 120.0 * k) + _fire_kick * 4.0 * k
 		# picareta mirando algo destrutível ao alcance: mira amarela
 		var cor_mira := Color(1.0, 0.82, 0.2) if not _alvo_info.is_empty() else Color.WHITE
-		for d in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
-			var a: Vector2 = c + d * rad
-			var b: Vector2 = c + d * (rad + 14.0 * k)
-			draw_line(a, b, Color(0, 0, 0, 0.7), 5.0 * k)
-			draw_line(a, b, cor_mira, 2.5 * k)
+		# círculo branco fino: abre ao andar/atirar, fecha parado (dispersão real)
+		var rc := maxf(rad, 9.0 * k)
+		draw_arc(c, rc, 0, TAU, 48, Color(0, 0, 0, 0.45), 3.6 * k, true)
+		draw_arc(c, rc, 0, TAU, 48, cor_mira, 1.7 * k, true)
 		if not _alvo_info.is_empty():
 			var vida: float = maxf(float(_alvo_info.vida), 0.0)
 			var tot: float = float(_alvo_info.total)
@@ -234,12 +228,9 @@ func _draw() -> void:
 			var br := Rect2(c.x - bw * 0.5, c.y + 70 * k, bw, 6 * k)
 			draw_rect(br.grow(1.5 * k), Color(0, 0, 0, 0.55))
 			draw_rect(Rect2(br.position, Vector2(bw * clampf(vida / maxf(tot, 1.0), 0.0, 1.0), br.size.y)), Color(1.0, 0.82, 0.2))
-		if p.primeiro_tiro_pronto():
-			# mira fechada: o próximo tiro vai no centro exato
-			draw_circle(c, 3.2 * k, Color(0, 0, 0, 0.6))
-			draw_circle(c, 2.4 * k, Color(0.45, 1.0, 0.6))
-		else:
-			draw_circle(c, 2.0 * k, Color.WHITE)
+		# ponto central branco (contorno escuro p/ ler em qualquer fundo)
+		draw_circle(c, 2.9 * k, Color(0, 0, 0, 0.55))
+		draw_circle(c, 1.9 * k, cor_mira)
 		if _hit_t > 0.0:
 			var hc := Color(1, 0.2, 0.2) if _hit_head else Color.WHITE
 			if _hit_kill:
@@ -364,6 +355,54 @@ func _barra_valor(pos: Vector2, w: float, h: float, v: float, vmax: float, cor: 
 	draw_rect(Rect2(pos, Vector2(bw * f, h * 0.38)), Color(1, 1, 1, 0.22))
 	draw_rect(Rect2(pos + Vector2(bw, 0), Vector2(tab, h)), Color(0.12, 0.12, 0.14, 0.85))
 	_text(pos + Vector2(bw + tab * 0.5, h * 0.82), str(ceili(v)), int(h * 0.95), Color.WHITE, true)
+
+var _scope_in := 0.0
+var teste_luneta := false   # só para o teste de fotos
+
+## Luneta de sniper: lente com borda escura e sombra interna, retícula duplex com
+## mil-dots, marcas de queda da bala, ponto iluminado vermelho e reflexo na lente.
+func _draw_luneta(s: Vector2, c: Vector2, k: float) -> void:
+	var t := Time.get_ticks_msec() / 1000.0
+	var r := s.y * lerpf(0.40, 0.47, _scope_in)
+	# respiração: a imagem da lente balança de leve (a retícula acompanha)
+	var sway := Vector2(sin(t * 0.9), sin(t * 1.3 + 1.0) * 0.6) * 2.2 * k
+	var o := c + sway
+	# preto fora da lente
+	draw_rect(Rect2(0, 0, o.x - r + 1.0, s.y), Color.BLACK)
+	draw_rect(Rect2(o.x + r - 1.0, 0, s.x - o.x - r + 1.0, s.y), Color.BLACK)
+	draw_rect(Rect2(o.x - r, 0, r * 2.0, o.y - r + 1.0), Color.BLACK)
+	draw_rect(Rect2(o.x - r, o.y + r - 1.0, r * 2.0, s.y - o.y - r + 1.0), Color.BLACK)
+	draw_arc(o, r + r * 0.25, 0, TAU, 96, Color.BLACK, r * 0.5)
+	# sombra interna da lente (degradê para dentro) + aro metálico
+	for i in 7:
+		var f := float(i) / 7.0
+		draw_arc(o, r - f * r * 0.16, 0, TAU, 96, Color(0, 0, 0, 0.32 * (1.0 - f)), r * 0.03)
+	draw_arc(o, r, 0, TAU, 96, Color(0.16, 0.17, 0.19), 3.0 * k, true)
+	# tom levemente azulado do vidro e reflexo no canto
+	draw_circle(o, r, Color(0.55, 0.7, 0.9, 0.05))
+	draw_arc(o + Vector2(-r, -r) * 0.08, r * 0.86, PI * 1.08, PI * 1.42, 32, Color(1, 1, 1, 0.07), r * 0.05, true)
+	# retícula duplex: postes grossos nas bordas, fio fino no centro
+	var preto := Color(0.02, 0.02, 0.02, 0.95)
+	var fino := 1.4 * k
+	var grosso := 5.0 * k
+	var meio := r * 0.38
+	for d in [Vector2.LEFT, Vector2.RIGHT, Vector2.DOWN, Vector2.UP]:
+		draw_line(o + d * meio, o + d * r, preto, grosso)
+		draw_line(o + d * 3.0 * k, o + d * meio, preto, fino, true)
+		# mil-dots
+		for n in range(1, 5):
+			var pd: Vector2 = o + d * meio * n / 5.0
+			draw_circle(pd, 2.3 * k, preto)
+	# marcas de queda da bala (BDC) abaixo do centro, cada vez mais largas
+	for n in range(1, 4):
+		var y := o.y + meio * (0.22 + n * 0.17)
+		var w := (6.0 + n * 3.0) * k
+		draw_line(Vector2(o.x - w, y), Vector2(o.x + w, y), preto, fino, true)
+	# ponto central iluminado (brilha um pouco)
+	draw_circle(o, 3.2 * k, Color(1, 0.15, 0.1, 0.25))
+	draw_circle(o, 1.7 * k, Color(1, 0.22, 0.15))
+	# zoom no canto da lente
+	_text(o + Vector2(r * 0.62, r * 0.78), "%dx" % roundi(arena.rig.zoom), int(16 * k), Color(1, 1, 1, 0.5), true)
 
 func _draw_status(s: Vector2, k: float, c: Vector2, p: Actor) -> void:
 	# card do jogador (canto superior esquerdo)

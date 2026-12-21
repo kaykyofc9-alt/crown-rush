@@ -269,6 +269,8 @@ func _sky_move(delta: float) -> void:
 		_was_on_floor = true
 		_peak_y = global_position.y
 		visual.land()
+		if arena.has_method("spawn_poeira"):
+			arena.spawn_poeira(global_position, 1.0, true)
 		landed_from_sky.emit()
 		if is_player:
 			Sfx.play("land")
@@ -297,6 +299,10 @@ func _ground_move(delta: float) -> void:
 		_iniciar_deslize()
 	if _slide_t > 0.0:
 		_deslizar(delta, on_floor)
+		_poeira_t -= delta
+		if on_floor and _poeira_t <= 0.0 and arena.has_method("spawn_poeira"):
+			_poeira_t = 0.07
+			arena.spawn_poeira(global_position - velocity.normalized() * 0.3, clampf(Vector2(velocity.x, velocity.z).length() / 8.0, 0.0, 1.0), false)
 		return
 	# Posturas: agachar alterna; deitar alterna; pular levanta.
 	if input.crouch_pressed:
@@ -377,6 +383,8 @@ func _ground_move(delta: float) -> void:
 	elif not _was_on_floor:
 		var drop := _peak_y - global_position.y
 		visual.land()
+		if drop > 1.6 and arena.has_method("spawn_poeira"):
+			arena.spawn_poeira(global_position, clampf(drop / 10.0, 0.0, 1.0), true)
 		if drop > movement.fall_damage_min_height:
 			take_damage((drop - movement.fall_damage_min_height) * movement.fall_damage_per_meter, null, false, "Queda", true)
 		if is_player:
@@ -390,6 +398,7 @@ func _ground_move(delta: float) -> void:
 		velocity.y = 4.0
 
 var _slide_t := 0.0
+var _poeira_t := 0.0
 var _slide_cd := 0.0
 var _slide_dir := Vector3.ZERO
 
@@ -1022,6 +1031,8 @@ func _fire(w: WeaponInstance) -> void:
 	var origin := input.aim_origin
 	var base_dir := input.aim_dir.normalized()
 	var muzzle := visual.muzzle_position()
+	if arena.has_method("spawn_tiro"):
+		arena.spawn_tiro(self, w.data, muzzle, base_dir)
 	for p in w.data.pellets:
 		var dir := _spread_dir(base_dir, spread)
 		if w.data.projectile:
@@ -1085,7 +1096,7 @@ func _hitscan(d: WeaponData, origin: Vector3, dir: Vector3, muzzle: Vector3) -> 
 	if hit2:
 		end = hit2.position
 		hit = hit2
-	arena.spawn_tracer(muzzle, end, d.color)
+	arena.spawn_tracer(muzzle, end, d.color, d.kind)
 	if hit:
 		var target := hit.collider as Actor
 		if target != null:
@@ -1116,6 +1127,8 @@ func apply_hit(target: Actor, d: WeaponData, point: Vector3, dist: float) -> voi
 	ultimo_na_vida = maxf(vida_antes - target.health, 0.0)
 	damage_dealt += done
 	dealt_damage.emit(target, done, head, point, shield_before > 0.0 and target.shield <= 0.0)
+	if done > 0.0 and arena.has_method("spawn_sangue"):
+		arena.spawn_sangue(point, point - global_position, head)
 
 ## Instante do impacto dentro do golpe (s): a picareta encosta no alvo em ~38% da animação.
 const IMPACTO_PICARETA := 0.16

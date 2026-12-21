@@ -14,8 +14,11 @@ var _next_num := 0
 var _impacts: Array[MeshInstance3D] = []
 var _impact_life: Array[float] = []
 var _next_imp := 0
+var tiro: EfeitosTiro
 
 func _ready() -> void:
+	tiro = EfeitosTiro.new()
+	add_child(tiro)
 	var box := BoxMesh.new()
 	box.size = Vector3(0.035, 0.035, 1.0)
 	for i in TRACER_POOL:
