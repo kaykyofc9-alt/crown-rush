@@ -2,7 +2,7 @@ class_name LootPickup
 extends Node3D
 ## Item no chão. Não usa física: a coleta é por distância (mais barato).
 
-enum Kind { WEAPON, AMMO, BANDAGE, MEDKIT, SHIELD }
+enum Kind { WEAPON, AMMO, BANDAGE, MEDKIT, SHIELD, GRENADE }
 
 const AMMO_COLORS := {1: Color(1, 0.9, 0.35), 2: Color(1, 0.6, 0.2), 3: Color(0.4, 0.8, 1), 4: Color(0.7, 0.4, 1)}
 const AMMO_NAMES := {1: "Munição leve", 2: "Munição média", 3: "Cartuchos", 4: "Munição pesada"}
@@ -38,6 +38,8 @@ func label() -> String:
 			return "Kit médico"
 		Kind.SHIELD:
 			return "Energético ×%d" % amount if amount > 1 else "Energético"
+		Kind.GRENADE:
+			return "Granada ×%d" % amount if amount > 1 else "Granada"
 	return "Item"
 
 func _build() -> void:
@@ -192,6 +194,8 @@ static func material_item() -> StandardMaterial3D:
 	return _mat_item
 
 static func malha_item(k: Kind, tipo: int) -> ArrayMesh:
+	if k == Kind.GRENADE:
+		return Granada.malha()
 	var chave := "%d|%d" % [k, tipo]
 	if not _malhas.has(chave):
 		var j := _Junta.new()

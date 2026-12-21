@@ -30,6 +30,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				actor.input.switch_to = Inventory.KIT
 			KEY_6:
 				actor.input.switch_to = Inventory.ENERGETICO
+			KEY_G:
+				# G: vai direto para a casa da granada (se tiver)
+				if actor.inventory.granada_slot != Inventory.SEM_CASA:
+					actor.input.switch_to = actor.inventory.granada_slot
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		_mouse_look += event.relative
 	if event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not get_tree().paused:

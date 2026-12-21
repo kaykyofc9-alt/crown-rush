@@ -196,3 +196,89 @@ func _process(delta: float) -> void:
 			_impact_life[i] -= delta
 			if _impact_life[i] <= 0.0:
 				_impacts[i].visible = false
+
+# ---------------------------------------------------------------- explosão (granada)
+## Clarão + bola de fogo + fumaça + lascas. Tudo em pool (sem luz dinâmica, sem sombra).
+const EXPLOSOES := 3
+var _expl: Array = []          # cada item: [clarao, fogo, fumaca(Array)]
+var _prox_expl := 0
+
+func _criar_explosoes() -> void:
+	var esf := SphereMesh.new()
+	esf.radius = 1.0
+	esf.height = 2.0
+	esf.radial_segments = 12
+	esf.rings = 6
+	for i in EXPLOSOES:
+		var clarao := MeshInstance3D.new()
+		clarao.mesh = esf
+		var mc := StandardMaterial3D.new()
+		mc.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mc.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mc.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		mc.albedo_color = Color(1.0, 0.85, 0.5, 1.0)
+		clarao.material_override = mc
+		var fogo := MeshInstance3D.new()
+		fogo.mesh = esf
+		var mf := StandardMaterial3D.new()
+		mf.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mf.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mf.albedo_color = Color(1.0, 0.45, 0.1, 0.9)
+		fogo.material_override = mf
+		var fumaca: Array[MeshInstance3D] = []
+		for k in 6:
+			var f := MeshInstance3D.new()
+			f.mesh = esf
+			var mm := StandardMaterial3D.new()
+			mm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			mm.albedo_color = Color(0.32, 0.3, 0.3, 0.0)
+			mm.roughness = 1.0
+			f.material_override = mm
+			fumaca.append(f)
+		for n: MeshInstance3D in [clarao, fogo] + fumaca:
+			n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			n.visible = false
+			add_child(n)
+		_expl.append([clarao, fogo, fumaca])
+
+func explosao(pos: Vector3) -> void:
+	if _expl.is_empty():
+		_criar_explosoes()
+	var e: Array = _expl[_prox_expl]
+	_prox_expl = (_prox_expl + 1) % EXPLOSOES
+	var clarao: MeshInstance3D = e[0]
+	var fogo: MeshInstance3D = e[1]
+	var fumaca: Array = e[2]
+	var tw := create_tween().set_parallel(true)
+	clarao.global_position = pos
+	clarao.scale = Vector3.ONE * 0.5
+	clarao.visible = true
+	(clarao.material_override as StandardMaterial3D).albedo_color.a = 1.0
+	tw.tween_property(clarao, "scale", Vector3.ONE * 4.2, 0.14).set_ease(Tween.EASE_OUT)
+	tw.tween_property(clarao.material_override, "albedo_color:a", 0.0, 0.18)
+	fogo.global_position = pos
+	fogo.scale = Vector3.ONE * 0.6
+	fogo.visible = true
+	(fogo.material_override as StandardMaterial3D).albedo_color = Color(1.0, 0.55, 0.12, 0.95)
+	tw.tween_property(fogo, "scale", Vector3.ONE * 2.8, 0.35).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	tw.tween_property(fogo.material_override, "albedo_color", Color(0.55, 0.15, 0.05, 0.0), 0.45)
+	for k in fumaca.size():
+		var f: MeshInstance3D = fumaca[k]
+		var a := TAU * k / fumaca.size()
+		var dir := Vector3(cos(a), 0.6 + 0.3 * sin(a * 2.0), sin(a)).normalized()
+		f.global_position = pos + dir * 0.4
+		f.scale = Vector3.ONE * 0.5
+		f.visible = true
+		var m := f.material_override as StandardMaterial3D
+		m.albedo_color = Color(0.36, 0.33, 0.32, 0.75)
+		var dur := randf_range(1.4, 2.1)
+		tw.tween_property(f, "global_position", pos + dir * 3.2 + Vector3(0, 2.0, 0), dur).set_ease(Tween.EASE_OUT)
+		tw.tween_property(f, "scale", Vector3.ONE * randf_range(1.8, 2.6), dur).set_ease(Tween.EASE_OUT)
+		tw.tween_property(m, "albedo_color:a", 0.0, dur).set_ease(Tween.EASE_IN)
+	tw.chain().tween_callback(func() -> void:
+		clarao.visible = false
+		fogo.visible = false
+		for f: MeshInstance3D in fumaca:
+			f.visible = false)
+	estilhacos(pos, Color(0.35, 0.3, 0.25), 14, 9.0, 0.12)
+	estilhacos(pos, Color(1.0, 0.6, 0.2), 8, 11.0, 0.07)

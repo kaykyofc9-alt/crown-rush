@@ -1,0 +1,150 @@
+extends Node
+## Granada, materiais e construção numa partida real.
+## Uso: godot --path . res://tests/teste_combate.tscn -- --sem-espera [pasta_fotos]
+var m: MatchController
+var p: Actor
+var falhas := 0
+var _pasta := ""
+var base := Vector3.ZERO
+
+func _ready() -> void:
+	for a in OS.get_cmdline_user_args():
+		if not a.begins_with("--"):
+			_pasta = a
+	m = load("res://scenes/match.tscn").instantiate()
+	add_child(m)
+	await _esperar(1.0)
+	p = m.player
+	p.state = Actor.State.GROUND
+	p.visible = true
+	p.collision_layer = Actor.LAYER_ACTORS
+	m.rig.follow_actor(p)
+	base = _plano()
+	print("BASE ", base)
+	await _teste_granada()
+	await _teste_loot_granada()
+	if has_method("_teste_materiais"):
+		await call("_teste_materiais")
+	if has_method("_teste_construcao"):
+		await call("_teste_construcao")
+	print("COMBATE_FIM falhas=%d" % falhas)
+	get_tree().quit(1 if falhas > 0 else 0)
+
+func _ok(cond: bool, nome: String) -> void:
+	print(("OK    " if cond else "FALHA ") + nome)
+	if not cond:
+		falhas += 1
+
+func _esperar(s: float) -> void:
+	await get_tree().create_timer(s).timeout
+
+func _foto(nome: String) -> void:
+	if _pasta == "":
+		return
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png("%s/%s.png" % [_pasta, nome])
+
+func _chao(x: float, z: float) -> float:
+	var q := PhysicsRayQueryParameters3D.create(Vector3(x, 400, z), Vector3(x, -50, z), 1)
+	var h := m.get_world_3d().direct_space_state.intersect_ray(q)
+	return h.position.y if h else m.island.height_at(x, z)
+
+## Trecho plano de ~16 m longe de prédios.
+func _plano() -> Vector3:
+	for k in 200:
+		var a := k * 0.7
+		var c := p.global_position + Vector3(cos(a), 0, sin(a)) * (20.0 + k * 4.0)
+		var y0 := _chao(c.x, c.z)
+		var ok := y0 > 4.0 and y0 < 40.0
+		if ok and absf(y0 - m.island.height_at(c.x, c.z)) > 0.4:
+			ok = false   # algo em cima (telhado, árvore): quer terreno aberto
+		for d in [Vector3(8, 0, 0), Vector3(-8, 0, 0), Vector3(0, 0, 8), Vector3(0, 0, -8)]:
+			if absf(_chao(c.x + d.x, c.z + d.z) - y0) > 0.3:
+				ok = false
+				break
+		if ok:
+			return Vector3(c.x, y0, c.z)
+	return p.global_position
+
+func _por(a: Actor, pos: Vector3) -> void:
+	a.global_position = pos + Vector3(0, 0.05, 0)
+	a.velocity = Vector3.ZERO
+	a.reset_physics_interpolation()
+
+## Bot parado como alvo (sem cérebro).
+func _alvo(i: int, pos: Vector3) -> Actor:
+	var b: Actor = m.actors[i + 1]
+	m.actors.erase(b)
+	m.actors.append(b)   # continua na lista (dano/kill), mas o teste controla
+	b.state = Actor.State.GROUND
+	b.visible = true
+	b.collision_layer = Actor.LAYER_ACTORS
+	b.set_meta("teste", true)
+	for br in m.brains.duplicate():
+		if br.actor == b:
+			m.brains.erase(br)
+	b.input.move = Vector2.ZERO
+	b.health = b.max_health
+	b.shield = 0.0
+	_por(b, pos)
+	return b
+
+func _teste_granada() -> void:
+	m.set("aquecendo", false)
+	_por(p, base)
+	var alvo := _alvo(0, base + Vector3(0, 0, -5))
+	var escondido := _alvo(1, base + Vector3(4, 0, -9))
+	# parede de pedra entre a explosão e o escondido
+	var parede := DestructiblePiece.new()
+	parede.forma = DestructiblePiece.Forma.PAREDE
+	parede.material_type = DestructiblePiece.MaterialType.PEDRA
+	m.add_child(parede)
+	parede.global_position = base + Vector3(3.0, 0, -7.0)
+	parede.look_at(parede.global_position + Vector3(1, 0, -1), Vector3.UP)
+	await _esperar(0.3)
+	var hp_par := parede.hp
+	# granada cai entre o alvo e a parede
+	var g := Granada.lancar(m, p, base + Vector3(1.0, 1.0, -5.5), Vector3(0, -1, 0))
+	g.vel = Vector3.ZERO
+	await _esperar(0.4)
+	await _foto("granada_antes")
+	await _esperar(Granada.PAVIO)
+	await _foto("granada_explosao")
+	_ok(alvo.health < alvo.max_health, "granada fere alvo exposto (vida %.0f)" % alvo.health)
+	_ok(escondido.health >= escondido.max_health, "parede protege alvo escondido (vida %.0f)" % escondido.health)
+	_ok(not is_instance_valid(parede) or parede.hp < hp_par, "explosão danifica a parede")
+	_ok(not is_instance_valid(g), "granada some depois de explodir")
+	# arremesso pelo jogador gasta granada
+	p.inventory.granadas = 2
+	p.inventory.granada_slot = Inventory.KIT
+	p.inventory.bandages = 0
+	p.inventory.medkits = 0
+	p.inventory.current = Inventory.KIT
+	p.input.aim_dir = Vector3(0, 0.2, -1).normalized()
+	p.input.fire_pressed = true
+	await _esperar(0.2)
+	_ok(p.inventory.granadas == 1 and p.granadas_lancadas == 1, "jogador arremessa (restam %d)" % p.inventory.granadas)
+	await _esperar(Granada.PAVIO + 0.3)
+
+func _teste_loot_granada() -> void:
+	# barra cheia: não pega sozinho; com "Trocar", substitui a casa selecionada
+	var inv := p.inventory
+	inv.granadas = 0
+	inv.granada_slot = Inventory.SEM_CASA
+	for i in Inventory.SLOTS:
+		inv.slots[i] = WeaponInstance.new(m.weapons[i], true)
+	inv.medkits = 1
+	inv.shield_potions = 1
+	inv.current = 1
+	_por(p, base + Vector3(-6, 0, 6))
+	m._spawn_item(LootPickup.Kind.GRENADE, 2, p.global_position + Vector3(0.5, 0, 0))
+	await _esperar(0.5)
+	_ok(inv.granadas == 0, "barra cheia: não pega granada sozinho")
+	p.swap_with_nearest()
+	await _esperar(0.2)
+	_ok(inv.granadas == 2 and inv.granada_slot == 1 and inv.slots[1] == null, "Trocar: granada entra na casa da arma selecionada")
+	# casa do energético livre: granada nova empilha na mesma casa
+	m._spawn_item(LootPickup.Kind.GRENADE, 1, p.global_position + Vector3(-0.5, 0, 0))
+	await _esperar(0.5)
+	_ok(inv.granadas == 3 and inv.granada_slot == 1, "granadas empilham na mesma casa")
+	await _foto("granada_barra")

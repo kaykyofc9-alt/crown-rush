@@ -806,7 +806,9 @@ func _update_weapon(delta: float) -> void:
 	if w == null:
 		aiming = false
 		_mira_parada = 0.0
-		if input.fire_pressed and inventory.current >= Inventory.KIT:
+		if input.fire_pressed and inventory.current == inventory.granada_slot and inventory.granadas > 0:
+			_arremessar_granada()
+		elif input.fire_pressed and inventory.current >= Inventory.KIT:
 			start_heal(inventory.current)
 		return
 	w.cooldown -= delta
@@ -836,6 +838,74 @@ func _update_weapon(delta: float) -> void:
 			_fire(w)
 		else:
 			start_reload()
+
+var _granada_cd := 0.0
+## Arremessa uma granada na direção da mira (mesma regra para jogador e bots).
+func _arremessar_granada() -> void:
+	if state != State.GROUND or Time.get_ticks_msec() / 1000.0 < _granada_cd:
+		return
+	_granada_cd = Time.get_ticks_msec() / 1000.0 + 0.9
+	var dir := input.aim_dir.normalized() if input.aim_dir.length() > 0.1 else -global_basis.z
+	var origem := eye_position() + dir * 0.5 + Vector3(0, -0.1, 0)
+	Granada.lancar(arena, self, origem, dir)
+	Sfx.play_at("granada_pino", global_position, -2.0 if is_player else -8.0)
+	inventory.gastar_granada()
+	granadas_lancadas += 1
+	inventory_changed.emit()
+
+var granadas_lancadas := 0
+
+## Larga no chão o que ocupa uma casa da barra (para a granada entrar no lugar).
+func _soltar_casa(casa: int) -> void:
+	var pos := global_position + Vector3(0, 0.3, 0) - global_basis.z * 0.8
+	if casa == inventory.granada_slot:
+		return
+	if casa >= 0 and casa < Inventory.SLOTS and inventory.slots[casa] != null:
+		arena.spawn_weapon_pickup((inventory.slots[casa] as WeaponInstance).data, pos)
+		inventory.slots[casa] = null
+	elif casa == Inventory.KIT:
+		if inventory.medkits > 0:
+			arena._spawn_item(LootPickup.Kind.MEDKIT, inventory.medkits, pos)
+		if inventory.bandages > 0:
+			arena._spawn_item(LootPickup.Kind.BANDAGE, inventory.bandages, pos + global_basis.x * 0.5)
+		inventory.medkits = 0
+		inventory.bandages = 0
+	elif casa == Inventory.ENERGETICO and inventory.shield_potions > 0:
+		arena._spawn_item(LootPickup.Kind.SHIELD, inventory.shield_potions, pos)
+		inventory.shield_potions = 0
+
+## Pega granadas do chão. "forcar" = barra cheia: troca pela casa selecionada.
+func _pegar_granada(p: LootPickup, forcar: bool) -> bool:
+	var casa := inventory.casa_para_granada()
+	if casa == Inventory.SEM_CASA:
+		if not forcar:
+			return false
+		casa = inventory.current if inventory.current >= 0 else 0
+		_cancel_use()
+		_soltar_casa(casa)
+	inventory.granada_slot = casa
+	inventory.granadas = mini(inventory.granadas + p.amount, Inventory.GRANADA_MAX)
+	arena.take_pickup(p, self)
+	inventory_changed.emit()
+	_on_weapon_changed()
+	return true
+
+## A casa do kit/energético está com granada: tenta mudar a granada para outra casa livre.
+func _liberar_casa_de_granada(casa: int) -> bool:
+	if inventory.granada_slot != casa:
+		return true
+	var f := inventory.free_slot()
+	if f < 0:
+		if casa != Inventory.KIT and inventory.bandages + inventory.medkits == 0:
+			f = Inventory.KIT
+		elif casa != Inventory.ENERGETICO and inventory.shield_potions == 0:
+			f = Inventory.ENERGETICO
+	if f < 0:
+		return false
+	if inventory.current == casa:
+		inventory.current = f
+	inventory.granada_slot = f
+	return true
 
 func _select_slot(i: int) -> void:
 	if i >= -1 and i <= Inventory.ENERGETICO:
@@ -1176,6 +1246,8 @@ func _auto_pickup() -> void:
 				_give_weapon(p, slot)
 			elif not is_player and _bot_prefers(p.weapon):
 				_swap_weapon(p)
+		elif p.kind == LootPickup.Kind.GRENADE:
+			_pegar_granada(p, false)
 		else:
 			_take_consumable(p)
 
@@ -1203,6 +1275,10 @@ func swap_with_nearest() -> void:
 		if is_instance_valid(p) and not p.taken and p.kind == LootPickup.Kind.WEAPON:
 			_swap_weapon(p)
 			return
+	for p in near:
+		if is_instance_valid(p) and not p.taken and p.kind == LootPickup.Kind.GRENADE:
+			_pegar_granada(p, true)
+			return
 
 func nearest_weapon_pickup() -> LootPickup:
 	if state != State.GROUND:
@@ -1210,6 +1286,10 @@ func nearest_weapon_pickup() -> LootPickup:
 	for p in arena.pickups_near(global_position, 2.0):
 		if is_instance_valid(p) and not p.taken and p.kind == LootPickup.Kind.WEAPON and not inventory.has_weapon_id(p.weapon.id):
 			return p
+	if inventory.casa_para_granada() == Inventory.SEM_CASA:
+		for p in arena.pickups_near(global_position, 2.0):
+			if is_instance_valid(p) and not p.taken and p.kind == LootPickup.Kind.GRENADE:
+				return p
 	return null
 
 func _swap_weapon(p: LootPickup) -> void:
@@ -1219,6 +1299,11 @@ func _swap_weapon(p: LootPickup) -> void:
 		slot = inventory.free_slot()
 	if slot < 0:
 		slot = 0
+	if slot == inventory.granada_slot:
+		# a casa tinha granadas: caem no chão
+		arena._spawn_item(LootPickup.Kind.GRENADE, inventory.granadas, global_position + Vector3(0, 0.3, 0) - global_basis.z * 0.8)
+		inventory.granadas = 0
+		inventory.granada_slot = Inventory.SEM_CASA
 	var old: WeaponInstance = inventory.slots[slot]
 	if old != null:
 		arena.spawn_weapon_pickup(old.data, global_position + Vector3(0, 0.3, 0) - global_basis.z * 0.8)
@@ -1228,6 +1313,11 @@ func _swap_weapon(p: LootPickup) -> void:
 	_on_weapon_changed()
 
 func _take_consumable(p: LootPickup) -> void:
+	# kit/energético só entram se a casa deles não estiver com granada (ou ela puder mudar)
+	if p.kind in [LootPickup.Kind.BANDAGE, LootPickup.Kind.MEDKIT] and not _liberar_casa_de_granada(Inventory.KIT):
+		return
+	if p.kind == LootPickup.Kind.SHIELD and not _liberar_casa_de_granada(Inventory.ENERGETICO):
+		return
 	match p.kind:
 		LootPickup.Kind.AMMO:
 			inventory.ammo[p.ammo_type] = inventory.ammo.get(p.ammo_type, 0) + p.amount

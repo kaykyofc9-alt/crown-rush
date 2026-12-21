@@ -208,6 +208,8 @@ func abrir_bau_perto(a: Actor) -> bool:
 		_spawn_item(LootPickup.Kind.BANDAGE, 3, c + frente * 0.9 - lado * 0.9)
 	else:
 		_spawn_item(LootPickup.Kind.MEDKIT, 1, c + frente * 0.9 - lado * 0.9)
+	if _rng.randf() < 0.45:
+		_spawn_item(LootPickup.Kind.GRENADE, _rng.randi_range(1, 2), c - frente * 0.6)
 	if a == player:
 		hud.toast("Baú aberto!")
 		rig.shake = maxf(rig.shake, 0.4)
@@ -282,6 +284,15 @@ func _golpear_peca(a: Actor, pc: DestructiblePiece, hit: Dictionary, dano: float
 			ponto_fraco.esconder()
 			rig.shake = 0.6
 			Settings.vibrar(30)
+
+## Efeito de objeto do cenário destruído por explosão (árvore tomba, lascas, som).
+func efeito_quebra(r: Dictionary, dir: Vector3) -> void:
+	var mat: String = r.get("material", "pedra")
+	var cor: Color = r.get("cor", Color(0.5, 0.5, 0.5))
+	Sfx.play_at("quebra_" + mat, r.pos, 0.0)
+	effects.estilhacos((r.pos as Vector3) + Vector3(0, 1.0, 0), cor, 14, 6.0, 0.14)
+	if r.has("malha") and r.get("especie", "") != "pedra":
+		effects.queda_arvore(r.malha, r.xf, dir, r.get("custom", Color(0.5, 0.5, 0.5, 0.0)))
 
 ## Número do golpe (branco; dourado no ponto fraco) e som de acerto crítico.
 func _feedback_critico(critico: bool, pos: Vector3, dano: float) -> void:
@@ -429,7 +440,9 @@ func _random_loot(p: Vector3, municao: Vector3) -> void:
 	elif r < 0.68:
 		var t := _rng.randi_range(1, 4)
 		_spawn_item(LootPickup.Kind.AMMO, _ammo_amount(t), p, t)
-	elif r < 0.82:
+	elif r < 0.75:
+		_spawn_item(LootPickup.Kind.GRENADE, _rng.randi_range(1, 2), p)
+	elif r < 0.84:
 		_spawn_item(LootPickup.Kind.BANDAGE, 3, p)
 	elif r < 0.93:
 		_spawn_item(LootPickup.Kind.SHIELD, 1, p)
@@ -540,6 +553,8 @@ func drop_inventory(a: Actor) -> void:
 		itens.append([LootPickup.Kind.MEDKIT, null, a.inventory.medkits, 0])
 	if a.inventory.shield_potions > 0:
 		itens.append([LootPickup.Kind.SHIELD, null, a.inventory.shield_potions, 0])
+	if a.inventory.granadas > 0:
+		itens.append([LootPickup.Kind.GRENADE, null, a.inventory.granadas, 0])
 	if itens.is_empty():
 		return
 	var space := get_world_3d().direct_space_state
@@ -633,7 +648,7 @@ func _start_ship() -> void:
 	rig.yaw = atan2(-dir.x, -dir.z) + 0.6
 	rig.pitch = -0.35
 	touch.in_ship = true
-	message.emit("Toque em SALTAR para pular do balão!")
+	message.emit("Toque em SALTAR para pular da aeronave!")
 
 func ship_progress() -> float:
 	return ship.progress if is_instance_valid(ship) else 1.0
@@ -860,7 +875,10 @@ func _process(delta: float) -> void:
 				kept.append(p)
 		_all_pickups = kept
 	var near := player.nearest_weapon_pickup() if player.inventory.free_slot() < 0 else null
-	touch.context_swap = ("Trocar: " + near.weapon.display_name) if near != null else ""
+	var near_txt := ""
+	if near != null:
+		near_txt = "Trocar: " + (near.weapon.display_name if near.kind == LootPickup.Kind.WEAPON else near.label())
+	touch.context_swap = near_txt
 	if player.state == Actor.State.GROUND and bau_perto(player.global_position) != null:
 		touch.context_swap = "Abrir baú"
 	hud.swap_hint = touch.context_swap

@@ -105,6 +105,9 @@ func _sintetizar_tudo() -> void:
 	st["drone"] = _drone_laco()
 	st["drone_sai"] = _drone_sai()
 	st["nave_motor"] = _nave_motor()
+	st["explosao"] = _explosao()
+	st["granada_pino"] = _granada_pino()
+	st["granada_quique"] = _granada_quique()
 	st["alma"] = _alma()
 	st["espalhar"] = _espalhar()
 	call_deferred("_entregar", st, va)
@@ -561,6 +564,58 @@ func _trava_asa(abrir: bool) -> AudioStreamWAV:
 		if not abrir and t > 0.19:
 			tecido += pano[i] * exp(-(t - 0.19) * 28.0)
 		s[i] = tanh(tecido + metal) * 0.9
+	return _make(s)
+
+# ---------------------------------------------------------------- granada
+## Explosão: estalo seco inicial, golpe grave com o tom caindo (60 → 28 Hz), rugido de
+## ruído filtrado que abre e fecha, estilhaços chiando e um eco abafado no fim. ~2,3 s.
+func _explosao() -> AudioStreamWAV:
+	var n := int(RATE * 2.3)
+	var rz := _ruido(n, 111)
+	var rugido := _passa_faixa(rz, 180.0, 0.6, RATE)
+	var meio := _passa_faixa(rz, 900.0, 0.8, RATE)
+	var chiado := _passa_faixa(_ruido(n, 112), 4200.0, 1.2, RATE)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var fase := 0.0
+	var lp := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		var f := 28.0 + 32.0 * exp(-t * 5.0)
+		fase += f / RATE
+		var grave := sin(fase * TAU) * exp(-t * 3.2) * 1.1
+		var estalo := rz[i] * exp(-t * 90.0) * 1.4
+		var corpo := rugido[i] * 3.0 * exp(-t * 2.4) + meio[i] * 1.2 * exp(-t * 6.0)
+		var cacos := chiado[i] * 0.35 * exp(-t * 4.0) * (0.6 + 0.4 * sin(t * 47.0))
+		lp += (rz[i] - lp) * 0.02
+		var eco := lp * 2.2 * exp(-pow(t - 0.55, 2.0) * 14.0) * 0.5
+		s[i] = tanh((grave + estalo + corpo + cacos + eco) * 1.6) * 0.95
+	return _make(s)
+
+## Pino: clique metálico + argola tilintando (dois parciais agudos inarmônicos).
+func _granada_pino() -> AudioStreamWAV:
+	var n := int(RATE * 0.35)
+	var rz := _ruido(n, 113)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	for i in n:
+		var t := float(i) / RATE
+		var clique := rz[i] * exp(-t * 400.0) * 0.8
+		var t2 := maxf(t - 0.06, 0.0)
+		var tim := (sin(t2 * TAU * 3150.0) * 0.5 + sin(t2 * TAU * 4870.0) * 0.3) * exp(-t2 * 22.0) * (1.0 if t > 0.06 else 0.0)
+		s[i] = (clique + tim * 0.45) * 0.8
+	return _make(s)
+
+## Quique: batida curta de metal oco no chão.
+func _granada_quique() -> AudioStreamWAV:
+	var n := int(RATE * 0.18)
+	var rz := _ruido(n, 114)
+	var bp := _passa_faixa(rz, 1300.0, 3.0, RATE)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	for i in n:
+		var t := float(i) / RATE
+		s[i] = (bp[i] * 1.5 + sin(t * TAU * 420.0) * 0.4) * exp(-t * 40.0) * 0.7
 	return _make(s)
 
 # ---------------------------------------------------------------- aeronave

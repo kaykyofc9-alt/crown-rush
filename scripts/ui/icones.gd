@@ -221,6 +221,13 @@ static func desenhar(ci: CanvasItem, nome: String, c: Vector2, r: float, cor: Co
 			ci.draw_rect(Rect2(c - Vector2(r * 0.85, r * 0.6), Vector2(r * 1.7, r * 1.2)), cor, false, w)
 			ci.draw_circle(c + Vector2(-r * 0.45, r * 0.25), r * 0.18, cor)
 			ci.draw_circle(c + Vector2(r * 0.45, r * 0.2), r * 0.22, cor)
+		"granada":   # granada verde com faixa amarela, alça e argola
+			ci.draw_circle(c + Vector2(0, r * 0.15), r * 0.6, Color(0.36, 0.5, 0.22))
+			ci.draw_rect(Rect2(c + Vector2(-r * 0.6, r * 0.05), Vector2(r * 1.2, r * 0.2)), Color(1.0, 0.8, 0.15))
+			ci.draw_rect(Rect2(c + Vector2(-r * 0.18, -r * 0.7), Vector2(r * 0.36, r * 0.3)), Color(0.3, 0.3, 0.32))
+			ci.draw_line(c + Vector2(r * 0.15, -r * 0.6), c + Vector2(r * 0.55, -r * 0.05), Color(0.3, 0.3, 0.32), w * 1.3)
+			ci.draw_arc(c + Vector2(-r * 0.32, -r * 0.72), r * 0.17, 0, TAU, 12, Color(0.8, 0.8, 0.82), w)
+			ci.draw_circle(c + Vector2(-r * 0.2, -r * 0.05), r * 0.13, Color(1, 1, 1, 0.35))
 		"pocao":   # frasco azul
 			ci.draw_circle(c + Vector2(0, r * 0.2), r * 0.62, Color(0.3, 0.6, 1.0, 0.95))
 			ci.draw_rect(Rect2(c + Vector2(-r * 0.2, -r * 0.75), Vector2(r * 0.4, r * 0.4)), Color(0.75, 0.88, 1.0))

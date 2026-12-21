@@ -375,7 +375,11 @@ func _draw_armas(s: Vector2, k: float, p: Actor) -> void:
 		var arma_kind := -1
 		var cont := ""
 		var icone := ""
-		if i <= 3:
+		if i >= 1 and inv.granada_slot == i - 1 and inv.granadas > 0:
+			bg = Color(0.4, 0.55, 0.2)
+			icone = "granada"
+			cont = str(inv.granadas)
+		elif i <= 3:
 			var wi: WeaponInstance = inv.melee if i == 0 else inv.slots[i - 1]
 			if wi != null:
 				bg = raridade[clampi(wi.data.rarity, 0, 4)]
