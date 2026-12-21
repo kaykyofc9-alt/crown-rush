@@ -40,6 +40,10 @@ var vel_y := 0.0
 var mergulho := 0.0
 var _velame_t := 0.0
 var sliding := false
+## Pulo de obstáculo: progresso 0..1 (negativo = não), onde a mão apoia (espaço local) e se sobe em cima.
+var vault := -1.0
+var vault_mao := Vector3.ZERO     # no mundo
+var vault_subir := false
 var usando := ""
 var recarga := -1.0
 
@@ -441,6 +445,10 @@ func _pose_rig(delta: float, speed: float, on_floor: bool, state: int, stance: i
 	rig.aiming = aiming
 	rig.alive = alive
 	rig.sliding = sliding
+	rig.vault = vault
+	if rig.skel and vault >= 0.0:
+		rig.vault_mao = rig.skel.global_transform.affine_inverse() * vault_mao   # mundo -> esqueleto
+	rig.vault_subir = vault_subir
 	rig.usando = usando
 	rig.recarga = recarga
 	rig.lobby = lobby

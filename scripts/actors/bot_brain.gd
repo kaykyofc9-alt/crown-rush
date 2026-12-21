@@ -165,15 +165,21 @@ func _avoid_and_unstick(delta: float) -> void:
 	var fwd := -actor.global_basis.z
 	var space := actor.get_world_3d().direct_space_state
 	var q := PhysicsRayQueryParameters3D.create(pos + Vector3.UP * 0.6, pos + Vector3.UP * 0.6 + fwd * 1.6, Actor.LAYER_WORLD)
-	if space.intersect_ray(q):
-		# Obstáculo baixo: pula. Alto: desvia de lado.
+	var bate := space.intersect_ray(q)
+	if bate:
+		# Obstáculo baixo/janela: chega perto e pula (o ator apoia a mão e passa por cima).
+		# Alto: desvia de lado.
+		var perto := pos.distance_to(bate.position) < 1.25
 		var q2 := PhysicsRayQueryParameters3D.create(pos + Vector3.UP * 1.7, pos + Vector3.UP * 1.7 + fwd * 1.6, Actor.LAYER_WORLD)
-		if space.intersect_ray(q2):
+		if perto and actor.pode_pular_obstaculo():
+			inp.jump_pressed = true      # janela, muro, caixote: passa por cima
+			inp.jump_held = false
+		elif space.intersect_ray(q2):
 			actor.yaw += 1.2 * _strafe
 			inp.move = Vector2(_strafe * 0.6, 0.6)
-		else:
+		elif perto:
 			inp.jump_pressed = true
-			inp.jump_held = true
+			inp.jump_held = false
 	_stuck_timer += delta
 	if _stuck_timer > 1.5:
 		if pos.distance_to(_last_pos) < 0.8 and inp.move.length() > 0.1:

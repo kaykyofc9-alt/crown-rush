@@ -59,6 +59,8 @@ var _ground_height_cache := 0.0
 var _ground_check_timer := 0.0
 var _rng := RandomNumberGenerator.new()
 
+var hoodie_color := Color.WHITE   # cor da roupa (tinge a alma coletada pelo drone)
+
 func setup(p_movement: MovementConfig, p_rules: MatchConfig, p_arena: Node, p_name: String, player: bool, hoodie: Color, melee: WeaponData) -> void:
 	movement = p_movement
 	rules = p_rules
@@ -87,6 +89,7 @@ func setup(p_movement: MovementConfig, p_rules: MatchConfig, p_arena: Node, p_na
 	add_child(visual)
 	if is_player:
 		hoodie = Catalogo.cor_item(Perfil.equipado_em("skins"))
+	hoodie_color = hoodie
 	visual.build(hoodie, Color(0.2, 0.42, 0.95), "ghost" if is_player else "ghost_bot")
 	visual.set_weapon(inventory.held().data)
 	Toon.set_range(visual, 140.0)
@@ -226,11 +229,18 @@ func _wish_dir() -> Vector3:
 	return Vector3(m.x, 0.0, -m.y).rotated(Vector3.UP, yaw)
 
 func _ground_move(delta: float) -> void:
+	if _vault_t >= 0.0:
+		_pular_obstaculo(delta)
+		return
 	var on_floor := is_on_floor()
+	# pular perto de um obstáculo baixo/janela: apoia a mão e passa por cima
+	if input.jump_pressed and on_floor and _slide_t <= 0.0 and stance != Stance.PRONE and _tentar_pular_obstaculo():
+		return
 	# Deslizar: botão próprio, correndo no chão.
 	_slide_cd -= delta
 	var hs := Vector2(velocity.x, velocity.z).length()
-	if input.slide_pressed and on_floor and stance == Stance.STAND and hs >= movement.slide_min_speed and _slide_t <= 0.0 and _slide_cd <= 0.0:
+	var min_desl := movement.slide_min_speed if stance == Stance.STAND else movement.run_speed * movement.crouch_mult * 0.7
+	if input.slide_pressed and on_floor and stance != Stance.PRONE and hs >= min_desl and _slide_t <= 0.0 and _slide_cd <= 0.0:
 		_iniciar_deslize()
 	if _slide_t > 0.0:
 		_deslizar(delta, on_floor)
@@ -319,7 +329,14 @@ var _slide_t := 0.0
 var _slide_cd := 0.0
 var _slide_dir := Vector3.ZERO
 
+## Postura e corrida de antes do deslize: ao terminar, volta exatamente como estava
+## (em pé correndo -> em pé correndo; agachado -> agachado).
+var _desl_postura := Stance.STAND
+var _desl_correndo := false
+
 func _iniciar_deslize() -> void:
+	_desl_postura = stance
+	_desl_correndo = _sprinting
 	_slide_t = movement.slide_time
 	_slide_dir = Vector3(velocity.x, 0.0, velocity.z).normalized()
 	var v := _slide_dir * movement.sprint_speed * movement.slide_boost
@@ -349,11 +366,22 @@ func _deslizar(delta: float, on_floor: bool) -> void:
 	if _slide_t <= 0.0:
 		_slide_t = 0.0
 		_slide_cd = movement.slide_cooldown
-		if pulou:
-			stance = Stance.CROUCH      # força refazer a cápsula em pé
-			_set_stance(Stance.STAND)
-		else:
-			_set_stance(Stance.CROUCH)
+		var volta := Stance.STAND if pulou else _desl_postura
+		if volta == Stance.STAND and not _cabe_em_pe():
+			volta = Stance.CROUCH       # deslizou para baixo de algo: levanta quando der
+		stance = Stance.PRONE           # força refazer a cápsula
+		_set_stance(volta)
+		if volta == Stance.STAND and not pulou:
+			# continua no ritmo de antes: correndo segue correndo, andando segue andando
+			var quer := input.move.limit_length(1.0)
+			if quer.length() > 0.1:
+				var vel_alvo := movement.sprint_speed if (_desl_correndo and input.sprint) else movement.run_speed
+				var dir := _wish_dir().normalized()
+				var hv := Vector2(velocity.x, velocity.z)
+				if hv.length() < vel_alvo:
+					velocity.x = dir.x * vel_alvo
+					velocity.z = dir.z * vel_alvo
+				_sprinting = _desl_correndo and input.sprint
 	_was_on_floor = is_on_floor()
 
 ## Sobe degraus e ressaltos baixos: se o movimento horizontal foi barrado, tenta o mesmo
@@ -392,6 +420,181 @@ func _subir_degrau(antes: Vector3, queria: Vector3) -> void:
 	global_position = final.origin
 	velocity.y = 0.0
 	visual.degrau(sobe)
+
+# ------------------------------------------------------------------ pular obstáculo / janela
+## Pulo de obstáculo (estilo "vault"): a mão apoia no topo, o corpo passa encolhido por cima
+## e cai do outro lado. Se o obstáculo é fundo (caixote, muro largo), sobe em cima dele.
+## O caminho é validado com a física antes; durante o movimento a colisão fica desligada e o
+## corpo segue a trajetória (por isso passa no vão da janela, onde a cápsula em pé não cabe).
+var _vault_t := -1.0
+var _vault_dur := 0.6
+var _vault_ini := Vector3.ZERO
+var _vault_fim := Vector3.ZERO
+var _vault_topo := 0.0
+var _vault_mao := Vector3.ZERO
+var _vault_subir := false
+var _vault_vel := 0.0
+var _vault_dir := Vector3.ZERO
+var _vault_yaw := 0.0
+var _vault_borda := 0.0          # distância horizontal do início até a borda
+var _vault_prof := 0.0
+signal vaulted
+
+## Trajetória do pulo de obstáculo em fases: [avanço horizontal, altura relativa ao início].
+## 0–0,25 corre até a borda subindo (mãos plantam com o quadril na altura do topo);
+## 0,25–0,55 passa o quadril por cima com as pernas encolhidas; 0,55–1 desce e pousa.
+static func vault_curva(u: float, borda: float, prof: float, total: float, topo: float, fim_y: float, subir: bool) -> Vector2:
+	var k1 := smoothstep(0.0, 0.25, u)
+	var k2 := smoothstep(0.25, 0.55, u)
+	var k3 := smoothstep(0.55, 1.0, u)
+	var meio := borda + (prof * 0.5 if not subir else 0.25)
+	var h := lerpf(lerpf(lerpf(0.0, maxf(borda - 0.4, 0.0), k1), meio, k2), total, k3)
+	var y1 := maxf(0.0, topo - 0.7)
+	var y2 := topo - (0.05 if not subir else -0.02)
+	var y := lerpf(0.0, y1, k1)
+	y = lerpf(y, y2, k2)
+	if subir:
+		y = lerpf(y, fim_y, smoothstep(0.55, 0.8, u))
+	else:
+		y = lerpf(y, fim_y, smoothstep(0.62, 1.0, u))
+	return Vector2(h, y)
+
+func is_vaulting() -> bool:
+	return _vault_t >= 0.0
+
+## Só verifica (para a IA dos bots): dá para pular o obstáculo à frente agora?
+func pode_pular_obstaculo() -> bool:
+	return is_on_floor() and _vault_t < 0.0 and _tentar_pular_obstaculo(true)
+
+func _tentar_pular_obstaculo(so_testar := false) -> bool:
+	var space := get_world_3d().direct_space_state
+	var ex: Array[RID] = [get_rid()]
+	var f := Vector3(velocity.x, 0.0, velocity.z)
+	if f.length() < 0.8:
+		f = Vector3(-sin(yaw), 0.0, -cos(yaw))
+	f = f.normalized()
+	var pe := global_position
+	# correndo, alcança a parede de mais longe (o pulo começa antes)
+	var alcance := movement.capsule_radius + 0.75 + Vector2(velocity.x, velocity.z).length() * 0.1
+	# 1) parede à frente (joelho, cintura ou peito)
+	var parede := {}
+	var melhor := INF
+	for h in [0.3, 0.6, 0.9, 1.15]:
+		var o: Vector3 = pe + Vector3(0, float(h), 0)
+		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(o, o + f * alcance, LAYER_WORLD, ex))
+		if hit and absf((hit.normal as Vector3).y) < 0.5:
+			var d := o.distance_to(hit.position)
+			if d < melhor:
+				melhor = d
+				parede = hit
+	if parede.is_empty():
+		return false
+	var borda: Vector3 = parede.position
+	# 2) topo: de cima para baixo, logo depois da borda
+	var dentro := borda + f * 0.12
+	var th := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(dentro.x, pe.y + 1.8, dentro.z), Vector3(dentro.x, pe.y + 0.25, dentro.z), LAYER_WORLD, ex))
+	if th.is_empty() or (th.normal as Vector3).y < 0.7:
+		return false
+	var topo: float = th.position.y
+	var alt := topo - pe.y
+	if alt < 0.45 or alt > 1.6:
+		return false
+	# 3) vão livre em cima do topo para o corpo agachado (janela precisa ter abertura)
+	if not _livre(Vector3(dentro.x, topo + 0.05, dentro.z), movement.crouch_height, 0.27):
+		return false
+	# 4) profundidade do obstáculo
+	var prof := 0.12
+	for d in [0.35, 0.6, 0.85, 1.1, 1.4]:
+		var pt: Vector3 = borda + f * float(d)
+		var h2 := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(pt.x, topo + 0.3, pt.z), Vector3(pt.x, topo - 0.15, pt.z), LAYER_WORLD, ex))
+		if h2 and absf((h2.position as Vector3).y - topo) < 0.15:
+			prof = d
+		else:
+			break
+	var subir := prof >= 1.4
+	var fim: Vector3
+	if subir:
+		fim = Vector3(borda.x, topo + 0.02, borda.z) + f * (movement.capsule_radius + 0.45)
+	else:
+		var alem := borda + f * (prof + movement.capsule_radius + 0.3)
+		var ch := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(alem.x, topo + 0.3, alem.z), Vector3(alem.x, pe.y - 2.5, alem.z), LAYER_WORLD, ex))
+		if ch.is_empty():
+			return false
+		fim = (ch.position as Vector3) + Vector3(0, 0.02, 0)
+	if not _livre(fim, movement.crouch_height, movement.capsule_radius * 0.9):
+		return false
+	if so_testar:
+		return true
+	# começa
+	_vault_t = 0.0
+	_vault_ini = pe
+	_vault_fim = fim
+	_vault_topo = topo
+	_vault_mao = Vector3(borda.x, topo, borda.z) + f * 0.1
+	_vault_subir = subir
+	_vault_dir = f
+	_vault_yaw = atan2(-f.x, -f.z)
+	_vault_dur = 0.5 + alt * 0.18 + (0.12 if subir else 0.0)
+	_vault_borda = Vector2(borda.x - pe.x, borda.z - pe.z).length()
+	_vault_prof = prof
+	_vault_vel = clampf(Vector2(velocity.x, velocity.z).length(), movement.walk_speed, movement.sprint_speed)
+	velocity = Vector3.ZERO
+	collision_mask = 0
+	_jump_buffer = 0.0
+	_cancel_use()
+	if is_player:
+		Sfx.play("jump", -6.0)
+	vaulted.emit()
+	return true
+
+func _livre(base: Vector3, altura: float, raio: float) -> bool:
+	var cap := CapsuleShape3D.new()
+	cap.radius = raio
+	cap.height = maxf(altura, raio * 2.0)
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = cap
+	q.transform = Transform3D(Basis(), base + Vector3(0, cap.height * 0.5 + 0.03, 0))
+	q.collision_mask = LAYER_WORLD
+	q.exclude = [get_rid()]
+	return get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()
+
+func _pular_obstaculo(delta: float) -> void:
+	_vault_t = minf(_vault_t + delta / _vault_dur, 1.0)
+	var u := _vault_t
+	rotation.y = _vault_yaw
+	var plano := Vector3(_vault_fim.x - _vault_ini.x, 0.0, _vault_fim.z - _vault_ini.z)
+	var c := vault_curva(u, _vault_borda, _vault_prof, plano.length(), _vault_topo - _vault_ini.y, _vault_fim.y - _vault_ini.y, _vault_subir)
+	global_position = _vault_ini + plano.normalized() * c.x + Vector3(0, c.y, 0)
+	visual.vault = u
+	visual.vault_subir = _vault_subir
+	visual.vault_mao = _vault_mao + Vector3(0, 0.07, 0)   # punho um pouco acima da palma
+	if u >= 1.0:
+		_vault_t = -1.0
+		visual.vault = -1.0
+		collision_mask = LAYER_WORLD
+		var volta := Stance.STAND if _cabe_em_pe() else Stance.CROUCH
+		stance = Stance.PRONE
+		_set_stance(volta)
+		# sai andando/correndo na mesma direção
+		var quer := input.move.length() > 0.1
+		var v := _vault_dir * (_vault_vel if quer else movement.walk_speed * 0.6)
+		velocity = Vector3(v.x, -1.0, v.z)
+		_was_on_floor = true
+		_peak_y = global_position.y
+		visual.land()
+		reset_physics_interpolation()
+
+## Há espaço para ficar em pé aqui? (cápsula em pé sem bater em nada)
+func _cabe_em_pe() -> bool:
+	var cap := CapsuleShape3D.new()
+	cap.radius = movement.capsule_radius * 0.9
+	cap.height = movement.stand_height
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = cap
+	q.transform = Transform3D(Basis(), global_position + Vector3(0, movement.stand_height * 0.5 + 0.05, 0))
+	q.collision_mask = LAYER_WORLD
+	q.exclude = [get_rid()]
+	return get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()
 
 func is_sliding() -> bool:
 	return _slide_t > 0.0

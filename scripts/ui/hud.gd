@@ -359,48 +359,6 @@ func _draw_status(s: Vector2, k: float, c: Vector2, p: Actor) -> void:
 	var cor := Color(0.35, 0.9, 0.25) if frac > 0.25 else Color(0.95, 0.3, 0.25)
 	_barra_valor(Vector2(x0, y0 + 29 * k), 300 * k, 19 * k, p.health, p.max_health, cor, k)
 
-## Ícone da arma renderizado uma vez numa SubViewport (cache por id).
-var _icones := {}
-func _icone_arma(d: WeaponData) -> Texture2D:
-	if _icones.has(d.id):
-		return _icones[d.id]
-	var vp := SubViewport.new()
-	vp.size = Vector2i(192, 96)
-	vp.transparent_bg = true
-	vp.own_world_3d = true
-	vp.render_target_update_mode = SubViewport.UPDATE_ONCE
-	add_child(vp)
-	var m := WeaponModels.build(d)
-	if d.id == "martelo":
-		m.rotation.x = -PI * 0.5
-	vp.add_child(m)
-	var luz := DirectionalLight3D.new()
-	luz.rotation_degrees = Vector3(-40, -60, 0)
-	vp.add_child(luz)
-	var env := WorldEnvironment.new()
-	env.environment = Environment.new()
-	env.environment.background_mode = Environment.BG_CLEAR_COLOR
-	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.environment.ambient_light_color = Color.WHITE
-	env.environment.ambient_light_energy = 0.7
-	vp.add_child(env)
-	var aabb := AABB()
-	var first := true
-	for mi in m.find_children("*", "MeshInstance3D", true, false):
-		var bb: AABB = (mi as MeshInstance3D).get_aabb()
-		bb = (mi as MeshInstance3D).transform * bb
-		aabb = bb if first else aabb.merge(bb)
-		first = false
-	aabb = m.transform * aabb
-	var cam := Camera3D.new()
-	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
-	cam.size = maxf(aabb.size.z * 0.55, aabb.size.y * 1.1) * 1.08
-	cam.position = aabb.get_center() + Vector3(-3, 0, 0)
-	vp.add_child(cam)
-	cam.look_at(aabb.get_center())
-	_icones[d.id] = vp.get_texture()
-	return _icones[d.id]
-
 func _draw_armas(s: Vector2, k: float, p: Actor) -> void:
 	var inv := p.inventory
 	var held := inv.held()
@@ -413,7 +371,7 @@ func _draw_armas(s: Vector2, k: float, p: Actor) -> void:
 		var r := Rect2(x0 + i * (sw + gap), y0, sw, sw)
 		var bg := Color(0.45, 0.45, 0.47)
 		var sel := false
-		var tex: Texture2D = null
+		var arma_kind := -1
 		var cont := ""
 		var icone := ""
 		if i <= 3:
@@ -421,7 +379,7 @@ func _draw_armas(s: Vector2, k: float, p: Actor) -> void:
 			sel = inv.current == i - 1
 			if wi != null:
 				bg = raridade[clampi(wi.data.rarity, 0, 4)]
-				tex = _icone_arma(wi.data)
+				arma_kind = wi.data.kind
 				if not wi.is_melee():
 					cont = str(wi.mag + int(inv.ammo.get(wi.data.ammo_type, 0)))
 			else:
@@ -437,13 +395,13 @@ func _draw_armas(s: Vector2, k: float, p: Actor) -> void:
 				bg = Color(0.15, 0.4, 0.8)
 				icone = "pocao"
 				cont = str(inv.shield_potions)
-		var vazio := tex == null and icone == ""
+		var vazio := arma_kind < 0 and icone == ""
 		# fundo transparente (só um véu escuro); a raridade/tipo vira uma faixa embaixo
 		draw_rect(r, Color(0, 0, 0, 0.16 if vazio else 0.3))
 		if not vazio:
 			draw_rect(Rect2(r.position + Vector2(0, r.size.y - 5 * k), Vector2(r.size.x, 5 * k)), Color(bg, 0.95))
-		if tex:
-			draw_texture_rect(tex, Rect2(r.position + Vector2(2, 10) * k, Vector2(sw - 4 * k, sw * 0.5)), false)
+		if arma_kind >= 0:
+			Icones.arma(self, arma_kind, Rect2(r.position + Vector2(7, 6) * k, Vector2(sw - 14 * k, sw - 26 * k)), Color.WHITE if not sel else Color(1, 0.93, 0.6))
 		elif icone != "":
 			Icones.desenhar(self, icone, r.get_center() - Vector2(0, 6) * k, 22 * k, Color.WHITE)
 		if cont != "":
@@ -702,5 +660,5 @@ func _draw_altimetro(s: Vector2, k: float, p: Actor) -> void:
 	var cor := Color(1, 0.55, 0.35) if p.mergulho > 0.5 else Color.WHITE
 	_text(Vector2(x, r.end.y + 30 * k), "%d km/h" % kmh, int(18 * k), cor, true)
 	if p.state == Actor.State.SKYDIVE:
-		var dica := "MERGULHANDO" if p.mergulho > 0.5 else ("Segure correr para mergulhar" if not Settings.is_touch() else "Empurre o analógico p/ mergulhar")
+		var dica := "MERGULHANDO" if p.mergulho > 0.5 else ("Analógico: planar · Correr: mergulhar" if Settings.is_touch() else "WASD: planar · Shift: mergulhar")
 		_text(Vector2(s.x * 0.5, s.y * 0.8), dica, int(16 * k), Color(1, 1, 1, 0.8), true)

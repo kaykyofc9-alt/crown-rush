@@ -482,7 +482,7 @@ func pickups_near(pos: Vector3, radius: float) -> Array:
 		for dz in range(-1, 2):
 			var list: Array = _pickup_grid.get(Vector2i(cx + dx, cz + dz), [])
 			for p in list:
-				if is_instance_valid(p) and not p.taken and p.global_position.distance_squared_to(pos) <= r2:
+				if is_instance_valid(p) and not p.taken and not p.em_voo() and p.global_position.distance_squared_to(pos) <= r2:
 					out.append(p)
 	return out
 
@@ -495,7 +495,7 @@ func nearest_pickup(pos: Vector3, radius: float, who: Actor) -> LootPickup:
 	for dx in range(-cells, cells + 1):
 		for dz in range(-cells, cells + 1):
 			for p in _pickup_grid.get(Vector2i(cx + dx, cz + dz), []):
-				if not is_instance_valid(p) or p.taken:
+				if not is_instance_valid(p) or p.taken or p.em_voo():
 					continue
 				if p.kind == LootPickup.Kind.WEAPON and (who.inventory.has_weapon_id(p.weapon.id) or (who.inventory.free_slot() < 0)):
 					continue
@@ -515,23 +515,49 @@ func take_pickup(p: LootPickup, who: Actor) -> void:
 		Sfx.play("pickup", -4.0)
 		hud.toast("+ " + p.label())
 
+## Loot de quem foi eliminado: "explode" do corpo em arcos e se espalha em volta (armas mais
+## longe, munição e cura mais perto), sem atravessar paredes.
 func drop_inventory(a: Actor) -> void:
 	var base := a.global_position
-	var i := 0
+	var itens: Array = []   # [tipo, dado, quantidade, munição]
 	for w in a.inventory.slots:
 		if w != null:
-			spawn_weapon_pickup(w.data, base + Vector3(cos(i * 1.3) * 1.2, 0, sin(i * 1.3) * 1.2))
-			i += 1
+			itens.append([-1, w.data, 0, 0])
 	for t in a.inventory.ammo:
 		if a.inventory.ammo[t] > 0:
-			_spawn_item(LootPickup.Kind.AMMO, a.inventory.ammo[t], base + Vector3(cos(i * 1.3) * 1.4, 0, sin(i * 1.3) * 1.4), t)
-			i += 1
+			itens.append([LootPickup.Kind.AMMO, null, a.inventory.ammo[t], t])
 	if a.inventory.bandages > 0:
-		_spawn_item(LootPickup.Kind.BANDAGE, a.inventory.bandages, base + Vector3(-1, 0, 1))
+		itens.append([LootPickup.Kind.BANDAGE, null, a.inventory.bandages, 0])
 	if a.inventory.medkits > 0:
-		_spawn_item(LootPickup.Kind.MEDKIT, a.inventory.medkits, base + Vector3(1, 0, -1))
+		itens.append([LootPickup.Kind.MEDKIT, null, a.inventory.medkits, 0])
 	if a.inventory.shield_potions > 0:
-		_spawn_item(LootPickup.Kind.SHIELD, a.inventory.shield_potions, base + Vector3(1, 0, 1))
+		itens.append([LootPickup.Kind.SHIELD, null, a.inventory.shield_potions, 0])
+	if itens.is_empty():
+		return
+	var space := get_world_3d().direct_space_state
+	var origem := base + Vector3(0, 1.0, 0)
+	var giro := randf() * TAU
+	var n := itens.size()
+	for i in n:
+		var it: Array = itens[i]
+		var ang := giro + TAU * float(i) / float(n) + randf_range(-0.25, 0.25)
+		var raio := (randf_range(1.7, 2.6) if int(it[0]) < 0 else randf_range(1.0, 1.9))
+		var dir := Vector3(cos(ang), 0, sin(ang))
+		var de := base + Vector3(0, 0.5, 0)
+		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(de, de + dir * raio, Actor.LAYER_WORLD))
+		if hit:
+			raio = maxf(de.distance_to(hit.position) - 0.35, 0.25)
+		var alvo := base + dir * raio
+		var p: LootPickup
+		if int(it[0]) < 0:
+			spawn_weapon_pickup(it[1], alvo)
+		else:
+			_spawn_item(it[0], it[2], alvo, it[3])
+		p = _all_pickups[_all_pickups.size() - 1]
+		if a.visible:
+			p.voar(origem, float(i) * 0.035)
+	if a.visible and a.global_position.distance_squared_to(rig.camera.global_position) < 6400.0:
+		Sfx.play_at("espalhar", origem, -2.0)
 
 # ---------------------------------------------------------------- personagens
 func _spawn_actors(seed_value: int) -> void:
@@ -722,8 +748,30 @@ func _on_player_dealt(target: Actor, amount: float, headshot: bool, point: Vecto
 	else:
 		Sfx.play("hit", -4.0)
 
+## Drones coletores ativos (no máximo alguns ao mesmo tempo; longe da câmera o corpo só some).
+var _drones: Array[DroneAlma] = []
+const MAX_DRONES := 4
+
+func _coletar_alma(victim: Actor) -> void:
+	if not victim.visible or victim.visual == null:
+		return
+	_drones = _drones.filter(func(d: DroneAlma) -> bool: return is_instance_valid(d))
+	var perto := victim.global_position.distance_squared_to(rig.camera.global_position) < 22500.0
+	if perto and _drones.size() < MAX_DRONES:
+		var d := DroneAlma.new()
+		add_child(d)
+		d.iniciar(victim.visual, victim.global_position, victim.hoodie_color)
+		_drones.append(d)
+	else:
+		# longe: sem drone, o corpo some depois de um tempo
+		var vis := victim.visual
+		get_tree().create_timer(4.0).timeout.connect(func() -> void:
+			if is_instance_valid(vis):
+				vis.visible = false)
+
 func _on_actor_died(victim: Actor, killer: Actor, source: String, headshot: bool) -> void:
 	victim.place = alive_count
+	_coletar_alma(victim)
 	if victim == player:
 		if killer != null and killer != player:
 			causa_morte = "Eliminado por %s (%s)" % [killer.display_name, source]

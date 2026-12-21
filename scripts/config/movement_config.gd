@@ -53,7 +53,8 @@ extends Resource
 @export var fall_damage_per_meter := 6.0
 
 @export_group("Salto do balão")
-@export var skydive_speed := 13.0
+## Velocidade horizontal planando (analógico para frente) — dá para escolher onde cair.
+@export var skydive_speed := 19.0
 ## Velocidade terminal (m/s) de barriga para baixo e mergulhando de cabeça.
 @export var skydive_fall := 16.0
 @export var skydive_dive_fall := 38.0

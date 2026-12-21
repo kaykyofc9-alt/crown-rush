@@ -59,6 +59,10 @@ var aiming := false
 var alive := true
 var arma := -1                    # WeaponData.Kind ou -1
 var sliding := false
+var vault := -1.0                 # pulo de obstáculo 0..1 (negativo = não)
+var vault_mao := Vector3.ZERO     # onde as mãos apoiam (espaço do personagem)
+var vault_subir := false          # sobe em cima em vez de passar por cima
+var _vault_apoio := 0.0
 var usando := ""                  # cura/escudo em uso
 var recarga := -1.0               # 0..1 durante a recarga
 var lobby := false                # pose relaxada do lobby
@@ -270,7 +274,9 @@ func atualizar(dt: float) -> void:
 		arma_vis = false
 	elif state == Actor.State.SKYDIVE:
 		# de barriga (0,85) até de cabeça para baixo (1,55) no mergulho
-		deit = 0.85 + mergulho * 0.7
+		# planando para frente ("tracking"): inclina a cabeça para baixo, sem virar mergulho
+		var plana := clampf(vel_local.z / 17.0, 0.0, 1.0) * (1.0 - mergulho)
+		deit = 0.85 + mergulho * 0.7 + plana * 0.22
 		hp = Vector3(0, 0.95, 0)
 		arma_vis = false
 	elif state == Actor.State.PARACHUTE:
@@ -278,6 +284,28 @@ func atualizar(dt: float) -> void:
 		pe_e = Vector3(0.14, 0.2 + sin(_t * 1.3) * 0.03, 0.12)
 		pe_d = Vector3(-0.13, 0.17 - sin(_t * 1.3) * 0.03, 0.04)
 		arma_vis = false
+	elif vault >= 0.0:
+		# pulo de obstáculo: corre, planta as mãos no topo, passa encolhido de lado e pousa
+		var u := vault
+		_vault_apoio = smoothstep(0.0, 0.22, u) * (1.0 - smoothstep(0.6, 0.78, u))
+		var enc := smoothstep(0.1, 0.38, u) * (1.0 - smoothstep(0.68, 0.95, u))
+		var pouso := smoothstep(0.75, 1.0, u)
+		hp = Vector3(0.0, lerpf(0.92, 0.6, enc) - pouso * (1.0 - pouso) * 0.6, 0.0)
+		col = Vector3(lerpf(0.2, 0.85, _vault_apoio) * (1.0 - pouso * 0.6), 0.0, 0.0)
+		cab = Vector3(-0.35 * _vault_apoio, 0.0, 0.0)
+		arma_vis = false
+		if vault_subir:
+			# sobe: joelho vai na borda, depois fica em pé em cima
+			hrot = Vector3(0.3 * enc, 0.0, 0.0)
+			pe_e = Vector3(0.14, 0.135 + 0.55 * enc, 0.28 * enc)
+			pe_d = Vector3(-0.13, 0.135 + 0.18 * enc, -0.12 * enc)
+			polo_perna = Vector3(0, 0.2, 1)
+		else:
+			# passagem de lado: pernas juntas encolhidas, quadril rola sobre as mãos
+			hrot = Vector3(0.2 * enc, -0.35 * enc, 0.45 * enc)
+			pe_e = Vector3(lerpf(0.13, -0.08, enc), 0.135 + 0.52 * enc, 0.22 * enc + 0.1 * pouso)
+			pe_d = Vector3(lerpf(-0.13, -0.36, enc), 0.135 + 0.4 * enc, 0.05 * enc - 0.08 * pouso)
+			polo_perna = Vector3(-0.5 * enc, 0.3, 1.0)
 	elif sliding:
 		# deslize: perna da frente esticada, a de trás dobrada por baixo, tronco para trás
 		hp = Vector3(0, 0.36, -0.05)
@@ -445,6 +473,18 @@ func atualizar(dt: float) -> void:
 		alvo_d = G[HIPS] * Vector3(-0.5, 0.55, -0.05)
 		polo_e = G[HIPS] * Vector3(0.4, 0.4, -0.5)
 		polo_d = G[HIPS] * Vector3(-0.4, 0.4, -0.5)
+	elif vault >= 0.0:
+		# mãos plantadas no topo do obstáculo (ponto real), soltando na descida
+		var m_e := vault_mao + Vector3(0.2, 0.0, 0.0)
+		var m_d := vault_mao + Vector3(-0.2, 0.0, 0.0)
+		alvo_e = solto[0].lerp(m_e, _vault_apoio)
+		alvo_d = solto[1].lerp(m_d, _vault_apoio)
+		polo_e = ombro_e + G[SPINE2].basis * Vector3(0.45, -0.1, -0.5)
+		polo_d = ombro_d + G[SPINE2].basis * Vector3(-0.45, -0.1, -0.5)
+		if _vault_apoio > 0.35:
+			livre_e = false
+			livre_d = false
+		arma_visivel = false
 	elif state == Actor.State.SKYDIVE:
 		# de barriga: braços abertos em "W"; no mergulho, colados ao corpo apontando para trás
 		var bal := sin(_t * 2.2) * 0.04
@@ -452,6 +492,10 @@ func atualizar(dt: float) -> void:
 		var aberto_d := Vector3(-0.55, 0.22 - bal, -0.02)
 		var colado_e := Vector3(0.2, -0.45, -0.1)
 		var colado_d := Vector3(-0.2, -0.45, -0.1)
+		# planando: braços abertos varridos para trás, como asas
+		var asa := clampf(vel_local.z / 17.0, 0.0, 1.0) * (1.0 - mergulho)
+		aberto_e = aberto_e.lerp(Vector3(0.5, -0.12, -0.12), asa)
+		aberto_d = aberto_d.lerp(Vector3(-0.5, -0.12, -0.12), asa)
 		alvo_e = G[SPINE2] * aberto_e.lerp(colado_e, mergulho)
 		alvo_d = G[SPINE2] * aberto_d.lerp(colado_d, mergulho)
 		polo_e = G[SPINE2] * Vector3(0.3, -0.2, -0.4).lerp(Vector3(0.5, 0.0, -0.2), mergulho)

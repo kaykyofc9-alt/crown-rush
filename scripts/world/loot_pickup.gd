@@ -41,6 +41,7 @@ func label() -> String:
 	return "Item"
 
 func _build() -> void:
+	set_process(false)
 	_t = randf() * 10.0
 	_spin = Node3D.new()
 	add_child(_spin)
@@ -99,7 +100,62 @@ static func _mat_feixe(rc: Color) -> StandardMaterial3D:
 		_mats_feixe[k] = fm
 	return _mats_feixe[k]
 
+# ---------------------------------------------------------------- voo ao ser derrubado
+## Loot de quem foi eliminado: sai do corpo num arco, quica e para no lugar final (o nó já
+## está registrado na posição final; aqui só a animação). Dá para pegar depois que assenta.
+var _voo_t := -1.0
+var _voo_de := Vector3.ZERO
+var _voo_para := Vector3.ZERO
+var _voo_dur := 0.6
+var _voo_alt := 1.4
+var _voo_atraso := 0.0
+
+func voar(origem: Vector3, atraso: float) -> void:
+	_voo_para = global_position
+	_voo_de = origem
+	_voo_atraso = atraso
+	_voo_t = 0.0
+	var dist := Vector2(_voo_para.x - origem.x, _voo_para.z - origem.z).length()
+	_voo_dur = 0.45 + dist * 0.09
+	_voo_alt = 0.9 + dist * 0.35 + randf() * 0.4
+	global_position = origem
+	scale = Vector3.ONE * 0.4
+	set_process(true)
+
+func em_voo() -> bool:
+	return _voo_t >= 0.0
+
+func _process(delta: float) -> void:
+	if _voo_t < 0.0:
+		set_process(false)
+		return
+	if _voo_atraso > 0.0:
+		_voo_atraso -= delta
+		return
+	_voo_t += delta
+	var dur_quique := 0.28
+	var k := clampf(_voo_t / _voo_dur, 0.0, 1.0)
+	var p := _voo_de.lerp(_voo_para, k)
+	p.y += _voo_alt * 4.0 * k * (1.0 - k)
+	if k >= 1.0:
+		# quique pequeno no chão
+		var q := clampf((_voo_t - _voo_dur) / dur_quique, 0.0, 1.0)
+		p = _voo_para + Vector3(0, 0.22 * 4.0 * q * (1.0 - q), 0)
+		if q >= 1.0:
+			global_position = _voo_para
+			scale = Vector3.ONE
+			_spin.rotation = Vector3(0, _spin.rotation.y, 0)
+			_voo_t = -1.0
+			set_process(false)
+			return
+	global_position = p
+	scale = Vector3.ONE * lerpf(0.4, 1.0, minf(k * 2.0, 1.0))
+	# gira tombando no ar
+	_spin.rotation = Vector3(sin(_voo_t * 9.0) * 0.6 * (1.0 - k), _voo_t * 10.0, cos(_voo_t * 7.0) * 0.4 * (1.0 - k))
+
 func animate(delta: float) -> void:
+	if _voo_t >= 0.0:
+		return
 	_t += delta
 	_spin.rotation.y = _t * 1.5
 	_spin.position.y = sin(_t * 2.0) * 0.05

@@ -86,7 +86,8 @@ func _process(delta: float) -> void:
 			_aim_toggle = not _aim_toggle
 		if touch.pressed("shoulder"):
 			rig.shoulder = -rig.shoulder
-		inp.dive = inp.move.y > 0.8
+		# mergulho só pelo botão de correr; o analógico para frente plana para frente
+		inp.dive = false
 		if touch.pressed("slot_m") or touch.pressed("hot0"):
 			inp.switch_to = -1
 		# segurar o botão da picareta: puxa a picareta e minera sem parar

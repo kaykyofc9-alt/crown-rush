@@ -11,6 +11,7 @@ var _shots_dir := ""
 var _shot_times := [6.0, 30.0, 70.0, 110.0, 140.0, 170.0]
 var _frames := 0
 var _min_fps := 9999.0
+var _ultimo_aviso := -9.0
 
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -34,7 +35,11 @@ func _process(delta: float) -> void:
 	_t += delta / Engine.time_scale * Engine.time_scale
 	_frames += 1
 	if _t > 5.0:
-		_min_fps = minf(_min_fps, Engine.get_frames_per_second())
+		var f := Engine.get_frames_per_second()
+		if f < 45.0 and _t - _ultimo_aviso > 1.0:
+			_ultimo_aviso = _t
+			print("FPS_BAIXO t=%.1f fps=%d vivos=%d estado=%d" % [_t, f, _match.alive_count if is_instance_valid(_match) else -1, _match.player.state if is_instance_valid(_match) else -1])
+		_min_fps = minf(_min_fps, f)
 	if _shots_dir != "" and _shot_times.size() > 0 and _t >= _shot_times[0]:
 		_shot_times.pop_front()
 		await RenderingServer.frame_post_draw

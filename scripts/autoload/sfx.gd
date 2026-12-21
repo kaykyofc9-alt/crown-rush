@@ -101,6 +101,10 @@ func _sintetizar_tudo() -> void:
 	st["vento"] = _vento_laco()
 	st["tecido"] = _tecido_laco()
 	st["paraquedas"] = _paraquedas()
+	st["drone"] = _drone_laco()
+	st["drone_sai"] = _drone_sai()
+	st["alma"] = _alma()
+	st["espalhar"] = _espalhar()
 	call_deferred("_entregar", st, va)
 
 func _entregar(st: Dictionary, va: Dictionary) -> void:
@@ -545,4 +549,92 @@ func _paraquedas() -> AudioStreamWAV:
 		var estouro := lp * 3.0 * exp(-maxf(t - 0.18, 0.0) * 9.0) * (1.0 if t > 0.18 else 0.0)
 		var tranco := sin(t * TAU * (70.0 - t * 30.0)) * exp(-maxf(t - 0.2, 0.0) * 7.0) * (1.0 if t > 0.2 else 0.0)
 		s[i] = tanh((ziper + estouro + tranco) * 1.3) * 0.8
+	return _make(s)
+
+# ---------------------------------------------------------------- drone coletor
+## Zumbido do drone: 4 hélices levemente desafinadas (batimento), com o "picotado" das pás
+## e um chiado de ar filtrado. Laço de 2 s.
+func _drone_laco() -> AudioStreamWAV:
+	var n := int(RATE * 2.0)
+	var rz := _ruido(n, 91)
+	var ar := _passa_faixa(rz, 2400.0, 0.8, RATE)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var fs := [186.0, 191.0, 197.0, 183.5]
+	var fase := [0.0, 0.0, 0.0, 0.0]
+	for i in n:
+		var t := float(i) / RATE
+		var v := 0.0
+		for k in 4:
+			fase[k] += float(fs[k]) / RATE
+			var ph: float = fmod(fase[k], 1.0)
+			# dente de serra suavizado (motor) + pás picotando o ar (2 pás por volta)
+			var serra := ph * 2.0 - 1.0
+			var pa := 0.55 + 0.45 * absf(sin(ph * PI * 2.0))
+			v += (serra * 0.18 + sin(ph * TAU * 2.0) * 0.12) * pa
+		var corpo := tanh(v * 1.4) * 0.45
+		s[i] = corpo + ar[i] * 0.16 * (0.8 + 0.2 * sin(t * TAU * 6.0))
+	return _laco(s, int(RATE * 0.25))
+
+## Drone indo embora: rotação subindo (pitch sobe) e sopro de ar se afastando.
+func _drone_sai() -> AudioStreamWAV:
+	var n := int(RATE * 1.3)
+	var rz := _ruido(n, 92)
+	var bp := _passa_faixa(rz, 1500.0, 1.2, RATE)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var fase := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		var f := 190.0 + 260.0 * t * t
+		fase += f / RATE
+		var ph := fmod(fase, 1.0)
+		var env := minf(t * 12.0, 1.0) * exp(-t * 2.2)
+		s[i] = ((ph * 2.0 - 1.0) * 0.25 * (0.6 + 0.4 * absf(sin(ph * TAU))) + bp[i] * 0.4) * env
+	return _make(s)
+
+## Alma coletada: brilho etéreo subindo (sinos com parciais inarmônicos) e um "sugar" de ar.
+func _alma() -> AudioStreamWAV:
+	var n := int(RATE * 1.4)
+	var rz := _ruido(n, 93)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var lp := 0.0
+	var notas := [587.0, 880.0, 1175.0, 1760.0]
+	for i in n:
+		var t := float(i) / RATE
+		var v := 0.0
+		for k in notas.size():
+			var t0 := k * 0.07
+			if t < t0:
+				continue
+			var tt := t - t0
+			var f: float = notas[k] * (1.0 + tt * 0.06)
+			var e := minf(tt * 60.0, 1.0) * exp(-tt * 3.2)
+			v += (sin(tt * TAU * f) + 0.35 * sin(tt * TAU * f * 2.76) + 0.15 * sin(tt * TAU * f * 5.4)) * e * 0.14
+		# sucção: ruído que cresce e corta seco quando a alma entra
+		lp += (rz[i] - lp) * (0.05 + 0.3 * minf(t / 0.35, 1.0))
+		var suga := lp * 0.35 * smoothstep(0.0, 0.3, t) * (1.0 if t < 0.36 else exp(-(t - 0.36) * 30.0))
+		s[i] = v + suga
+	return _make(s)
+
+## Loot espalhando: estouro abafado + itens batendo no chão (metal, plástico) em sequência.
+func _espalhar() -> AudioStreamWAV:
+	var n := int(RATE * 1.1)
+	var rz := _ruido(n, 94)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var lp := 0.0
+	var batidas := [[0.32, 2300.0, 0.5], [0.4, 3100.0, 0.35], [0.47, 1700.0, 0.45], [0.55, 2700.0, 0.3], [0.66, 1900.0, 0.25], [0.78, 3400.0, 0.18]]
+	for i in n:
+		var t := float(i) / RATE
+		lp += (rz[i] - lp) * 0.12
+		var v := lp * 1.1 * exp(-t * 26.0) + sin(t * TAU * (120.0 - t * 200.0)) * 0.35 * exp(-t * 20.0)
+		for b in batidas:
+			var tt: float = t - float(b[0])
+			if tt < 0.0 or tt > 0.2:
+				continue
+			var f: float = b[1]
+			v += (sin(tt * TAU * f) + 0.5 * sin(tt * TAU * f * 1.53) + rz[i] * 0.4) * float(b[2]) * exp(-tt * 45.0)
+		s[i] = v * 0.6
 	return _make(s)
