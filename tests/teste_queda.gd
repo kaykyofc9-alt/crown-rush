@@ -22,8 +22,9 @@ func _ready() -> void:
 	print("NUVENS vis=%d camada=%.0f jogador_y=%.0f nuvem0=%s" % [vis, m.efeito_queda._camada_y, p.global_position.y, m.efeito_queda._nuvens[0].global_position])
 	await _foto(pasta + "/queda_barriga.png")
 	p.input.dive = true
+	p.input.move = Vector2(0, 1)
 	await get_tree().create_timer(3.5).timeout
-	print("QUEDA vel_y=%.1f mergulho=%.2f" % [p.velocity.y, p.mergulho])
+	print("QUEDA vel_y=%.1f mergulho=%.2f vel_frente=%.1f" % [p.velocity.y, p.mergulho, Vector2(p.velocity.x, p.velocity.z).length()])
 	await _foto(pasta + "/queda_mergulho.png")
 	for i in 600:
 		await get_tree().physics_frame

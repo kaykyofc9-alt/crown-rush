@@ -188,12 +188,14 @@ func _sky_move(delta: float) -> void:
 	if state == State.SKYDIVE:
 		var quer := 1.0 if (input.dive or input.sprint) else 0.0
 		mergulho = move_toward(mergulho, quer, delta * 1.6)
-		# mergulhando: cai muito mais rápido e avança menos para os lados
+		# mergulhando: cai muito mais rápido E continua viajando para onde o analógico aponta
+		# (mergulho em flecha: mais rápido para frente também, e responde mais rápido)
 		var fall := lerpf(movement.skydive_fall, movement.skydive_dive_fall, mergulho)
-		speed *= lerpf(1.0, 0.55, mergulho)
+		speed *= lerpf(1.0, 1.3, mergulho)
+		var virar := movement.skydive_steer * lerpf(1.0, 1.6, mergulho)
 		var target := dir * speed
-		velocity.x = move_toward(velocity.x, target.x, movement.skydive_steer * delta)
-		velocity.z = move_toward(velocity.z, target.z, movement.skydive_steer * delta)
+		velocity.x = move_toward(velocity.x, target.x, virar * delta)
+		velocity.z = move_toward(velocity.z, target.z, virar * delta)
 		# acelera até a terminal; se estiver acima dela (saiu do mergulho), o ar freia
 		var acc := movement.skydive_accel if -velocity.y < fall else movement.skydive_accel * 1.5
 		velocity.y = move_toward(velocity.y, -fall, acc * delta)
