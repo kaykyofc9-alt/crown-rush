@@ -38,6 +38,18 @@ const POSES := [
 	["segurando kit", {"segurando": "medkit"}],
 	["segurando energético", {"segurando": "shield"}],
 	["kit médico", {"usando": "medkit"}],
+	["corrida 0", {"speed": 7.8, "fase": 0.0}],
+	["corrida 1/6", {"speed": 7.8, "fase": 0.166}],
+	["corrida 2/6", {"speed": 7.8, "fase": 0.333}],
+	["corrida 3/6", {"speed": 7.8, "fase": 0.5}],
+	["corrida 4/6", {"speed": 7.8, "fase": 0.666}],
+	["corrida 5/6", {"speed": 7.8, "fase": 0.833}],
+	["andar 0", {"speed": 1.6, "fase": 0.0}],
+	["andar 1/4", {"speed": 1.6, "fase": 0.25}],
+	["andar 2/4", {"speed": 1.6, "fase": 0.5}],
+	["andar 3/4", {"speed": 1.6, "fase": 0.75}],
+	["parado", {}],
+	["agachado s/arma", {"stance": 1}],
 ]
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -102,6 +114,7 @@ func _ready() -> void:
 			cv.recarga = p.get("recarga", -1.0)
 			if cv.rig and p.has("fase"):
 				cv.rig._fase = p.fase - 0.01
+				cv.rig._mx_fase = p.fase
 			if cv.rig and p.has("golpe"):
 				cv.rig._golpe = p.golpe + 2.4 / 60.0
 			if cv.rig and p.has("t"):

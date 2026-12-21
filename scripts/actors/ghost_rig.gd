@@ -93,6 +93,23 @@ var _corpo_rot := 0.0             # rotação do corpo inteiro (deitado/queda li
 var _corpo_vira := 0.0            # 0 = de bruços, 1 = de costas (morte)
 
 var arma_global := Transform3D.IDENTITY   # para o CharacterVisual posicionar a arma
+
+# ---------------------------------------------------------------- camada Mixamo
+## Clipes do Mixamo (baixados pelo usuário) convertidos para este esqueleto por
+## tools/mixamo/converter_mixamo.gd. Entram por cima da animação procedural: quadril,
+## pernas e tronco em pé; braços só com as mãos livres. Armas, deslize, pulo de obstáculo,
+## queda livre, planador, deitado e morte continuam procedurais.
+## Backup da versão só procedural: tag git "animacoes-procedurais".
+const MIXAMO_ATIVO := true
+const PASTA_MIXAMO := "res://assets/ghost/mixamo/"
+static var _clipes := {}
+var _w_mx := 0.0                  # peso da camada Mixamo (0..1, suavizado)
+var _w_mx_bracos := 0.0           # peso nos braços (só mãos livres)
+var _mx: Array = []               # 22 rotações globais (Quaternion) do quadro
+var _mx_tmp: Array = []
+var _mx_quadril := Vector3(0, 0.97, 0)
+var _mx_fase := 0.0               # fase normalizada da locomoção (0..1)
+var _mx_t := 0.0                  # tempo dos clipes parados
 var arma_visivel := true
 
 func montar(bot: bool, cor_roupa: Color, padrao: bool) -> void:
@@ -381,6 +398,15 @@ func atualizar(dt: float) -> void:
 			cab.x = 0.42
 			col.x += 0.1
 
+	# camada Mixamo: em pé no chão, fora dos estados especiais
+	var agach_mx := stance == Actor.Stance.CROUCH
+	var quer_mx := MIXAMO_ATIVO and alive and state == Actor.State.GROUND and (on_floor or _ar < 0.12) \
+		and not sliding and vault < 0.0 and stance != Actor.Stance.PRONE \
+		and not (agach_mx and speed > 0.3) and (_emote == "" or _emote == "emote_vitoria")
+	if quer_mx:
+		quer_mx = _mx_amostrar(dt, agach_mx, md)
+	_w_mx = move_toward(_w_mx, 1.0 if quer_mx else 0.0, dt * (5.0 if quer_mx else 9.0))
+
 	# lobby: emotes
 	var emote_maos := []
 	if _emote != "":
@@ -421,6 +447,10 @@ func atualizar(dt: float) -> void:
 		if not alive:
 			alt = 0.16
 		hip_pos = Vector3(_hp.x, lerpf(_hp.y, alt, _corpo_rot), _hp.z)
+	if _w_mx > 0.001:
+		var hm := _mx_quadril + Vector3(0, -_queda * 0.22 - (golpe[4] as float), 0)
+		hip_pos = hip_pos.lerp(hm, _w_mx)
+		hip_b = Basis(hip_b.get_rotation_quaternion().slerp(_mx[HIPS] as Quaternion, _w_mx))
 	G[HIPS] = Transform3D(hip_b, hip_pos)
 	_pose(HIPS, G[HIPS].basis)
 	skel.set_bone_pose_position(HIPS, hip_pos)
@@ -443,14 +473,19 @@ func atualizar(dt: float) -> void:
 	if arma >= 0 and arma_vis and arma != WeaponData.Kind.PISTOL and arma != WeaponData.Kind.MELEE and not uma_mao and not deitado and state == Actor.State.GROUND and alive:
 		torcao = -0.42 * (1.0 - _lado * 0.7)
 	var g_tor: float = golpe[2]
-	_fk(SPINE, Basis.from_euler(Vector3(c.x * 0.35 + aim_pitch * 0.33 + resp2, c.y * 0.3 + g_tor * 0.3, c.z * 0.35)))
-	_fk(SPINE1, Basis.from_euler(Vector3(c.x * 0.35 + aim_pitch * 0.33, c.y * 0.35 + g_tor * 0.35, c.z * 0.35)))
-	_fk(SPINE2, Basis.from_euler(Vector3(c.x * 0.3 + aim_pitch * 0.34 - _recuo * 0.04, c.y * 0.35 + torcao + g_tor * 0.35, c.z * 0.3)))
+	_fk_mx(SPINE, Basis.from_euler(Vector3(c.x * 0.35 + aim_pitch * 0.33 + resp2, c.y * 0.3 + g_tor * 0.3, c.z * 0.35)),
+		Basis.from_euler(Vector3(aim_pitch * 0.33 + (golpe[3] as float) * 0.35, g_tor * 0.3, 0)))
+	_fk_mx(SPINE1, Basis.from_euler(Vector3(c.x * 0.35 + aim_pitch * 0.33, c.y * 0.35 + g_tor * 0.35, c.z * 0.35)),
+		Basis.from_euler(Vector3(aim_pitch * 0.33 + (golpe[3] as float) * 0.35, g_tor * 0.35, 0)))
+	_fk_mx(SPINE2, Basis.from_euler(Vector3(c.x * 0.3 + aim_pitch * 0.34 - _recuo * 0.04, c.y * 0.35 + torcao + g_tor * 0.35, c.z * 0.3)),
+		Basis.from_euler(Vector3(aim_pitch * 0.34 - _recuo * 0.04 + (golpe[3] as float) * 0.3, torcao + g_tor * 0.35, 0)))
 	var cabeca := _cabeca
 	if deitado and alive:
 		cabeca = Vector3(-0.55 * _corpo_rot - pitch * 0.3, 0, 0)
-	_fk(NECK, Basis.from_euler(Vector3(cabeca.x * 0.4, cabeca.y * 0.4 - (torcao + g_tor) * 0.5, cabeca.z * 0.4)))
-	_fk(HEAD, Basis.from_euler(Vector3(cabeca.x * 0.6, cabeca.y * 0.6 - (torcao + g_tor) * 0.5, cabeca.z * 0.6)))
+	_fk_mx(NECK, Basis.from_euler(Vector3(cabeca.x * 0.4, cabeca.y * 0.4 - (torcao + g_tor) * 0.5, cabeca.z * 0.4)),
+		Basis.from_euler(Vector3(-pitch * 0.12, -(torcao + g_tor) * 0.5, 0)))
+	_fk_mx(HEAD, Basis.from_euler(Vector3(cabeca.x * 0.6, cabeca.y * 0.6 - (torcao + g_tor) * 0.5, cabeca.z * 0.6)),
+		Basis.from_euler(Vector3(-pitch * 0.18, -(torcao + g_tor) * 0.5, 0)))
 
 	# --- arma e alvos das mãos -------------------------------------------
 	var alvo_e := Vector3.ZERO
@@ -631,6 +666,8 @@ func atualizar(dt: float) -> void:
 		_global(f, pe_b)
 		_fk(f + 1, Basis(Vector3.RIGHT, -0.3 * clampf(((_pe[lado] as Vector3).y - 0.135) / 0.1, 0.0, 1.0)) if not deitado else Basis())
 
+	_mx_cadeia([L_UP, L_LEG, L_FOOT, L_TOE, R_UP, R_LEG, R_FOOT, R_TOE], _w_mx)
+
 	# --- braços (IK) -------------------------------------------------------
 	_ik(L_ARM, L_FORE, L_HAND, _mao[0], polo_e, Vector3(0, -1, 0), palma_e)
 	_ik(R_ARM, R_FORE, R_HAND, _mao[1], polo_d, Vector3(0, 1, 0), palma_d)
@@ -640,8 +677,103 @@ func atualizar(dt: float) -> void:
 		# mão direita segue a arma (empunhadura) — dobra o punho, não o antebraço
 		var dedos := _arma_xf.basis * Vector3(0, -0.45, 1.0)
 		_global(R_HAND, _alinhar(G[R_FORE].basis, Vector3(-1, 0, 0), dedos, 0.5 * (1.0 - palma_d / PALMA)))
+	var maos_livres := item == "" and emote_maos.is_empty() and (arma < 0 or not arma_vis) and alive
+	_w_mx_bracos = move_toward(_w_mx_bracos, _w_mx if maos_livres else 0.0, dt * 8.0)
+	if _emote == "emote_vitoria" and _w_mx > 0.0:
+		_w_mx_bracos = _w_mx
+	_mx_cadeia([L_SH, L_ARM, L_FORE, L_HAND, R_SH, R_ARM, R_FORE, R_HAND], _w_mx_bracos)
 	arma_global = _arma_xf
 	_atualizar_props(item, gole)
+
+static func _clipe(nome: String) -> ClipeMixamo:
+	if not _clipes.has(nome):
+		var c: ClipeMixamo = null
+		if ResourceLoader.exists(PASTA_MIXAMO + nome + ".res"):
+			c = load(PASTA_MIXAMO + nome + ".res") as ClipeMixamo
+		_clipes[nome] = c
+	return _clipes[nome]
+
+## Soma um clipe (no tempo t) ao acumulado com peso w. "acc" guarda o peso já somado.
+func _mx_somar(nome: String, t: float, w: float, acc: float) -> float:
+	if w <= 0.001:
+		return acc
+	var c := _clipe(nome)
+	if c == null:
+		return acc
+	var hq := c.amostrar(t, _mx_tmp)
+	var total := acc + w
+	var u := w / total
+	if acc <= 0.0:
+		for i in 22:
+			_mx[i] = _mx_tmp[i]
+		_mx_quadril = hq
+	else:
+		for i in 22:
+			var a: Quaternion = _mx[i]
+			var b: Quaternion = _mx_tmp[i]
+			if a.dot(b) < 0.0:
+				b = -b
+			_mx[i] = a.slerp(b, u)
+		_mx_quadril = _mx_quadril.lerp(hq, u)
+	return total
+
+## Monta a pose Mixamo do quadro conforme velocidade e direção. Devolve false se não há clipe.
+func _mx_amostrar(dt: float, agach: bool, md: Vector3) -> bool:
+	if _mx.is_empty():
+		_mx.resize(22)
+		_mx_tmp.resize(22)
+	_mx_t += dt
+	var acc := 0.0
+	if _emote == "emote_vitoria" and _clipe("vitoria") != null:
+		acc = _mx_somar("vitoria", _emote_t, 1.0, 0.0)
+		return acc > 0.0
+	if agach:
+		acc = _mx_somar("agachado", _mx_t, 1.0, 0.0)
+		return acc > 0.0
+	var spd := speed
+	var ciclo_andar := 1.63
+	var ciclo_correr := 2.57
+	var w_corre := smoothstep(2.6, 4.6, spd)
+	var dist_ciclo := lerpf(ciclo_andar, ciclo_correr, w_corre)
+	if spd > 0.05:
+		_mx_fase = fposmod(_mx_fase + dt * spd / dist_ciclo, 1.0)
+	var w_parado := 1.0 - smoothstep(0.15, 0.9, spd)
+	acc = _mx_somar("parado", _mx_t, w_parado, acc)
+	var w_mov := 1.0 - w_parado
+	if w_mov > 0.001:
+		var d := md if md.length() > 0.1 else Vector3.BACK
+		var wf := maxf(d.z, 0.0)
+		var wb := maxf(-d.z, 0.0)
+		var wl := maxf(d.x, 0.0)
+		var wr := maxf(-d.x, 0.0)
+		var soma := maxf(wf + wb + wl + wr, 0.001)
+		var lista := [
+			["andar", wf * (1.0 - w_corre)], ["correr", wf * w_corre],
+			["andar_tras", wb * (1.0 - w_corre)], ["correr_tras", wb * w_corre],
+			["andar_esq", wl], ["andar_dir", wr]]
+		for par: Array in lista:
+			var nome: String = par[0]
+			var c := _clipe(nome)
+			if c != null:
+				acc = _mx_somar(nome, _mx_fase * c.duracao(), w_mov * float(par[1]) / soma, acc)
+	return acc > 0.0
+
+## FK com a camada Mixamo: mistura a rotação local procedural com a do clipe (+ ajuste "extra").
+func _fk_mx(i: int, local_proc: Basis, extra: Basis) -> void:
+	if _w_mx <= 0.001:
+		_fk(i, local_proc)
+		return
+	var lm := (G[_pai[i]].basis.inverse() * Basis(_mx[i] as Quaternion)) * extra
+	var q := local_proc.get_rotation_quaternion().slerp(lm.get_rotation_quaternion(), _w_mx)
+	_fk(i, Basis(q))
+
+## Sobrescreve uma cadeia de ossos (globais) com o clipe, com peso w.
+func _mx_cadeia(ossos: Array, w: float) -> void:
+	if w <= 0.001:
+		return
+	for i: int in ossos:
+		var q := G[i].basis.get_rotation_quaternion().slerp(_mx[i] as Quaternion, w)
+		_global(i, Basis(q))
 
 ## Braços soltos: balançam ao contrário das pernas; correndo, cotovelos dobrados
 ## "bombeando"; no ar, abrem para os lados. Devolve [mão e, mão d, polo e, polo d].
