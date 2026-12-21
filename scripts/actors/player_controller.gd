@@ -24,6 +24,12 @@ func setup(p_actor: Actor, p_rig: CameraRig, p_touch: TouchControls, p_arena: No
 func _unhandled_input(event: InputEvent) -> void:
 	if Settings.is_touch():
 		return
+	if event is InputEventKey and event.pressed and not event.echo and actor != null:
+		match event.keycode:
+			KEY_5:
+				actor.input.switch_to = Inventory.KIT
+			KEY_6:
+				actor.input.switch_to = Inventory.ENERGETICO
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		_mouse_look += event.relative
 	if event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not get_tree().paused:
@@ -51,7 +57,8 @@ func _process(delta: float) -> void:
 		# Piloto automático (testes): a câmera só acompanha o bot.
 		rig.yaw = lerp_angle(rig.yaw, actor.yaw, clampf(delta * 6.0, 0.0, 1.0))
 		rig.pitch = lerpf(rig.pitch, clampf(actor.pitch, -0.5, 0.4) - 0.1, clampf(delta * 4.0, 0.0, 1.0))
-		rig.zoom = actor.inventory.held().data.zoom
+		var weapon := actor.inventory.held()
+		rig.zoom = weapon.data.zoom if weapon else 1.0
 		rig.scoped = false
 		return
 	var inp := actor.input
@@ -77,8 +84,6 @@ func _process(delta: float) -> void:
 			inp.slide_pressed = true
 		if touch.pressed("reload"):
 			inp.reload_pressed = true
-		if touch.pressed("heal"):
-			inp.heal_pressed = true
 		if touch.pressed("swap"):
 			actor.swap_with_nearest()
 		if touch.pressed("weapon"):
@@ -92,15 +97,15 @@ func _process(delta: float) -> void:
 		if touch.pressed("slot_m") or touch.pressed("hot0"):
 			inp.switch_to = -1
 		# segurar o botão da picareta: puxa a picareta e minera sem parar
-		if touch.is_down("slot_m") and actor.inventory.held().is_melee():
+		if touch.is_down("slot_m") and actor.inventory.current == -1:
 			inp.fire = true
 		for i in 3:
 			if touch.pressed("hot%d" % (i + 1)):
 				inp.switch_to = i
-		if touch.pressed("hot4"):
-			inp.heal_pressed = true
+		if touch.pressed("hot4") or touch.pressed("heal"):
+			inp.switch_to = Inventory.KIT
 		if touch.pressed("hot5"):
-			actor.start_use("shield")
+			inp.switch_to = Inventory.ENERGETICO
 		inp.aim = _aim_toggle
 	else:
 		look = _mouse_look
@@ -126,7 +131,7 @@ func _process(delta: float) -> void:
 		if Input.is_action_just_pressed("reload"):
 			inp.reload_pressed = true
 		if Input.is_action_just_pressed("heal"):
-			inp.heal_pressed = true
+			inp.switch_to = Inventory.KIT
 		if Input.is_action_just_pressed("interact"):
 			actor.swap_with_nearest()
 		if Input.is_action_just_pressed("shoulder"):
@@ -137,7 +142,7 @@ func _process(delta: float) -> void:
 		if Input.is_action_just_pressed("slot_melee"):
 			inp.switch_to = -1
 		if Input.is_action_pressed("attack_pickaxe"):
-			if actor.inventory.held().is_melee():
+			if actor.inventory.current == -1:
 				inp.fire = true
 			else:
 				inp.switch_to = -1
@@ -155,7 +160,8 @@ func _process(delta: float) -> void:
 		var gs := Settings.sens_giro * (Settings.sens_mira(rig.zoom) / maxf(rig.zoom, 1.0) if actor.aiming else 1.0)
 		dx += rad_to_deg(-g.y * delta) * gs
 		dy += rad_to_deg(-g.x * delta) * gs
-	if touch_mode and not giro_on and Settings.mira_assistida and Settings.aim_assist > 0.0:
+	var held := actor.inventory.held()
+	if held and touch_mode and not giro_on and Settings.mira_assistida and Settings.aim_assist > 0.0:
 		var t := _assist_target()
 		if t != null:
 			# Desacelera o giro em cima do alvo e puxa de leve quando atira.
@@ -169,9 +175,8 @@ func _process(delta: float) -> void:
 		rig.yaw = actor.yaw
 	rig.add_look(dx, dy)
 
-	var held := actor.inventory.held()
-	rig.zoom = held.data.zoom
-	rig.scoped = held.data.scope_overlay
+	rig.zoom = held.data.zoom if held else 1.0
+	rig.scoped = held != null and held.data.scope_overlay
 	rig.sprint_fov = actor.is_sprinting()
 	actor.yaw = rig.yaw
 	actor.pitch = rig.pitch

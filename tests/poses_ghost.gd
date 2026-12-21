@@ -1,11 +1,11 @@
 extends Node3D
 ## Fotos do Ghost (esqueleto próprio) em várias poses, em grade, para conferir deformação.
-## Uso: godot --path . res://tests/poses_ghost.tscn -- saida.png [frente|lado]
+## Uso: godot --path . res://tests/poses_ghost.tscn -- saida.png [frente|lado] [parte] (2 = picareta, 5 = corrida e itens)
 const POSES := [
 	["lobby", {"lobby": true}],
 	["parado arma", {"arma": "faisca_ar"}],
 	["mirando", {"arma": "faisca_ar", "aiming": true, "pitch": 0.25}],
-	["correndo s/arma", {"speed": 7.8, "fase": 0.3}],
+	["energético", {"usando": "shield", "t": 0.6}],
 	["correndo", {"speed": 7.8, "arma": "faisca_ar", "fase": 0.3}],
 	["agachado", {"arma": "faisca_ar", "stance": 1}],
 	["deitado", {"arma": "faisca_ar", "stance": 2}],
@@ -14,12 +14,12 @@ const POSES := [
 	["pulo caindo", {"on_floor": false, "vel_y": -7.0}],
 	["pulo arma", {"arma": "faisca_ar", "on_floor": false, "vel_y": 5.0}],
 	["deslizando", {"sliding": true, "speed": 6.0, "arma": "rojao"}],
-	["picareta prepara", {"arma": "martelo", "golpe": 0.82}],
-	["picareta meio", {"arma": "martelo", "golpe": 0.7}],
-	["picareta impacto", {"arma": "martelo", "golpe": 0.6}],
+	["picareta parado", {"arma": "martelo"}],
+	["picareta andando", {"arma": "martelo", "speed": 4.0, "fase": 0.3}],
 	["picareta correndo", {"arma": "martelo", "speed": 7.8, "fase": 0.2}],
-	["kit medico", {"usando": "medkit"}],
-	["energetico", {"usando": "shield", "t": 0.6}],
+	["picareta golpe 2 mãos\npreparo", {"arma": "martelo", "golpe": 0.82}],
+	["picareta golpe 2 mãos\narco", {"arma": "martelo", "golpe": 0.72}],
+	["picareta golpe 2 mãos\nimpacto", {"arma": "martelo", "golpe": 0.62}],
 	["pistola", {"arma": "rojao"}],
 	["pistola mira", {"arma": "rojao", "aiming": true}],
 	["smg andando", {"arma": "vespa_smg", "speed": 4.0, "fase": 0.2}],
@@ -32,6 +32,12 @@ const POSES := [
 	["meio mergulho", {"state": 1, "mergulho": 0.5, "vel_y": -25.0}],
 	["paraquedas curva", {"state": 2, "vx": 7.0}],
 	["paraquedas 2", {"state": 2}],
+	["pistola correndo", {"arma": "rojao", "speed": 7.8, "fase": 0.35}],
+	["smg correndo", {"arma": "vespa_smg", "speed": 7.8, "fase": 0.76}],
+	["mãos vazias correndo", {"speed": 7.8, "fase": 0.35}],
+	["segurando kit", {"segurando": "medkit"}],
+	["segurando energético", {"segurando": "shield"}],
+	["kit médico", {"usando": "medkit"}],
 ]
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -78,8 +84,8 @@ func _ready() -> void:
 			cv.set_weapon(armas[p.arma])
 		var l := Label3D.new()
 		l.text = poses[i][0]
-		l.font_size = 48
-		l.position = cv.position + Vector3(0, 2.05, 0)
+		l.font_size = 23 if parte >= 0 else 48
+		l.position = cv.position + Vector3(0, 2.6 if parte == 2 else 2.05, 0)
 		add_child(l)
 		vis.append(cv)
 	for passo in 90:
@@ -91,6 +97,7 @@ func _ready() -> void:
 			cv.mergulho = p.get("mergulho", 0.0)
 			cv.vel_y = p.get("vel_y", 0.0)
 			cv.sliding = p.get("sliding", false)
+			cv.segurando = p.get("segurando", "")
 			cv.usando = p.get("usando", "")
 			cv.recarga = p.get("recarga", -1.0)
 			if cv.rig and p.has("fase"):
@@ -109,11 +116,11 @@ func _ready() -> void:
 		cam.look_at(Vector3(5.6, 0.2, -1.3))
 	else:
 		cam.projection = Camera3D.PROJECTION_ORTHOGONAL
-		cam.size = 4.1
+		cam.size = 4.95 if lado else 4.8
 		var cx := 1.4 * 2.5
-		var d := Vector3(4, 1.6, 6).normalized() if not lado else Vector3(0, 0.3, 6).normalized()
+		var d := Vector3(1.6, 0.6, 6).normalized() if not lado else Vector3(0, 0.3, 6).normalized()
 		add_child(cam)
-		var cy := 0.95
+		var cy := 1.2 if parte == 2 else 0.95
 		if args.size() > 4:
 			# zoom opcional (ex.: paraquedas): tamanho da câmera e centro mais alto
 			cam.size = float(args[4])
@@ -124,4 +131,8 @@ func _ready() -> void:
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png(out)
-	get_tree().quit()
+	# Aguarda a síntese assíncrona antes de liberar o autoload de áudio.
+	var limite := Time.get_ticks_msec() + 5000
+	while Sfx.stream("espalhar") == null and Time.get_ticks_msec() < limite:
+		await get_tree().process_frame
+	get_tree().quit.call_deferred()

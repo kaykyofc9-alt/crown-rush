@@ -3,9 +3,11 @@ extends RefCounted
 ## Inventário: 3 armas + corpo a corpo, munição por tipo e itens de cura.
 
 const SLOTS := 3
+const KIT := SLOTS
+const ENERGETICO := KIT + 1
 var slots: Array = [null, null, null]   # WeaponInstance ou null
 var melee: WeaponInstance
-var current := -1                       # -1 = corpo a corpo
+var current := -1                       # -1 = picareta, 0..2 = armas, 3..4 = itens
 var ammo := {1: 0, 2: 0, 3: 0, 4: 0}    # WeaponData.Ammo -> quantidade
 var bandages := 0
 var medkits := 0
@@ -15,9 +17,16 @@ func _init(melee_data: WeaponData) -> void:
 	melee = WeaponInstance.new(melee_data)
 
 func held() -> WeaponInstance:
-	if current >= 0 and slots[current] != null:
-		return slots[current]
-	return melee
+	if current == -1:
+		return melee
+	return slots[current] if current >= 0 and current < SLOTS else null
+
+func held_item() -> String:
+	if current == KIT and medkits + bandages > 0:
+		return "medkit"
+	if current == ENERGETICO and shield_potions > 0:
+		return "shield"
+	return ""
 
 func free_slot() -> int:
 	for i in SLOTS:
@@ -32,12 +41,13 @@ func has_weapon_id(id: String) -> bool:
 	return false
 
 func equip(i: int) -> void:
-	if i < 0 or (i < SLOTS and slots[i] != null):
+	if i >= -1 and i <= ENERGETICO:
 		current = i
 
 func cycle() -> void:
+	var start := mini(current, SLOTS - 1)
 	for k in range(1, SLOTS + 2):
-		var i := ((current + 1 + k) % (SLOTS + 1)) - 1
+		var i := ((start + 1 + k) % (SLOTS + 1)) - 1
 		if i == -1 or slots[i] != null:
 			current = i
 			return

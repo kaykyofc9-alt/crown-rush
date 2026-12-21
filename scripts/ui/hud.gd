@@ -109,7 +109,7 @@ func _atualizar_alvo() -> void:
 	if _alvo_quadro % 2 != 0:
 		return
 	var p := arena.player
-	if p == null or not p.alive or p.state != Actor.State.GROUND or not p.inventory.held().is_melee():
+	if p == null or not p.alive or p.state != Actor.State.GROUND or p.inventory.current != -1:
 		_alvo_info = {}
 		return
 	_alvo_info = arena.info_destrutivel(p.pickaxe_ray(p.inventory.held().data.effective_range))
@@ -371,13 +371,12 @@ func _draw_armas(s: Vector2, k: float, p: Actor) -> void:
 	for i in 6:
 		var r := Rect2(x0 + i * (sw + gap), y0, sw, sw)
 		var bg := Color(0.45, 0.45, 0.47)
-		var sel := false
+		var sel := inv.current == i - 1
 		var arma_kind := -1
 		var cont := ""
 		var icone := ""
 		if i <= 3:
 			var wi: WeaponInstance = inv.melee if i == 0 else inv.slots[i - 1]
-			sel = inv.current == i - 1
 			if wi != null:
 				bg = raridade[clampi(wi.data.rarity, 0, 4)]
 				arma_kind = wi.data.kind
@@ -412,7 +411,7 @@ func _draw_armas(s: Vector2, k: float, p: Actor) -> void:
 		else:
 			draw_rect(r, Color(1, 1, 1, 0.18), false, 1.0)
 	# munição (acima da barra)
-	if not held.is_melee():
+	if held and not held.is_melee():
 		var reserva: int = inv.ammo.get(held.data.ammo_type, 0)
 		var w := 150.0 * k
 		var c := Vector2(s.x * 0.5, y0 - 30 * k)

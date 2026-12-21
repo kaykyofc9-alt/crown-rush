@@ -9,6 +9,7 @@ extends Node3D
 const CENA_JOGADOR := "res://assets/ghost/ghost_jogador.scn"
 const CENA_BOT := "res://assets/ghost/ghost_bot.scn"
 
+const PALMA := 0.075  # distância do pulso ao centro da palma em metros
 const BARRA := Vector3(0, 1.63, 0.63)
 const HIPS := 0
 const SPINE := 1
@@ -64,6 +65,7 @@ var vault := -1.0                 # pulo de obstáculo 0..1 (negativo = não)
 var vault_mao := Vector3.ZERO     # onde as mãos apoiam (espaço do personagem)
 var vault_subir := false          # sobe em cima em vez de passar por cima
 var _vault_apoio := 0.0
+var segurando := ""               # item selecionado, sem iniciar o uso
 var usando := ""                  # cura/escudo em uso
 var recarga := -1.0               # 0..1 durante a recarga
 var lobby := false                # pose relaxada do lobby
@@ -206,9 +208,6 @@ static func _mola(x: Vector3, v: Vector3, alvo: Vector3, f: float, z: float, dt:
 		x += v * h
 	return [x, v]
 
-## 0 = picareta no ombro (parado), 1 = picareta nas duas mãos (andando/correndo).
-var _picareta_duas := 0.0
-
 func _uma_mao() -> bool:
 	if arma == WeaponData.Kind.PISTOL:
 		return true
@@ -220,10 +219,8 @@ func atualizar(dt: float) -> void:
 		return
 	dt = minf(dt, 0.1)
 	_t += dt
-	var quer_duas := 1.0 if (arma == WeaponData.Kind.MELEE and speed > 1.2 and _golpe <= 0.0) else 0.0
-	_picareta_duas = move_toward(_picareta_duas, quer_duas, dt * 4.0)
 	_recuo = move_toward(_recuo, 0.0, dt * 9.0)
-	_golpe = move_toward(_golpe, 0.0, dt * 2.4)
+	_golpe = move_toward(_golpe, 0.0, dt * 2.4) if arma == WeaponData.Kind.MELEE else 0.0
 	_queda = move_toward(_queda, 0.0, dt * 3.2)
 	_fogo -= dt
 	_ar = 0.0 if on_floor else _ar + dt
@@ -438,7 +435,7 @@ func atualizar(dt: float) -> void:
 		var rast := sin(_fase * TAU * 0.5) * clampf(speed / 1.2, 0.0, 1.0)
 		c = Vector3(-0.26 if arma >= 0 else -0.2, rast * 0.12, rast * 0.05)
 	var aim_pitch := 0.0
-	if arma >= 0 and arma_vis and state == Actor.State.GROUND and alive and not deitado and not uma_mao and _golpe <= 0.0:
+	if arma >= 0 and arma_vis and state == Actor.State.GROUND and alive and not deitado and not uma_mao and arma != WeaponData.Kind.MELEE:
 		aim_pitch = -pitch * 0.75
 	elif uma_mao and aiming and alive and not deitado:
 		aim_pitch = -pitch * 0.6
@@ -460,12 +457,17 @@ func atualizar(dt: float) -> void:
 	var alvo_d := Vector3.ZERO
 	var polo_e := Vector3.ZERO
 	var polo_d := Vector3.ZERO
+	var palma_e := 0.0
+	var palma_d := 0.0
 	var livre_e := true
 	var livre_d := true
 	var ombro_e := G[SPINE2] * (_off[L_SH] + _off[L_ARM])
 	var ombro_d := G[SPINE2] * (_off[R_SH] + _off[R_ARM])
 	var mira := Transform3D(G[SPINE2].basis * Basis(Vector3.UP, -torcao), G[SPINE2].origin)
-	arma_visivel = arma_vis and usando == ""
+	var item := usando if usando != "" else segurando
+	if not alive or state != Actor.State.GROUND or vault >= 0.0:
+		item = ""
+	arma_visivel = arma_vis and item == ""
 	var solto := _bracos_soltos(lp, rp, md, mov, ombro_e, ombro_d)
 	if emote_maos.size() == 4:
 		alvo_e = emote_maos[0]
@@ -511,9 +513,9 @@ func atualizar(dt: float) -> void:
 		alvo_d = BARRA + Vector3(-0.32, -0.055, -0.04)
 		polo_e = ombro_e + Vector3(0.32, -0.48, 0.06)
 		polo_d = ombro_d + Vector3(-0.32, -0.48, 0.06)
-	elif usando == "shield":
+	elif item == "shield":
 		# energético: lata na mão direita, leva à boca em goles; a outra mão solta
-		alvo_d = G[SPINE2] * Vector3(-0.1, -0.06, 0.26).lerp(Vector3(-0.03, 0.29, 0.15), gole)
+		alvo_d = G[SPINE2] * Vector3(-0.16, -0.08, 0.29).lerp(Vector3(-0.03, 0.29, 0.15), gole)
 		polo_d = G[SPINE2] * Vector3(-0.5, -0.45, -0.1)
 		alvo_e = solto[0]
 		polo_e = solto[2]
@@ -524,6 +526,12 @@ func atualizar(dt: float) -> void:
 		alvo_d = G[SPINE2] * Vector3(-0.03 + sin(ang) * 0.05, -0.1 + cos(ang) * 0.03, 0.33)
 		polo_e = G[SPINE2] * Vector3(0.5, -0.45, -0.2)
 		polo_d = G[SPINE2] * Vector3(-0.5, -0.45, -0.2)
+	elif item == "medkit":
+		# Sustenta a caixa nas laterais, sem o movimento de aplicar o curativo.
+		alvo_e = G[SPINE2] * Vector3(0.12, -0.15, 0.29)
+		alvo_d = G[SPINE2] * Vector3(-0.12, -0.15, 0.29)
+		polo_e = G[SPINE2] * Vector3(0.45, -0.5, -0.15)
+		polo_d = G[SPINE2] * Vector3(-0.45, -0.5, -0.15)
 	elif de_brucos and arma < 0:
 		# de bruços sem arma: antebraços no chão; rastejando, as mãos se alternam
 		var mv := clampf(speed / 1.2, 0.0, 1.0)
@@ -533,8 +541,9 @@ func atualizar(dt: float) -> void:
 		polo_e = G[SPINE2] * Vector3(0.6, -0.1, 0.35)
 		polo_d = G[SPINE2] * Vector3(-0.6, -0.1, 0.35)
 	elif arma >= 0 and arma_vis:
-		var ax := _arma_pose(mira, deitado, golpe)
-		_arma_xf = ax if _arma_xf == Transform3D.IDENTITY else _arma_xf.interpolate_with(ax, kp)
+		var alto := smoothstep(6.0, 7.5, speed) if uma_mao and not aiming and _fogo <= 0.0 and recarga < 0.0 and not sliding and not deitado else 0.0
+		var ax := _arma_pose(mira, deitado, golpe, alto)
+		_arma_xf = ax if arma == WeaponData.Kind.MELEE or _arma_xf == Transform3D.IDENTITY else _arma_xf.interpolate_with(ax, kp)
 		var fg := _empunhadura_frontal()
 		livre_d = false
 		alvo_d = _arma_xf * Vector3(0.0, -0.06, -0.075)
@@ -542,25 +551,23 @@ func atualizar(dt: float) -> void:
 		if deitado:
 			polo_d = ombro_d + G[SPINE2].basis * Vector3(-0.3, 0.0, 0.5)
 		if arma == WeaponData.Kind.MELEE:
-			if _golpe <= 0.0 and _picareta_duas > 0.05 and not deitado:
-				# segurando o cabo com as duas mãos
-				livre_e = false
-				alvo_e = solto[0].lerp(_arma_xf * Vector3(0.0, -0.06, 0.26), _picareta_duas)
-				polo_e = ombro_e + G[SPINE2].basis * Vector3(0.35, -0.5, -0.1)
-				polo_d = ombro_d + G[SPINE2].basis * Vector3(-0.45, -0.5, -0.2)
-			elif _golpe > 0.0:
-				# braço esquerdo equilibra o golpe
-				var s: float = golpe[2]
-				alvo_e = ombro_e + G[HIPS].basis * Vector3(0.22, -0.3, 0.25 - (s + 0.45) * 0.4)
-				polo_e = ombro_e + G[HIPS].basis * Vector3(0.4, -0.3, -0.4)
-			else:
-				alvo_e = solto[0]
-				polo_e = solto[2]
+			# As palmas ficam sobre o mesmo eixo do cabo em todo o arco.
+			livre_e = false
+			palma_d = PALMA
+			palma_e = PALMA
+			alvo_d = _arma_xf.origin
+			alvo_e = _arma_xf * Vector3(0, 0, 0.19)
+			polo_e = ombro_e + mira.basis * Vector3(0.32, -0.46, 0.02)
+			polo_d = ombro_d + mira.basis * Vector3(-0.42, -0.42, -0.15)
 		elif uma_mao and recarga < 0.0 and not deitado:
 			# pistola / SMG: uma mão só; a outra acompanha o passo
 			alvo_e = solto[0]
 			polo_e = solto[2]
 			polo_d = ombro_d + G[SPINE2].basis * Vector3(-0.45, -0.4, -0.3)
+			if alto > 0.0:
+				palma_d = PALMA * alto
+				alvo_d = alvo_d.lerp(_arma_xf * Vector3(0, -0.055, -0.01), alto)
+				polo_d = polo_d.lerp(ombro_d + mira.basis * Vector3(-0.15, -0.5, -0.08), alto)
 		else:
 			livre_e = false
 			alvo_e = _arma_xf * fg
@@ -625,16 +632,16 @@ func atualizar(dt: float) -> void:
 		_fk(f + 1, Basis(Vector3.RIGHT, -0.3 * clampf(((_pe[lado] as Vector3).y - 0.135) / 0.1, 0.0, 1.0)) if not deitado else Basis())
 
 	# --- braços (IK) -------------------------------------------------------
-	_ik(L_ARM, L_FORE, L_HAND, _mao[0], polo_e, Vector3(0, -1, 0))
-	_ik(R_ARM, R_FORE, R_HAND, _mao[1], polo_d, Vector3(0, 1, 0))
+	_ik(L_ARM, L_FORE, L_HAND, _mao[0], polo_e, Vector3(0, -1, 0), palma_e)
+	_ik(R_ARM, R_FORE, R_HAND, _mao[1], polo_d, Vector3(0, 1, 0), palma_d)
 	_global(L_HAND, G[L_FORE].basis)
 	_global(R_HAND, G[R_FORE].basis)
-	if not livre_d:
+	if not livre_d and arma_visivel and arma != WeaponData.Kind.MELEE:
 		# mão direita segue a arma (empunhadura) — dobra o punho, não o antebraço
 		var dedos := _arma_xf.basis * Vector3(0, -0.45, 1.0)
-		_global(R_HAND, _alinhar(G[R_FORE].basis, Vector3(-1, 0, 0), dedos, 0.5))
+		_global(R_HAND, _alinhar(G[R_FORE].basis, Vector3(-1, 0, 0), dedos, 0.5 * (1.0 - palma_d / PALMA)))
 	arma_global = _arma_xf
-	_atualizar_props(gole)
+	_atualizar_props(item, gole)
 
 ## Braços soltos: balançam ao contrário das pernas; correndo, cotovelos dobrados
 ## "bombeando"; no ar, abrem para os lados. Devolve [mão e, mão d, polo e, polo d].
@@ -650,6 +657,9 @@ func _bracos_soltos(lp: Vector3, rp: Vector3, md: Vector3, mov: float, ombro_e: 
 		var bal := clampf(-pe.dot(frente) / 0.4, -1.0, 1.0)
 		var dobra := mov * mov
 		var a := Vector3(s * 0.07, -0.41 + dobra * 0.1 + maxf(bal, 0.0) * 0.1 * dobra, 0.03 + bal * (0.1 + 0.2 * mov) + dobra * 0.04)
+		if speed > 6.0 and (arma < 0 or _uma_mao()):
+			var corrida := Vector3(s * 0.055, -0.235 + bal * 0.12, 0.055 + bal * 0.22)
+			a = a.lerp(corrida, smoothstep(6.0, 7.5, speed))
 		if lobby and _emote == "" and speed < 0.2:
 			a = Vector3(0.035, -0.39, 0.08) if lado == 0 else Vector3(-0.02, -0.385, 0.1)
 		if sliding and lado == 0:
@@ -666,10 +676,10 @@ func _bracos_soltos(lp: Vector3, rp: Vector3, md: Vector3, mov: float, ombro_e: 
 		out.append(ombro + hb * Vector3(s * (0.1 + 0.45 * no_ar), -0.05 - 0.45 * no_ar, -0.5 + 0.2 * no_ar))
 	return out
 
-## Kit médico e lata do energético nas mãos durante o uso.
-func _atualizar_props(gole: float) -> void:
-	var kit := usando != "" and usando != "shield" and alive
-	var lata := usando == "shield" and alive
+## Mostra o item selecionado ou aquele que a IA está usando.
+func _atualizar_props(item: String, gole: float) -> void:
+	var kit := item == "medkit" or item == "bandage"
+	var lata := item == "shield"
 	if (kit or lata) and _kit == null:
 		_criar_props()
 	if _kit == null:
@@ -677,7 +687,10 @@ func _atualizar_props(gole: float) -> void:
 	_kit.visible = kit
 	_lata.visible = lata
 	if kit:
-		_kit.transform = Transform3D(G[SPINE2].basis, G[L_HAND].origin + G[SPINE2].basis * Vector3(-0.05, 0.01, 0.06))
+		var centro := G[L_HAND].origin + G[SPINE2].basis * Vector3(-0.05, 0.01, 0.06)
+		if usando == "":
+			centro = G[L_HAND].origin.lerp(G[R_HAND].origin, 0.5) + G[SPINE2].basis.z * 0.055
+		_kit.transform = Transform3D(G[SPINE2].basis, centro)
 	if lata:
 		var b := G[SPINE2].basis * Basis(Vector3.RIGHT, 1.45 * gole)
 		_lata.transform = Transform3D(b, G[R_HAND].origin + G[SPINE2].basis * Vector3(0.01, 0.03, 0.05))
@@ -778,13 +791,15 @@ func _pes_deitado() -> Array:
 
 ## Golpe da picareta em quadros-chave: [posição, rotação, torção do tronco, inclinação, descida].
 ## Prepara atrás do ombro direito, desce em diagonal até a frente-esquerda e volta.
+const GUARDA_POS := Vector3(-0.135, -0.16, 0.305)
+const GUARDA_ROT := Vector3(-0.64, 1.35, -0.32)
 const _GOLPE := [
-	[0.0, Vector3(-0.13, -0.06, 0.16), Vector3(-1.95, 0.25, 0.0), 0.0, 0.0, 0.0],
-	[0.18, Vector3(-0.26, 0.22, -0.04), Vector3(-2.6, 0.55, -0.35), -0.45, -0.1, 0.0],
-	[0.28, Vector3(-0.1, 0.12, 0.3), Vector3(-1.0, 0.05, 0.05), 0.0, 0.12, 0.03],
-	[0.38, Vector3(0.06, -0.2, 0.44), Vector3(0.5, -0.5, 0.45), 0.5, 0.32, 0.08],
-	[0.55, Vector3(0.1, -0.28, 0.32), Vector3(0.75, -0.6, 0.5), 0.55, 0.28, 0.06],
-	[1.0, Vector3(-0.13, -0.06, 0.16), Vector3(-1.95, 0.25, 0.0), 0.0, 0.0, 0.0],
+	[0.0, GUARDA_POS, GUARDA_ROT, 0.0, 0.0, 0.0],
+	[0.18, Vector3(-0.075, 0.185, 0.34), Vector3(-2.16, 0.76, 0.0), -0.52, -0.1, 0.0],
+	[0.28, Vector3(-0.035, 0.135, 0.28), Vector3(-1.04, 0.08, 0.0), -0.12, 0.08, 0.02],
+	[0.38, Vector3(0.025, -0.035, 0.225), Vector3(0.14, 0.1, 0.0), 0.28, 0.3, 0.08],
+	[0.54, Vector3(0.035, -0.115, 0.195), Vector3(0.43, 0.2, 0.0), 0.42, 0.32, 0.07],
+	[1.0, GUARDA_POS, GUARDA_ROT, 0.0, 0.0, 0.0],
 ]
 
 func _golpe_pose() -> Array:
@@ -795,14 +810,21 @@ func _golpe_pose() -> Array:
 		var a: Array = _GOLPE[i]
 		var b: Array = _GOLPE[i + 1]
 		if t <= b[0]:
-			var u := smoothstep(0.0, 1.0, (t - float(a[0])) / (float(b[0]) - float(a[0])))
+			var u := (t - float(a[0])) / (float(b[0]) - float(a[0]))
+			# Acelera saindo do ombro e passa pelo meio do arco sem frear.
+			if i == 1:
+				u *= u
+			elif i == 2:
+				u = 1.0 - (1.0 - u) * (1.0 - u)
+			else:
+				u = smoothstep(0.0, 1.0, u)
 			var qa := Quaternion.from_euler(a[2])
 			var qb := Quaternion.from_euler(b[2])
 			return [(a[1] as Vector3).lerp(b[1], u), qa.slerp(qb, u), lerpf(a[3], b[3], u), lerpf(a[4], b[4], u), lerpf(a[5], b[5], u)]
 	return [Vector3.ZERO, Quaternion.IDENTITY, 0.0, 0.0, 0.0]
 
 ## Onde a arma fica (espaço do personagem), conforme o tipo, mira, corrida e deitado.
-func _arma_pose(mira: Transform3D, deitado: bool, golpe: Array) -> Transform3D:
+func _arma_pose(mira: Transform3D, deitado: bool, golpe: Array, alto: float) -> Transform3D:
 	var corrida := clampf((speed - 6.0) / 1.5, 0.0, 1.0) if not aiming else 0.0
 	var pos := Vector3(-0.1, 0.0, 0.16)
 	var rot := Basis.from_euler(Vector3(0.12 - pitch * 0.25, 0, 0))
@@ -819,12 +841,8 @@ func _arma_pose(mira: Transform3D, deitado: bool, golpe: Array) -> Transform3D:
 		WeaponData.Kind.MELEE:
 			if _golpe > 0.0:
 				return mira * Transform3D(Basis(golpe[1] as Quaternion), golpe[0])
-			# parado: picareta apoiada no ombro; andando/correndo: atravessada no peito com
-			# as duas mãos (mão direita embaixo, no quadril; esquerda no meio do cabo)
-			var ombro_xf := Transform3D(Basis.from_euler(Vector3(-1.95, 0.25, 0.0)), Vector3(-0.13, -0.06, 0.16))
-			var bal := sin(_fase * TAU) * 0.04 * _picareta_duas
-			var peito := Transform3D(Basis(Vector3.BACK, -0.6) * Basis(Vector3.RIGHT, -1.45 + bal), Vector3(-0.12, -0.32 + absf(bal) * 0.5, 0.2))
-			return mira * ombro_xf.interpolate_with(peito, _picareta_duas)
+			var bal := sin(_fase * TAU) * 0.04 * clampf(speed / 7.0, 0.0, 1.0)
+			return mira * Transform3D(Basis.from_euler(GUARDA_ROT + Vector3.RIGHT * bal), GUARDA_POS + Vector3.UP * absf(bal) * 0.5)
 		_:
 			if uma_mao:
 				# SMG carregada numa mão, cano para a frente e para baixo
@@ -837,8 +855,12 @@ func _arma_pose(mira: Transform3D, deitado: bool, golpe: Array) -> Transform3D:
 		pos = Vector3(-0.08, 0.32, 0.0)
 		rot = Basis(Vector3.RIGHT, -PI * 0.5) * Basis.from_euler(Vector3(-pitch * 0.4, 0, 0))
 		return mira * Transform3D(rot, pos)
-	# corrida: arma baixa atravessada no peito (armas longas)
-	if corrida > 0.0 and not uma_mao:
+	if alto > 0.0:
+		# Compensa a inclinação do tronco para manter o cano para cima.
+		var bal := sin(_fase * TAU) * 0.025
+		rot = rot.slerp(Basis.from_euler(Vector3(-1.52 + bal, -0.08, 0.06)), alto)
+		pos = pos.lerp(Vector3(-0.26, 0.135 + bal, 0.195), alto)
+	elif corrida > 0.0 and not uma_mao:
 		var b2 := Basis.from_euler(Vector3(-0.5, 0.75, 0.35))
 		rot = rot.slerp(b2, corrida)
 		pos = pos.lerp(Vector3(-0.04, -0.12, 0.18), corrida)
@@ -943,11 +965,13 @@ static func _alinhar(b: Basis, eixo: Vector3, dir: Vector3, peso: float) -> Basi
 
 ## IK de dois ossos com polo. n0 = eixo da junta em repouso (direção de cross(osso1, osso2)
 ## quando a junta dobra para o lado natural). Os dois segmentos mantêm o comprimento.
-func _ik(a: int, b: int, c: int, alvo: Vector3, polo: Vector3, n0: Vector3) -> void:
+func _ik(a: int, b: int, c: int, alvo: Vector3, polo: Vector3, n0: Vector3, palma := 0.0) -> void:
 	_fk_pos(a)
 	var r := G[a].origin
 	var l1 := _off[b].length()
-	var l2 := _off[c].length()
+	# Ao mirar a palma, prolonga o antebraço só no cálculo. O pulso continua
+	# no fim do osso e os dedos seguem a direção natural do antebraço.
+	var l2 := _off[c].length() + palma
 	var v := alvo - r
 	var dist := clampf(v.length(), 0.02, (l1 + l2) * 0.999)
 	var u := v.normalized() if v.length() > 1e-4 else Vector3.DOWN

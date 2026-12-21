@@ -141,9 +141,10 @@ func _physics_process(delta: float) -> void:
 		visual.vel_local = visual.global_basis.inverse() * Vector3(velocity.x, 0.0, velocity.z)
 		visual.vel_y = velocity.y
 		visual.sliding = _slide_t > 0.0
-		visual.usando = _use_kind if _use_left > 0.0 else ""
-		visual.recarga = reload_progress() if held.reloading > 0.0 else -1.0
-		visual.update_pose(_pose_acc, hs, is_on_floor(), state, stance, pitch, aiming, not held.is_melee() or input.fire, true)
+		visual.segurando = inventory.held_item()
+		visual.usando = using_item()
+		visual.recarga = reload_progress() if held and held.reloading > 0.0 else -1.0
+		visual.update_pose(_pose_acc, hs, is_on_floor(), state, stance, pitch, aiming, held != null and (not held.is_melee() or input.fire), true)
 		_pose_acc = 0.0
 	input.clear_pulses()
 
@@ -797,9 +798,16 @@ func _update_weapon(delta: float) -> void:
 	if input.switch_to != -2:
 		_select_slot(input.switch_to)
 	if input.cycle_weapon:
+		_cancel_use()
 		inventory.cycle()
 		_on_weapon_changed()
 	var w := inventory.held()
+	if w == null:
+		aiming = false
+		_mira_parada = 0.0
+		if input.fire_pressed and inventory.current >= Inventory.KIT:
+			start_heal(inventory.current)
+		return
 	w.cooldown -= delta
 	if _golpe_pendente > 0.0:
 		_golpe_pendente -= delta
@@ -829,22 +837,27 @@ func _update_weapon(delta: float) -> void:
 			start_reload()
 
 func _select_slot(i: int) -> void:
-	if i >= -1 and i < Inventory.SLOTS:
+	if i >= -1 and i <= Inventory.ENERGETICO:
+		if i != inventory.current:
+			_cancel_use()
 		inventory.equip(i)
 		_on_weapon_changed()
 
 func _on_weapon_changed() -> void:
 	var w := inventory.held()
-	w.reloading = 0.0
-	w.cooldown = maxf(w.cooldown, 0.25)
-	visual.set_weapon(w.data)
+	if w:
+		w.reloading = 0.0
+		w.cooldown = maxf(w.cooldown, 0.25)
+	if w != inventory.melee:
+		_golpe_pendente = 0.0
+	visual.set_weapon(w.data if w else null)
 	inventory_changed.emit()
 	if is_player:
 		Sfx.play("ui", -8.0)
 
 func start_reload() -> void:
 	var w := inventory.held()
-	if w.is_melee() or w.reloading > 0.0 or w.mag >= w.data.magazine:
+	if w == null or w.is_melee() or w.reloading > 0.0 or w.mag >= w.data.magazine:
 		return
 	if inventory.ammo.get(w.data.ammo_type, 0) <= 0:
 		return
@@ -863,13 +876,13 @@ func _finish_reload(w: WeaponInstance) -> void:
 
 func reload_progress() -> float:
 	var w := inventory.held()
-	if w.reloading <= 0.0 or w.data.reload_time <= 0.0:
+	if w == null or w.reloading <= 0.0 or w.data.reload_time <= 0.0:
 		return 0.0
 	return 1.0 - w.reloading / w.data.reload_time
 
 func current_spread() -> float:
 	var w := inventory.held()
-	if primeiro_tiro_pronto():
+	if w == null or primeiro_tiro_pronto():
 		return 0.0
 	var hs := Vector2(velocity.x, velocity.z).length()
 	return w.current_spread(aiming, clampf(hs / movement.run_speed, 0.0, 1.0), not is_on_floor(), _sprinting)
@@ -879,7 +892,7 @@ var _mira_parada := 0.0
 
 func primeiro_tiro_pronto() -> bool:
 	var w := inventory.held()
-	return aiming and w.data.first_shot_time > 0.0 and w.data.pellets <= 1 and _mira_parada >= w.data.first_shot_time and w.bloom < 0.05
+	return w != null and aiming and w.data.first_shot_time > 0.0 and w.data.pellets <= 1 and _mira_parada >= w.data.first_shot_time and w.bloom < 0.05
 
 func _fire(w: WeaponInstance) -> void:
 	w.cooldown = 1.0 / w.data.fire_rate
@@ -1078,36 +1091,27 @@ func _die(attacker: Actor, source: String, headshot: bool) -> void:
 	died.emit(self, killer, source, headshot)
 
 # ------------------------------------------------------------------ cura
-## Começa a usar o melhor item de cura disponível (escudo se a vida estiver cheia).
-func start_heal() -> void:
+## Sem slot, a IA escolhe automaticamente. O jogador só usa o item selecionado.
+func start_heal(slot := -1) -> void:
 	if _use_left > 0.0 or state != State.GROUND:
 		return
-	if health < max_health * 0.75 and inventory.bandages > 0 and health < rules.bandage_cap:
+	var bandage := slot != Inventory.ENERGETICO and inventory.bandages > 0 and health < rules.bandage_cap
+	if bandage and health < max_health * 0.75:
 		_use_kind = "bandage"
 		_use_left = rules.bandage_time
-	elif health < max_health and inventory.medkits > 0:
+	elif slot != Inventory.ENERGETICO and health < max_health and inventory.medkits > 0:
 		_use_kind = "medkit"
 		_use_left = rules.medkit_time
-	elif shield < max_shield and inventory.shield_potions > 0:
+	elif slot != Inventory.KIT and shield < max_shield and inventory.shield_potions > 0:
 		_use_kind = "shield"
 		_use_left = rules.shield_potion_time
-	elif health < rules.bandage_cap and inventory.bandages > 0:
+	elif bandage:
 		_use_kind = "bandage"
 		_use_left = rules.bandage_time
 	else:
 		return
 	if is_player:
 		Sfx.play("heal", -6.0)
-
-## Usa um item específico (barra de itens): "shield" = poção de escudo.
-func start_use(kind: String) -> void:
-	if _use_left > 0.0 or state != State.GROUND:
-		return
-	if kind == "shield" and shield < max_shield and inventory.shield_potions > 0:
-		_use_kind = "shield"
-		_use_left = rules.shield_potion_time
-		if is_player:
-			Sfx.play("heal", -6.0)
 
 func use_progress() -> float:
 	if _use_left <= 0.0:
@@ -1209,7 +1213,8 @@ func nearest_weapon_pickup() -> LootPickup:
 
 func _swap_weapon(p: LootPickup) -> void:
 	var slot := inventory.current
-	if slot < 0:
+	_cancel_use()
+	if slot < 0 or slot >= Inventory.SLOTS:
 		slot = inventory.free_slot()
 	if slot < 0:
 		slot = 0

@@ -24,6 +24,7 @@ func _ready() -> void:
 	await _teste_arvore()
 	await _teste_bau()
 	await _teste_degrau()
+	await _teste_slots()
 	await _teste_pausa()
 	await _teste_eliminado()
 	print("MECANICAS_FIM falhas=%d" % falhas)
@@ -66,6 +67,56 @@ func _golpear(alvo: Vector3, n: int, parar: Callable) -> int:
 		if parar.call():
 			return i + 1
 	return n
+
+func _teste_slots() -> void:
+	var pickup := p._pickup_timer
+	p._pickup_timer = 1.0
+	var anterior := p.inventory
+	var vida := p.health
+	var escudo := p.shield
+	var inv := Inventory.new(anterior.melee.data)
+	p.inventory = inv
+	p.health = p.max_health * 0.5
+	p.shield = 0.0
+	inv.medkits = 1
+	inv.shield_potions = 1
+	m.controller.process_mode = Node.PROCESS_MODE_DISABLED
+	# Entrega os pulsos ao mesmo ciclo de física que lê mouse e touch.
+	await get_tree().physics_frame
+	p.input.switch_to = 1
+	p.input.fire_pressed = true
+	await get_tree().physics_frame
+	_ok(inv.current == 1 and inv.held() == null, "slot vazio deixa as mãos vazias")
+	_ok(p.visual._weapon_model == null and not p.visual._weapon_holder.visible and not p.visual.rig.arma_visivel, "slot vazio esconde a arma")
+	p.input.switch_to = Inventory.KIT
+	p.input.fire = true
+	await get_tree().physics_frame
+	_ok(p.using_item() == "" and inv.medkits == 1 and p.health == p.max_health * 0.5, "selecionar kit não cura nem com tiro já segurado")
+	_ok(p.visual.rig._kit != null and p.visual.rig._kit.visible and inv.held() == null, "kit aparece na mão")
+	p.input.fire = false
+	p.input.fire_pressed = true
+	await get_tree().physics_frame
+	_ok(p.using_item() == "medkit" and p.health < p.max_health and inv.medkits == 1, "tiro inicia o tempo de uso do kit")
+	p._update_healing(p.rules.medkit_time)
+	_ok(p.health == p.max_health and inv.medkits == 0 and p.using_item() == "", "kit cura e consome uma unidade no fim")
+	p.input.fire_pressed = true
+	await get_tree().physics_frame
+	_ok(p.using_item() == "" and not p.visual.rig._kit.visible, "kit esgotado não usa energético")
+	p.input.switch_to = Inventory.ENERGETICO
+	await get_tree().physics_frame
+	_ok(p.using_item() == "" and p.visual.rig._lata.visible, "selecionar energético só mostra a lata")
+	p.input.fire_pressed = true
+	await get_tree().physics_frame
+	_ok(p.using_item() == "shield", "tiro inicia o energético")
+	p.input.switch_to = 0
+	await get_tree().physics_frame
+	_ok(p.using_item() == "" and inv.shield_potions == 1 and p.shield == 0.0, "trocar de slot cancela sem gastar")
+	p._pickup_timer = pickup
+	p.inventory = anterior
+	p.health = vida
+	p.shield = escudo
+	p._select_slot(-1)
+	m.controller.process_mode = Node.PROCESS_MODE_INHERIT
 
 func _teste_carro() -> void:
 	var carros: Carros = m.island._content.carros
