@@ -21,6 +21,11 @@ var _frame_ms := 16.0
 var _end_panel: PanelContainer
 var _pause_panel: PanelContainer
 var _pause_btn: Button
+var _fade := 0.0
+var _fade_dur := 0.3
+var _golpe_t := 0.0
+var _golpe_frac := 1.0
+var _elim_t := -1.0
 
 func setup(p_arena: MatchController) -> void:
 	arena = p_arena
@@ -31,6 +36,7 @@ func setup(p_arena: MatchController) -> void:
 	arena.kill_feed.connect(func(t: String, h: bool) -> void: _feed.push_front({"text": t, "head": h, "t": 6.0}))
 	arena.message.connect(_on_message)
 	arena.match_ended.connect(_show_end)
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	# botões invisíveis por cima dos ícones desenhados (engrenagem e alto-falante)
 	_pause_btn = _botao_invisivel(36, _toggle_pause)
 	_botao_invisivel(88, func() -> void: AudioServer.set_bus_mute(0, not AudioServer.is_bus_mute(0)))
@@ -83,12 +89,29 @@ func flash_damage(attacker: Actor) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("debug_fps"):
 		_show_fps = not _show_fps
+	if event.is_action_pressed("pause") and _end_panel == null:
+		toggle_pause()
+		get_viewport().set_input_as_handled()
+
+## Tela preta rápida (troca sala de espera → balão).
+func fade(dur: float) -> void:
+	_fade = 1.0
+	_fade_dur = dur
+
+## Barra de vida do objeto atingido pela picareta (árvore, carro).
+func golpe_obj(frac: float) -> void:
+	_golpe_t = 1.2
+	_golpe_frac = frac
 
 func _process(delta: float) -> void:
 	_hit_t = maxf(_hit_t - delta, 0.0)
 	_abate_t = maxf(_abate_t - delta, 0.0)
 	_damage_t = maxf(_damage_t - delta, 0.0)
 	_message_t = maxf(_message_t - delta, 0.0)
+	_fade = maxf(_fade - delta / maxf(_fade_dur, 0.05), 0.0)
+	_golpe_t = maxf(_golpe_t - delta, 0.0)
+	if _elim_t >= 0.0:
+		_elim_t += delta
 	_fire_kick = move_toward(_fire_kick, 0.0, delta * 6.0)
 	for f in _feed:
 		f.t -= delta
@@ -205,6 +228,32 @@ func _draw() -> void:
 		_text(Vector2(18 * k, (86 + i * 24) * k), ("★ " if f.head else "") + f.text, int(16 * k), col)
 
 	_draw_minimap(s, k)
+
+	# Barra de vida do objeto atingido pela picareta.
+	if _golpe_t > 0.0:
+		var a := minf(_golpe_t * 3.0, 1.0)
+		var w := 120.0 * k
+		var r := Rect2(c.x - w * 0.5, c.y + 38 * k, w, 9 * k)
+		draw_rect(r.grow(2 * k), Color(0, 0, 0, 0.55 * a))
+		draw_rect(Rect2(r.position, Vector2(w * _golpe_frac, r.size.y)), Color(0.4, 0.95, 0.45, a) if _golpe_frac > 0.0 else Color(1, 0.8, 0.2, a))
+	# Sala de espera: contagem regressiva.
+	if arena.aquecendo:
+		var seg := ceili(arena.espera_restante)
+		_text(Vector2(c.x, s.y * 0.2), "A PARTIDA COMEÇA EM", int(22 * k), Color(1, 1, 1, 0.9), true)
+		var pulso := 1.0 + (0.25 if fmod(arena.espera_restante, 1.0) > 0.8 else 0.0)
+		_text(Vector2(c.x, s.y * 0.2 + 58 * k), str(seg), int(56 * k * pulso), Color(1, 0.8, 0.25), true)
+		_text(Vector2(c.x, s.y * 0.2 + 88 * k), "Sala de espera  •  armas de treino  •  sem dano", int(16 * k), Color(1, 1, 1, 0.75), true)
+	# Você foi eliminado (antes do painel de resultado).
+	if _elim_t >= 0.0:
+		var a := clampf(_elim_t * 3.0, 0.0, 1.0)
+		draw_rect(Rect2(Vector2.ZERO, s), Color(0.12, 0.0, 0.02, 0.45 * a))
+		var y := s.y * 0.3
+		var sobe := (1.0 - a) * 30.0 * k
+		draw_rect(Rect2(0, y - 52 * k + sobe, s.x, 118 * k), Color(0, 0, 0, 0.55 * a))
+		_text(Vector2(c.x, y + sobe), "VOCÊ FOI ELIMINADO", int(46 * k), Color(1, 0.28, 0.3, a), true)
+		_text(Vector2(c.x, y + 48 * k + sobe), arena.causa_morte, int(20 * k), Color(1, 1, 1, 0.9 * a), true)
+	if _fade > 0.0:
+		draw_rect(Rect2(Vector2.ZERO, s), Color(0, 0, 0, _fade))
 
 	if _show_fps:
 		_text(Vector2(18 * k, 230 * k), "FPS %d  (%.1f ms)" % [roundi(_fps_smooth), _frame_ms], int(18 * k), Color(0.6, 1, 0.6))
@@ -343,15 +392,21 @@ func _draw_armas(s: Vector2, k: float, p: Actor) -> void:
 			else:
 				bg = Color(0.25, 0.25, 0.27)
 		elif i == 4:
-			bg = Color(0.2, 0.55, 0.2)
-			icone = "kit"
-			cont = str(inv.bandages + inv.medkits)
+			var n_kit := inv.bandages + inv.medkits
+			if n_kit > 0:
+				bg = Color(0.2, 0.55, 0.2)
+				icone = "kit"
+				cont = str(n_kit)
 		else:
-			bg = Color(0.15, 0.4, 0.8)
-			icone = "pocao"
-			cont = str(inv.shield_potions)
-		draw_rect(r, Color(bg, 0.85))
-		draw_rect(Rect2(r.position, Vector2(r.size.x, r.size.y * 0.5)), Color(1, 1, 1, 0.1))
+			if inv.shield_potions > 0:
+				bg = Color(0.15, 0.4, 0.8)
+				icone = "pocao"
+				cont = str(inv.shield_potions)
+		var vazio := tex == null and icone == ""
+		# fundo transparente (só um véu escuro); a raridade/tipo vira uma faixa embaixo
+		draw_rect(r, Color(0, 0, 0, 0.16 if vazio else 0.3))
+		if not vazio:
+			draw_rect(Rect2(r.position + Vector2(0, r.size.y - 5 * k), Vector2(r.size.x, 5 * k)), Color(bg, 0.95))
 		if tex:
 			draw_texture_rect(tex, Rect2(r.position + Vector2(2, 10) * k, Vector2(sw - 4 * k, sw * 0.5)), false)
 		elif icone != "":
@@ -361,7 +416,7 @@ func _draw_armas(s: Vector2, k: float, p: Actor) -> void:
 		if sel:
 			draw_rect(r, Color(1, 0.8, 0.15), false, 3.0 * k)
 		else:
-			draw_rect(r, Color(0, 0, 0, 0.35), false, 1.0)
+			draw_rect(r, Color(1, 1, 1, 0.18), false, 1.0)
 	# munição (acima da barra)
 	if not held.is_melee():
 		var reserva: int = inv.ammo.get(held.data.ammo_type, 0)
@@ -533,16 +588,26 @@ func _button(box: VBoxContainer, text: String, cb: Callable) -> void:
 	b.pressed.connect(cb)
 	box.add_child(b)
 
+func toggle_pause() -> void:
+	_toggle_pause()
+
 func _toggle_pause() -> void:
 	Sfx.play("ui")
 	if _pause_panel != null:
 		_pause_panel.queue_free()
 		_pause_panel = null
+		get_tree().paused = false
+		if not Settings.is_touch():
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		return
-	var pb := _panel("Menu")
+	if _end_panel != null:
+		return
+	var pb := _panel("Pausado")
 	_pause_panel = pb[0]
-	_button(pb[1], "Continuar", _toggle_pause)
-	_button(pb[1], "Sair da partida", _go_menu)
+	_pause_panel.process_mode = Node.PROCESS_MODE_ALWAYS
+	get_tree().paused = true
+	_button(pb[1], "Continuar a partida", _toggle_pause)
+	_button(pb[1], "Voltar para o lobby", _go_menu)
 	_pause_panel.position = get_viewport_rect().size * 0.5 - Vector2(200, 130)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
@@ -550,7 +615,13 @@ func _show_end(victory: bool, place: int) -> void:
 	if _pause_panel:
 		_pause_panel.queue_free()
 		_pause_panel = null
-	var pb := _panel("A COROA É SUA!" if victory else "Fim de jogo")
+		get_tree().paused = false
+	if not victory:
+		# 1º a faixa "VOCÊ FOI ELIMINADO", depois o resultado
+		_elim_t = 0.0
+		Sfx.play("eliminado", -2.0)
+		await get_tree().create_timer(1.8).timeout
+	var pb := _panel("A COROA É SUA!" if victory else "#%d de %d" % [place, arena.actors.size()])
 	_end_panel = pb[0]
 	var box: VBoxContainer = pb[1]
 	var p := arena.player
@@ -568,6 +639,7 @@ func _show_end(victory: bool, place: int) -> void:
 		Sfx.play("kill")
 
 func _go_menu() -> void:
+	get_tree().paused = false
 	Sfx.play("ui")
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	get_tree().change_scene_to_file("res://scenes/main_menu.tscn")

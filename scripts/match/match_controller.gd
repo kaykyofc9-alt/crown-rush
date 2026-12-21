@@ -41,6 +41,15 @@ var _all_pickups: Array[LootPickup] = []
 var _crown_holder: Actor
 var _crown_timer := 0.0
 var _anim_index := 0
+var _baus: Array[Bau] = []
+## Sala de espera: sem dano até o balão sair.
+var aquecendo := false
+var espera_restante := 0.0
+var sala: SalaEspera
+var _sala_pickups: Array[LootPickup] = []
+## Como o jogador morreu (para a tela de eliminado).
+var causa_morte := ""
+var _ultimo_seg := -1
 
 func _ready() -> void:
 	process_physics_priority = -10   # bots decidem antes dos Actors se moverem
@@ -75,6 +84,8 @@ func _ready() -> void:
 	_build_ui()
 	if stress:
 		_start_stress()
+	elif rules.waiting_time > 0.0 and not "--sem-espera" in OS.get_cmdline_user_args():
+		_abrir_sala()
 	else:
 		_start_ship()
 
@@ -123,7 +134,159 @@ func _build_environment() -> Array:
 
 func _spawn_loot() -> void:
 	for p in island.loot_points:
-		_random_loot(p)
+		if _rng.randf() < rules.chest_chance:
+			_spawn_bau(p)
+		else:
+			_random_loot(p)
+
+# ---------------------------------------------------------------- baús
+func _spawn_bau(p: Vector3) -> void:
+	var b := Bau.new()
+	b.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	add_child(b)
+	b.global_position = Vector3(p.x, _loot_y(p), p.z)
+	b.rotation.y = _rng.randf() * TAU
+	_baus.append(b)
+
+func bau_perto(pos: Vector3, raio := 2.2) -> Bau:
+	var r2 := raio * raio
+	for b in _baus:
+		if not b.aberto and b.global_position.distance_squared_to(pos) < r2:
+			return b
+	return null
+
+## Abre o baú perto do personagem (jogador pelo botão, bots sozinhos). true = abriu.
+func abrir_bau_perto(a: Actor) -> bool:
+	if a.state != Actor.State.GROUND:
+		return false
+	var b := bau_perto(a.global_position)
+	if b == null or not b.abrir():
+		return false
+	var c := b.global_position
+	effects.estilhacos(c + Vector3(0, 0.7, 0), Color(1.0, 0.82, 0.25), 16, 4.5, 0.07)
+	# arma melhor que a do chão + munição + um item
+	var pesos := {"rojao": 10, "vespa_smg": 25, "faisca_ar": 30, "trovao": 20, "agulha": 15}
+	var total := 0
+	for v in pesos.values():
+		total += v
+	var roll := _rng.randi_range(1, total)
+	var w: WeaponData = weapons[0]
+	for d in weapons:
+		roll -= int(pesos.get(d.id, 0))
+		if roll <= 0:
+			w = d
+			break
+	var frente := b.global_basis.z
+	var lado := b.global_basis.x
+	spawn_weapon_pickup(w, c + frente * 1.1)
+	_spawn_item(LootPickup.Kind.AMMO, _ammo_amount(w.ammo_type) * 2, c + frente * 0.9 + lado * 0.9, w.ammo_type)
+	var r := _rng.randf()
+	if r < 0.4:
+		_spawn_item(LootPickup.Kind.SHIELD, 1, c + frente * 0.9 - lado * 0.9)
+	elif r < 0.75:
+		_spawn_item(LootPickup.Kind.BANDAGE, 3, c + frente * 0.9 - lado * 0.9)
+	else:
+		_spawn_item(LootPickup.Kind.MEDKIT, 1, c + frente * 0.9 - lado * 0.9)
+	if a == player:
+		hud.toast("Baú aberto!")
+		rig.shake = maxf(rig.shake, 0.4)
+	return true
+
+# ---------------------------------------------------------------- picareta no cenário
+func golpear_cenario(a: Actor, hit: Dictionary, dano: float, dir: Vector3) -> void:
+	var r: Dictionary = island.golpear(hit.collider, int(hit.get("shape", 0)), hit.position, dano)
+	var eu := a == player
+	if r.is_empty():
+		# parede, chão, casa: só lascas e som (não destrói)
+		if eu:
+			effects.estilhacos(hit.position, Color(0.6, 0.58, 0.55), 4, 2.5, 0.06)
+			Sfx.play_at("golpe_pedra", hit.position, -6.0)
+		return
+	var mat: String = r.material
+	var cor: Color = r.cor
+	if not eu and a.global_position.distance_squared_to(player.global_position) > 60.0 * 60.0:
+		return
+	effects.estilhacos(hit.position, cor, 8 if eu else 4, 3.5, 0.09)
+	Sfx.play_at("golpe_" + mat, hit.position, 0.0 if eu else -6.0)
+	if eu:
+		hud.hit_marker(false, false)
+		hud.golpe_obj(r.frac)
+		rig.shake = maxf(rig.shake, 0.25)
+	if r.destruido:
+		Sfx.play_at("quebra_" + mat, r.pos, 2.0 if eu else -4.0)
+		effects.estilhacos(r.pos + Vector3(0, 1.0, 0), cor, 22, 6.0, 0.16)
+		effects.estilhacos(r.pos + Vector3(0, 2.2, 0), cor.lightened(0.2), 14, 5.0, 0.12)
+		if r.has("malha") and r.get("especie", "") != "pedra":
+			effects.queda_arvore(r.malha, r.xf, dir)
+		if eu:
+			rig.shake = 0.8
+			hud.toast("Destruído!")
+			Settings.vibrar(40)
+
+# ---------------------------------------------------------------- sala de espera
+const NA_SALA := 16
+
+func _abrir_sala() -> void:
+	aquecendo = true
+	espera_restante = rules.waiting_time
+	sala = SalaEspera.new()
+	sala.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	add_child(sala)
+	sala.montar(Vector3(0, island.height_at(0, 0) + 260.0, 0))
+	var i := 0
+	for a in actors:
+		# só 16 na plataforma (os outros já esperam no balão): bem mais leve no celular
+		if i >= NA_SALA:
+			break
+		a.state = Actor.State.GROUND
+		a.visible = true
+		a.collision_layer = Actor.LAYER_ACTORS
+		a.global_position = sala.ponto(i)
+		a.yaw = _rng.randf() * TAU
+		a.reset_physics_interpolation()
+		i += 1
+	rig.follow_actor(player)
+	rig.yaw = player.yaw
+	# armas de treino (somem quando o balão sai)
+	var treino := [weapons[0], weapons[4], weapons[1]]
+	for k in treino.size():
+		var pos: Vector3 = sala.centro + Vector3(-4.0 + k * 4.0, 0.0, -9.0)
+		var w: WeaponData = treino[k]
+		spawn_weapon_pickup(w, pos)
+		_sala_pickups.append(_all_pickups[-1])
+		_spawn_item(LootPickup.Kind.AMMO, 200, pos + Vector3(0, 0, 1.4), w.ammo_type)
+		_sala_pickups.append(_all_pickups[-1])
+	message.emit("Sala de espera — armas de treino, sem dano")
+
+func _tick_sala(delta: float) -> void:
+	espera_restante -= delta
+	for a in actors:
+		if (a != player or autopilot) and a.state == Actor.State.GROUND:
+			sala.vagar(a, delta)
+	var seg := ceili(espera_restante)
+	if seg != _ultimo_seg and seg <= 5 and seg > 0:
+		Sfx.play("contagem", -4.0)
+	_ultimo_seg = seg
+	if espera_restante <= 0.0:
+		_fechar_sala()
+
+func _fechar_sala() -> void:
+	aquecendo = false
+	Sfx.play("vai", -2.0)
+	hud.fade(0.35)
+	for p in _sala_pickups:
+		if is_instance_valid(p) and not p.taken:
+			take_pickup(p, null)
+	_sala_pickups.clear()
+	for a in actors:
+		a.reiniciar_para_balao(melee)
+	sala.queue_free()
+	sala = null
+	_start_ship()
+
+## Botão voltar do Android / ESC: abre (ou fecha) o menu de pausa.
+func voltar() -> void:
+	hud.toggle_pause()
 
 func _random_loot(p: Vector3) -> void:
 	var r := _rng.randf()
@@ -224,7 +387,7 @@ func take_pickup(p: LootPickup, who: Actor) -> void:
 	if _pickup_grid.has(key):
 		_pickup_grid[key].erase(p)
 	p.queue_free()
-	if who == player:
+	if who == player and who != null:
 		Sfx.play("pickup", -4.0)
 		hud.toast("+ " + p.label())
 
@@ -422,6 +585,15 @@ func _on_player_dealt(target: Actor, amount: float, headshot: bool, point: Vecto
 
 func _on_actor_died(victim: Actor, killer: Actor, source: String, headshot: bool) -> void:
 	victim.place = alive_count
+	if victim == player:
+		if killer != null and killer != player:
+			causa_morte = "Eliminado por %s (%s)" % [killer.display_name, source]
+		elif source == "Tempestade":
+			causa_morte = "Eliminado pela tempestade"
+		elif source == "Queda":
+			causa_morte = "Eliminado por dano de queda"
+		else:
+			causa_morte = "Eliminado (%s)" % source
 	alive_count -= 1
 	var text := ""
 	if killer != null:
@@ -443,7 +615,7 @@ func _finish(victory: bool, place: int) -> void:
 	finished = true
 	if victory:
 		player.visual.set_crown(true)
-	await get_tree().create_timer(1.6).timeout
+	await get_tree().create_timer(1.2 if victory else 1.0).timeout
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	match_ended.emit(victory, place)
 
@@ -451,6 +623,9 @@ func _finish(victory: bool, place: int) -> void:
 var prof_brains_us := 0
 func _physics_process(delta: float) -> void:
 	var t0 := Time.get_ticks_usec()
+	if aquecendo:
+		_tick_sala(delta)
+		return
 	for b in brains:
 		b.update(delta)
 	prof_brains_us = Time.get_ticks_usec() - t0
@@ -473,9 +648,13 @@ func _process(delta: float) -> void:
 			var p := _all_pickups[_anim_index]
 			if is_instance_valid(p) and not p.taken and p.global_position.distance_squared_to(cam) < 1600.0:
 				p.animate(delta * float(n) / 60.0)
+	for b in _baus:
+		if not b.aberto and b.global_position.distance_squared_to(cam) < 1600.0:
+			b.animar(delta, cam)
 	_crown_timer -= delta
 	if _crown_timer <= 0.0:
 		_crown_timer = 1.0
+		_bots_abrem_baus()
 		_update_crown()
 		var kept: Array[LootPickup] = []
 		for p in _all_pickups:
@@ -484,6 +663,8 @@ func _process(delta: float) -> void:
 		_all_pickups = kept
 	var near := player.nearest_weapon_pickup() if player.inventory.free_slot() < 0 else null
 	touch.context_swap = ("Trocar: " + near.weapon.display_name) if near != null else ""
+	if player.state == Actor.State.GROUND and bau_perto(player.global_position) != null:
+		touch.context_swap = "Abrir baú"
 	hud.swap_hint = touch.context_swap
 
 ## O líder de abates usa a coroa (visível a todos).
@@ -500,3 +681,10 @@ func _update_crown() -> void:
 			best.visual.set_crown(true)
 			if best == player:
 				message.emit("Você é o Rei da Partida! A coroa é sua (por enquanto).")
+
+## Bots abrem baús em que esbarram (checado 1x por segundo).
+func _bots_abrem_baus() -> void:
+	for a in actors:
+		if a == player or not a.alive or a.state != Actor.State.GROUND:
+			continue
+		abrir_bau_perto(a)

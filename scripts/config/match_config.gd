@@ -24,3 +24,6 @@ extends Resource
 @export var shield_potion := 50.0
 @export var shield_potion_time := 3.0
 @export var crown_xp := 0
+## Sala de espera antes do balão (s) e chance de um ponto de loot virar baú.
+@export var waiting_time := 15.0
+@export var chest_chance := 0.16

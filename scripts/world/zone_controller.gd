@@ -96,7 +96,7 @@ func _pick_next() -> void:
 	var r_next := config.phases[phase_index].end_radius
 	for k in 30:
 		var a := _rng.randf() * TAU
-		var d := sqrt(_rng.randf()) * maxf(radius - r_next, 0.0) * 0.8
+		var d := sqrt(_rng.randf()) * maxf(radius - r_next, 0.0) * 0.45   # centro anda pouco: a parede não corre mais que o jogador
 		var c := center + Vector2(cos(a), sin(a)) * d
 		if island.is_land(c.x, c.y) or k == 29:
 			next_center = c

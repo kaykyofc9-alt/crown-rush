@@ -5,19 +5,27 @@ const POSES := [
 	["lobby", {"lobby": true}],
 	["parado arma", {"arma": "faisca_ar"}],
 	["mirando", {"arma": "faisca_ar", "aiming": true, "pitch": 0.25}],
-	["andando", {"arma": "faisca_ar", "speed": 2.5, "fase": 0.2}],
+	["correndo s/arma", {"speed": 7.8, "fase": 0.3}],
 	["correndo", {"speed": 7.8, "arma": "faisca_ar", "fase": 0.3}],
 	["agachado", {"arma": "faisca_ar", "stance": 1}],
 	["deitado", {"arma": "faisca_ar", "stance": 2}],
-	["deslizando", {"arma": "faisca_ar", "sliding": true, "speed": 6.0}],
-	["pulando", {"arma": "vespa_smg", "on_floor": false, "vel_y": 6.0}],
-	["queda livre", {"state": 1}],
-	["paraquedas", {"state": 2}],
+	["deitado s/arma", {"stance": 2, "speed": 0.8, "fase": 0.3}],
+	["pulo subindo", {"on_floor": false, "vel_y": 8.0}],
+	["pulo caindo", {"on_floor": false, "vel_y": -7.0}],
+	["pulo arma", {"arma": "faisca_ar", "on_floor": false, "vel_y": 5.0}],
+	["deslizando", {"sliding": true, "speed": 6.0, "arma": "rojao"}],
+	["picareta prepara", {"arma": "martelo", "golpe": 0.82}],
+	["picareta meio", {"arma": "martelo", "golpe": 0.7}],
+	["picareta impacto", {"arma": "martelo", "golpe": 0.6}],
+	["picareta correndo", {"arma": "martelo", "speed": 7.8, "fase": 0.2}],
+	["kit medico", {"usando": "medkit"}],
+	["energetico", {"usando": "shield", "t": 0.6}],
+	["pistola", {"arma": "rojao"}],
+	["pistola mira", {"arma": "rojao", "aiming": true}],
+	["smg andando", {"arma": "vespa_smg", "speed": 4.0, "fase": 0.2}],
+	["smg mira", {"arma": "vespa_smg", "aiming": true}],
 	["recarga", {"arma": "faisca_ar", "recarga": 0.35}],
-	["pistola", {"arma": "rojao", "aiming": true}],
-	["picareta", {"arma": "martelo"}],
-	["curando", {"usando": "heal"}],
-	["morto", {"alive": false}],
+	["paraquedas", {"state": 2}],
 ]
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -46,7 +54,7 @@ func _ready() -> void:
 	var vis: Array[CharacterVisual] = []
 	var lista := []
 	for i in POSES.size():
-		if parte < 0 or i / 4 == parte:
+		if parte < 0 or i / 6 == parte:
 			lista.append(i)
 	var poses := []
 	for i in lista:
@@ -55,7 +63,7 @@ func _ready() -> void:
 		var cv := CharacterVisual.new()
 		cv.lobby = poses[i][1].get("lobby", false)
 		add_child(cv)
-		cv.position = Vector3((i % 8) * 1.6, 0, -(i / 8) * 2.6) if parte < 0 else Vector3(i * 1.55, 0, 0)
+		cv.position = Vector3((i % 8) * 1.6, 0, -(i / 8) * 2.6) if parte < 0 else Vector3(i * 1.4, 0, 0)
 		cv.rotation.y = -PI * 0.5 if lado else 0.0
 		var bots := args.size() > 3 and args[3] == "bots"
 		cv.build(Color.from_hsv(i * 0.13, 0.8, 0.8) if bots else Color(0.42, 0.18, 0.62), Color.WHITE, "ghost_bot" if bots else "ghost")
@@ -80,6 +88,10 @@ func _ready() -> void:
 			cv.recarga = p.get("recarga", -1.0)
 			if cv.rig and p.has("fase"):
 				cv.rig._fase = p.fase - 0.01
+			if cv.rig and p.has("golpe"):
+				cv.rig._golpe = p.golpe + 2.4 / 60.0
+			if cv.rig and p.has("t"):
+				cv.rig._t = p.t
 			cv.update_pose(1.0 / 60.0, sp, p.get("on_floor", true), p.get("state", 3), p.get("stance", 0), p.get("pitch", 0.0), p.get("aiming", false), p.has("arma"), p.get("alive", true))
 		await get_tree().process_frame
 	var cam := Camera3D.new()
@@ -90,8 +102,8 @@ func _ready() -> void:
 		cam.look_at(Vector3(5.6, 0.2, -1.3))
 	else:
 		cam.projection = Camera3D.PROJECTION_ORTHOGONAL
-		cam.size = 2.6
-		var cx := 1.55 * 1.5
+		cam.size = 4.1
+		var cx := 1.4 * 2.5
 		var d := Vector3(4, 1.6, 6).normalized() if not lado else Vector3(0, 0.3, 6).normalized()
 		add_child(cam)
 		cam.position = Vector3(cx, 0.95, 0) + d * 8.0

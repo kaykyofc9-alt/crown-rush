@@ -51,6 +51,68 @@ func _ready() -> void:
 		_impacts.append(m)
 		_impact_life.append(0.0)
 
+# ---------------------------------------------------------------- estilhaços (picareta)
+const CACOS := 48
+var _cacos: Array[MeshInstance3D] = []
+var _caco_v: Array[Vector3] = []
+var _caco_w: Array[Vector3] = []
+var _caco_vida: Array[float] = []
+var _caco_esc: Array[float] = []
+var _prox_caco := 0
+
+func _criar_cacos() -> void:
+	var b := BoxMesh.new()
+	b.size = Vector3.ONE
+	for i in CACOS:
+		var m := MeshInstance3D.new()
+		m.mesh = b
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		m.visible = false
+		add_child(m)
+		_cacos.append(m)
+		_caco_v.append(Vector3.ZERO)
+		_caco_w.append(Vector3.ZERO)
+		_caco_vida.append(0.0)
+		_caco_esc.append(0.1)
+
+## Lascas voando do ponto do golpe (cor do material), com gravidade e giro.
+func estilhacos(pos: Vector3, cor: Color, n: int, forca := 4.0, tam := 0.1) -> void:
+	if _cacos.is_empty():
+		_criar_cacos()
+	for k in n:
+		var i := _prox_caco
+		_prox_caco = (_prox_caco + 1) % CACOS
+		var m := _cacos[i]
+		m.material_override = Toon.mat(cor.darkened(float(randi() % 3) * 0.1), 0.0, false)
+		m.global_position = pos + Vector3(randf_range(-0.15, 0.15), randf_range(-0.1, 0.2), randf_range(-0.15, 0.15))
+		_caco_v[i] = Vector3(randf_range(-1, 1), randf_range(0.6, 1.6), randf_range(-1, 1)).normalized() * forca * randf_range(0.5, 1.2)
+		_caco_w[i] = Vector3(randf_range(-12, 12), randf_range(-12, 12), randf_range(-12, 12))
+		_caco_vida[i] = randf_range(0.5, 0.9)
+		_caco_esc[i] = tam * randf_range(0.6, 1.4)
+		m.scale = Vector3.ONE * _caco_esc[i]
+		m.visible = true
+
+## Árvore destruída: tomba para o lado oposto ao golpe, quica e afunda.
+func queda_arvore(malha: Mesh, xf: Transform3D, dir: Vector3) -> void:
+	var pivo := Node3D.new()
+	add_child(pivo)
+	pivo.global_position = xf.origin
+	var mi := MeshInstance3D.new()
+	mi.mesh = malha
+	mi.transform = Transform3D(xf.basis, Vector3.ZERO)
+	pivo.add_child(mi)
+	var d := Vector3(dir.x, 0, dir.z)
+	if d.length() < 0.01:
+		d = Vector3.FORWARD
+	var eixo := Vector3.UP.cross(d.normalized()).normalized()
+	var tw := pivo.create_tween()
+	tw.tween_method(func(a: float) -> void: pivo.basis = Basis(eixo, a), 0.0, PI * 0.5, 0.9).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_method(func(a: float) -> void: pivo.basis = Basis(eixo, a), PI * 0.5, PI * 0.44, 0.12)
+	tw.tween_method(func(a: float) -> void: pivo.basis = Basis(eixo, a), PI * 0.44, PI * 0.5, 0.12)
+	tw.tween_interval(0.5)
+	tw.tween_property(pivo, "scale", Vector3(0.01, 0.01, 0.01), 0.45).set_ease(Tween.EASE_IN)
+	tw.tween_callback(pivo.queue_free)
+
 func tracer(from: Vector3, to: Vector3, color: Color) -> void:
 	var d := from.distance_to(to)
 	if d < 0.3:
@@ -94,6 +156,16 @@ func _process(delta: float) -> void:
 			_numbers[i].modulate.a = clampf(_number_life[i] * 2.0, 0.0, 1.0)
 			if _number_life[i] <= 0.0:
 				_numbers[i].visible = false
+	for i in _cacos.size():
+		if _caco_vida[i] > 0.0:
+			_caco_vida[i] -= delta
+			_caco_v[i].y -= 16.0 * delta
+			var m := _cacos[i]
+			m.global_position += _caco_v[i] * delta
+			m.rotation += _caco_w[i] * delta
+			m.scale = Vector3.ONE * _caco_esc[i] * clampf(_caco_vida[i] * 4.0, 0.0, 1.0)
+			if _caco_vida[i] <= 0.0:
+				m.visible = false
 	for i in _impacts.size():
 		if _impact_life[i] > 0.0:
 			_impact_life[i] -= delta

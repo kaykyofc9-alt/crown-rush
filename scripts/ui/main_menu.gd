@@ -541,4 +541,11 @@ func mostrar_personagem(on: bool) -> void:
 	_palco.visible = on
 
 func _jogar() -> void:
-	get_tree().change_scene_to_file("res://scenes/match.tscn")
+	TelaCarregando.iniciar(get_tree(), "res://scenes/match.tscn")
+
+## Botão voltar do Android: fecha a aba aberta; no lobby, sai do jogo.
+func voltar() -> void:
+	if _tela:
+		fechar_tela()
+	else:
+		get_tree().quit()

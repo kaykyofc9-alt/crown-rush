@@ -34,7 +34,32 @@ func _ready() -> void:
 			_buttons[nome].alfa = float(o.get("alfa", 1.0))
 
 ## Botões que o jogador pode mover no editor de HUD.
-const EDITAVEIS := ["sprint", "fire", "aim", "weapon", "crouch", "jump", "reload", "slot_m", "prone", "shoulder"]
+const EDITAVEIS := ["sprint", "fire", "aim", "weapon", "crouch", "jump", "reload", "slot_m", "prone", "slide", "shoulder"]
+
+## Arte dos botões (recortada da referência de HUD do projeto). Sem arte: base vazia + ícone.
+const ARTE := {"sprint": "correr", "fire": "fogo", "aim": "mira", "weapon": "trocar", "crouch": "agachar",
+	"jump": "pular", "reload": "recarregar", "slot_m": "picareta", "prone": "deitar"}
+static var _texturas := {}
+
+static func textura(nome: String) -> Texture2D:
+	if not _texturas.has(nome):
+		var caminho := "res://assets/ui/hud/%s.png" % nome
+		_texturas[nome] = load(caminho) if ResourceLoader.exists(caminho) else null
+	return _texturas[nome]
+
+## Desenha um botão no estilo da referência (usado também pelo editor de HUD).
+static func desenhar_botao(ci: CanvasItem, nome: String, label: String, c: Vector2, r: float, alfa: float, ativo: bool) -> void:
+	var arte: String = ARTE.get(nome, "")
+	var tex := textura(arte) if arte != "" else textura("vazio")
+	var mod := Color(1, 1, 1, alfa) if not ativo else Color(1.0, 0.85, 0.45, alfa)
+	if tex:
+		ci.draw_texture_rect(tex, Rect2(c - Vector2(r, r), Vector2(r, r) * 2.0), false, mod)
+		if arte == "":
+			Icones.desenhar(ci, label, c, r * 0.6, Color(1, 1, 1, alfa))
+	else:
+		ci.draw_circle(c, r, Color(0.45, 0.46, 0.48, 0.8 * alfa))
+		ci.draw_arc(c, r, 0, TAU, 40, Color(1, 1, 1, 0.85 * alfa), 3)
+		Icones.desenhar(ci, label, c, r * 0.62, Color(1, 1, 1, alfa))
 
 ## Posições em pixels de uma tela 1280×720, a partir do canto indicado (anchor).
 ## Layout: joystick fixo à esquerda com CORRER acima; ações em arco à direita;
@@ -52,6 +77,7 @@ static func layout_padrao() -> Dictionary:
 	add.call("reload", Vector2(-308, -171), 36, "recarregar", Vector2(1, 1))
 	add.call("slot_m", Vector2(-258, -78), 40, "picareta", Vector2(1, 1))
 	add.call("prone", Vector2(-70, -69), 40, "deitar", Vector2(1, 1))
+	add.call("slide", Vector2(-164, -50), 34, "deslizar", Vector2(1, 1))
 	add.call("shoulder", Vector2(-260, 190), 23, "ombro", Vector2(1, 0))
 	add.call("swap", Vector2(0, -175), 40, "TROCAR", Vector2(0.5, 1))
 	add.call("eject", Vector2(-174, -186), 80, "SALTAR", Vector2(1, 1))
@@ -98,7 +124,8 @@ func _input(event: InputEvent) -> void:
 				_pressed_pulse[key] = true
 				if key == "sprint":
 					sprint_lock = not sprint_lock
-				if key == "fire":
+				# arrastar a partir de qualquer botão de ação também gira a câmera
+				if key != "sprint" and not key.begins_with("hot"):
 					_look_fingers[event.index] = p
 			elif p.x < get_viewport_rect().size.x * 0.42 and _joy_finger == -1:
 				_joy_finger = event.index
@@ -170,20 +197,21 @@ func _draw() -> void:
 	_scale = get_viewport_rect().size.y / REF_H
 	var k := _scale
 	if not in_ship:
-		# joystick fixo
+		# joystick fixo (arte da referência)
 		var base := _joy_base()
-		draw_circle(base, 92 * k, Color(1, 1, 1, 0.16))
-		draw_arc(base, 92 * k, 0, TAU, 48, Color(1, 1, 1, 0.55), 4 * k)
-		for i in 4:
-			var d := Vector2.UP.rotated(TAU * i / 4.0)
-			var t := base + d * 75 * k
-			var sd := Vector2(-d.y, d.x)
-			draw_colored_polygon(PackedVector2Array([t + d * 8 * k, t + sd * 8 * k, t - sd * 8 * k]), Color(1, 1, 1, 0.7))
+		var tb := textura("joy_base")
 		var knob := base
 		if _joy_finger != -1:
 			knob = base + (_joy_pos - _joy_center).limit_length(70.0 * k)
-		draw_circle(knob, 38 * k, Color(1, 1, 1, 0.75))
-		draw_arc(knob, 38 * k, 0, TAU, 32, Color(0.6, 0.6, 0.62, 0.8), 2 * k)
+		if tb:
+			draw_texture_rect(tb, Rect2(base - Vector2(92, 92) * k, Vector2(184, 184) * k), false, Color(1, 1, 1, 0.92))
+			# o centro da arte já tem a bola; ao mexer, desenha a bola solta por cima
+			var tk := textura("joy_bola")
+			if tk:
+				draw_texture_rect(tk, Rect2(knob - Vector2(40, 40) * k, Vector2(80, 80) * k), false)
+		else:
+			draw_circle(base, 92 * k, Color(1, 1, 1, 0.16))
+			draw_circle(knob, 38 * k, Color(1, 1, 1, 0.75))
 	for name in _buttons:
 		if not _is_visible(name) or name.begins_with("hot"):
 			continue
@@ -191,20 +219,16 @@ func _draw() -> void:
 		var c := _btn_center(b)
 		var r: float = b.r * k
 		var active: bool = _down.has(name) or (name == "sprint" and sprint_lock)
-		var fill := Color(0.55, 0.56, 0.58, 0.55)
-		if name == "eject":
-			fill = Color(1, 0.55, 0.17, 0.75)
-		if active:
-			fill = Color(1, 0.75, 0.3, 0.7)
 		var alfa: float = b.get("alfa", 1.0)
-		fill.a *= alfa
-		draw_circle(c, r, fill)
-		draw_arc(c, r, 0, TAU, 40, Color(1, 1, 1, 0.85 * alfa), 3 * k)
-		draw_arc(c, r - 4 * k, 0, TAU, 40, Color(0, 0, 0, 0.12), 1.5 * k)
 		if name == "swap" or name == "eject":
+			var fill := Color(1, 0.55, 0.17, 0.8) if name == "eject" else Color(0.45, 0.46, 0.48, 0.8)
+			if active:
+				fill = Color(1, 0.75, 0.3, 0.8)
+			draw_circle(c, r, fill)
+			draw_arc(c, r, 0, TAU, 40, Color(1, 1, 1, 0.9), 3 * k)
 			var label: String = context_swap if name == "swap" else b.label
 			var fs := int(clampf(r * 0.38, 12, 30))
 			var w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 			draw_string(font, c + Vector2(-w * 0.5, fs * 0.35), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
 		else:
-			Icones.desenhar(self, b.label, c, r * 0.62, Color(1, 1, 1, alfa))
+			desenhar_botao(self, name, b.label, c, r, alfa, active)

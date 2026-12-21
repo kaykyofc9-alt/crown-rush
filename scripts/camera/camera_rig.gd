@@ -20,6 +20,8 @@ var _arm_len := 1.85
 var _shoulder_x := 0.6
 var _pivot_y := 0.0
 var _ship_mode := true
+## Tremida (picareta, explosões): some sozinha.
+var shake := 0.0
 
 func setup(p_cfg: CameraConfig) -> void:
 	cfg = p_cfg
@@ -88,10 +90,13 @@ func _process(delta: float) -> void:
 			drop = -0.5
 		if not target.alive:
 			want_len = 6.0
+		if target.aiming and target.alive:
+			drop += cfg.aim_drop
 		_pivot_y = lerpf(_pivot_y, t.y + cfg.pivot_height - drop, clampf(delta * 14.0, 0.0, 1.0))
 		pivot = Vector3(t.x, _pivot_y, t.z)
 		if target.aiming:
 			want_len = cfg.aim_arm_length
+			want_x = cfg.aim_shoulder_offset * shoulder
 			want_fov = cfg.aim_fov / maxf(zoom, 1.0)
 			if scoped:
 				want_len = 0.0
@@ -108,3 +113,6 @@ func _process(delta: float) -> void:
 	_arm.spring_length = _arm_len
 	_arm.position.x = _shoulder_x
 	camera.fov = lerpf(camera.fov, want_fov, clampf(delta * cfg.fov_lerp, 0.0, 1.0))
+	shake = move_toward(shake, 0.0, delta * 2.5)
+	camera.h_offset = randf_range(-1.0, 1.0) * shake * 0.06
+	camera.v_offset = randf_range(-1.0, 1.0) * shake * 0.06

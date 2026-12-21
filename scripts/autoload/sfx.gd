@@ -8,25 +8,26 @@ var _players_2d: Array[AudioStreamPlayer] = []
 var _players_3d: Array[AudioStreamPlayer3D] = []
 var _next_2d := 0
 var _next_3d := 0
+var _variantes := {}
+var _vez := {}
+
+## Parâmetros dos tiros por categoria: [grave inicial Hz, grave final Hz, duração do grave (s),
+## estalo Hz, duração do estalo, cauda (s), corte da cauda Hz, saturação, duração total].
+const TIRO := {
+	"pistol": [230.0, 75.0, 0.05, 2900.0, 0.035, 0.35, 950.0, 2.4, 0.55],
+	"smg": [200.0, 70.0, 0.04, 3300.0, 0.028, 0.28, 1000.0, 2.2, 0.42],
+	"rifle": [160.0, 55.0, 0.075, 2300.0, 0.05, 0.6, 760.0, 2.8, 0.85],
+	"shotgun": [115.0, 40.0, 0.13, 1500.0, 0.085, 0.85, 620.0, 3.4, 1.1],
+	"sniper": [100.0, 34.0, 0.16, 2600.0, 0.03, 1.3, 520.0, 3.2, 1.5],
+}
+const RATE_TIRO := 24000
 
 func _ready() -> void:
-	_streams["rifle"] = _shot(0.16, 0.55, 2600.0)
-	_streams["smg"] = _shot(0.11, 0.45, 3200.0)
-	_streams["shotgun"] = _shot(0.32, 0.9, 1400.0)
-	_streams["sniper"] = _shot(0.45, 1.0, 1800.0)
-	_streams["pistol"] = _shot(0.13, 0.5, 3000.0)
-	_streams["melee"] = _swoosh()
-	_streams["hit"] = _tone(1500.0, 0.05, 0.35)
-	_streams["headshot"] = _tone(2300.0, 0.11, 0.5, 1800.0)
-	_streams["shield_break"] = _tone(700.0, 0.25, 0.5, 300.0)
-	_streams["reload"] = _clicks()
-	_streams["pickup"] = _tone(900.0, 0.08, 0.35, 1400.0)
-	_streams["jump"] = _tone(300.0, 0.09, 0.25, 500.0)
-	_streams["land"] = _thud()
-	_streams["zone"] = _tone(440.0, 0.6, 0.35, 330.0)
+	# Sons leves (UI) já na hora; o resto é sintetizado numa thread para não travar a
+	# abertura do jogo no celular. Até ficar pronto, o som pedido só não toca.
 	_streams["ui"] = _tone(1000.0, 0.04, 0.3)
-	_streams["kill"] = _tone(660.0, 0.3, 0.45, 990.0)
-	_streams["heal"] = _tone(520.0, 0.35, 0.3, 880.0)
+	_streams["contagem"] = _tone(880.0, 0.08, 0.35)
+	WorkerThreadPool.add_task(_sintetizar_tudo, false, "sfx")
 	Settings._garantir_barramentos()
 	for i in 10:
 		var p := AudioStreamPlayer.new()
@@ -48,7 +49,7 @@ func play(name: String, volume_db := 0.0, pitch_var := 0.06) -> void:
 		return
 	var p := _players_2d[_next_2d]
 	_next_2d = (_next_2d + 1) % _players_2d.size()
-	p.stream = _streams[name]
+	p.stream = _escolher(name)
 	p.volume_db = volume_db
 	p.pitch_scale = 1.0 + randf_range(-pitch_var, pitch_var)
 	p.play()
@@ -59,20 +60,66 @@ func play_at(name: String, pos: Vector3, volume_db := 0.0) -> void:
 		return
 	var p := _players_3d[_next_3d]
 	_next_3d = (_next_3d + 1) % _players_3d.size()
-	p.stream = _streams[name]
+	p.stream = _escolher(name)
 	p.global_position = pos
 	p.volume_db = volume_db
 	p.pitch_scale = 1.0 + randf_range(-0.07, 0.07)
 	p.play()
 
-func _make(samples: PackedFloat32Array) -> AudioStreamWAV:
+## Roda numa thread: monta tudo em dicionários locais e entrega na thread principal.
+func _sintetizar_tudo() -> void:
+	var st := {}
+	var va := {}
+	va["pistol"] = [_tiro(TIRO.pistol, 11), _tiro(TIRO.pistol, 12)]
+	va["smg"] = [_tiro(TIRO.smg, 21), _tiro(TIRO.smg, 22)]
+	va["rifle"] = [_tiro(TIRO.rifle, 31), _tiro(TIRO.rifle, 32)]
+	va["shotgun"] = [_tiro(TIRO.shotgun, 41), _tiro(TIRO.shotgun, 42)]
+	va["sniper"] = [_tiro(TIRO.sniper, 51), _tiro(TIRO.sniper, 52)]
+	for k in va:
+		st[k] = va[k][0]
+	st["golpe_madeira"] = _golpe(170.0, 900.0, 0.18, 0.0)
+	st["golpe_pedra"] = _golpe(230.0, 2600.0, 0.12, 0.0)
+	st["golpe_metal"] = _golpe(150.0, 1800.0, 0.35, 1.0)
+	st["quebra_madeira"] = _quebra(0.9, 700.0, 0.0)
+	st["quebra_pedra"] = _quebra(0.7, 1400.0, 0.0)
+	st["quebra_metal"] = _quebra(1.0, 1100.0, 1.0)
+	st["bau_brilho"] = _arpejo([1320.0, 1760.0, 2217.0, 2640.0], 0.07, 0.2)
+	st["bau_abrir"] = _arpejo([523.0, 659.0, 784.0, 1047.0, 1319.0], 0.06, 0.35)
+	st["eliminado"] = _arpejo([392.0, 330.0, 262.0, 196.0], 0.16, 0.35)
+	st["vai"] = _tone(660.0, 0.35, 0.4, 1320.0)
+	st["melee"] = _swoosh()
+	st["hit"] = _acerto()
+	st["headshot"] = _capa()
+	st["shield_break"] = _vidro()
+	st["reload"] = _recarga()
+	st["pickup"] = _coleta()
+	st["jump"] = _pulo()
+	st["land"] = _pouso()
+	st["zone"] = _sirene()
+	st["kill"] = _arpejo([784.0, 988.0, 1175.0, 1568.0], 0.05, 0.4)
+	st["heal"] = _cura()
+	call_deferred("_entregar", st, va)
+
+func _entregar(st: Dictionary, va: Dictionary) -> void:
+	_streams.merge(st, true)
+	_variantes = va
+
+func _escolher(name: String) -> AudioStream:
+	if _variantes.has(name):
+		var lista: Array = _variantes[name]
+		var i: int = (_vez.get(name, 0) + 1) % lista.size()
+		_vez[name] = i
+		return lista[i]
+	return _streams[name]
+
+func _make(samples: PackedFloat32Array, rate := RATE) -> AudioStreamWAV:
 	var data := PackedByteArray()
 	data.resize(samples.size() * 2)
 	for i in samples.size():
 		data.encode_s16(i * 2, int(clampf(samples[i], -1.0, 1.0) * 32000.0))
 	var w := AudioStreamWAV.new()
 	w.format = AudioStreamWAV.FORMAT_16_BITS
-	w.mix_rate = RATE
+	w.mix_rate = rate
 	w.stereo = false
 	w.data = data
 	return w
@@ -133,4 +180,298 @@ func _thud() -> AudioStreamWAV:
 	for i in n:
 		var t := float(i) / RATE
 		s[i] = sin(t * TAU * 70.0) * exp(-t * 35.0) * 0.6
+	return _make(s)
+
+# ---------------------------------------------------------------- síntese de tiro
+## Filtro passa-faixa (biquad RBJ) aplicado num sinal.
+static func _passa_faixa(x: PackedFloat32Array, f: float, q: float, rate: int) -> PackedFloat32Array:
+	var w0 := TAU * f / rate
+	var al := sin(w0) / (2.0 * q)
+	var a0 := 1.0 + al
+	var b0 := al / a0
+	var b2 := -al / a0
+	var a1 := -2.0 * cos(w0) / a0
+	var a2 := (1.0 - al) / a0
+	var y := PackedFloat32Array()
+	y.resize(x.size())
+	var x1 := 0.0
+	var x2 := 0.0
+	var y1 := 0.0
+	var y2 := 0.0
+	for i in x.size():
+		var v := b0 * x[i] + b2 * x2 - a1 * y1 - a2 * y2
+		x2 = x1
+		x1 = x[i]
+		y2 = y1
+		y1 = v
+		y[i] = v
+	return y
+
+## Tiro em camadas: estalo do disparo (transiente largo), grave do "boom" com queda de
+## frequência, estalo médio filtrado, ação mecânica e cauda abafada com dois ecos.
+func _tiro(p: Array, semente: int) -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = semente
+	var rate := RATE_TIRO
+	var n := int(rate * float(p[8]))
+	var ruido := PackedFloat32Array()
+	ruido.resize(n)
+	for i in n:
+		ruido[i] = rng.randf_range(-1.0, 1.0)
+	var estalo := _passa_faixa(ruido, float(p[3]) * rng.randf_range(0.92, 1.08), 0.9, rate)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var fase := 0.0
+	var lp := 0.0
+	var lp2 := 0.0
+	var corte := clampf(float(p[6]) / rate * TAU, 0.01, 0.9)
+	var f0: float = p[0] * rng.randf_range(0.95, 1.05)
+	var f1: float = p[1]
+	var dg: float = p[2]
+	var de: float = p[4]
+	var cauda: float = p[5]
+	var acao := rng.randf_range(0.045, 0.07)
+	for i in n:
+		var t := float(i) / rate
+		# 1) transiente: pico de pressão + ruído largo muito curto
+		var tr := ruido[i] * exp(-t * 900.0) * 1.2 + (1.0 - t * 2500.0 if t < 0.0004 else 0.0) * 1.5
+		# 2) boom grave com queda de frequência
+		var f := f1 + (f0 - f1) * exp(-t / (dg * 0.5))
+		fase += f / rate
+		var boom := sin(fase * TAU) * exp(-t / dg) * 1.3
+		# 3) estalo médio
+		var mid := estalo[i] * exp(-t / de) * 2.2
+		# 4) cauda: ruído grave abafado (ambiente) que demora a sumir
+		lp += (ruido[i] - lp) * corte
+		lp2 += (lp - lp2) * corte
+		var amb := lp2 * 3.0 * exp(-t / (cauda * 0.35)) * minf(t * 60.0, 1.0)
+		# 5) ação mecânica (ferrolho) bem baixinha
+		var mec := 0.0
+		if t > acao and t < acao + 0.012:
+			mec = ruido[i] * 0.12 * exp(-(t - acao) * 400.0)
+		s[i] = tr + boom + mid + amb + mec
+	# ecos do ambiente (paredes/morros distantes)
+	for eco in [[0.085, 0.28], [0.19, 0.16], [0.33, 0.08]]:
+		var d := int(float(eco[0]) * rate * rng.randf_range(0.9, 1.15))
+		var g: float = eco[1]
+		var lpe := 0.0
+		for i in range(n - 1, d - 1, -1):
+			lpe = s[i - d]
+			s[i] += lpe * g * 0.6
+	# saturação suave (dá corpo e "soco") e normalização
+	var dr: float = p[7]
+	var pico := 0.0
+	for i in n:
+		s[i] = tanh(s[i] * dr * 0.5) / tanh(dr * 0.5)
+		pico = maxf(pico, absf(s[i]))
+	var k := 0.95 / maxf(pico, 0.001)
+	for i in n:
+		var t := float(i) / n
+		s[i] *= k * (1.0 if t < 0.85 else (1.0 - t) / 0.15)
+	return _make(s, rate)
+
+## Golpe de picareta: pancada grave + ruído do material; metal ganha harmônicos que ressoam.
+func _golpe(grave: float, brilho: float, dur: float, metal: float) -> AudioStreamWAV:
+	var n := int(RATE * dur)
+	var ruido := PackedFloat32Array()
+	ruido.resize(n)
+	for i in n:
+		ruido[i] = randf_range(-1.0, 1.0)
+	var bp := _passa_faixa(ruido, brilho, 1.4, RATE)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	for i in n:
+		var t := float(i) / RATE
+		var v := sin(t * TAU * grave * (1.0 - t * 1.5)) * exp(-t * 28.0) * 0.9 + bp[i] * exp(-t * 45.0) * 1.6
+		if metal > 0.0:
+			for h in [[523.0, 1.0], [1307.0, 0.6], [2093.0, 0.35], [3150.0, 0.2]]:
+				v += sin(t * TAU * float(h[0])) * float(h[1]) * exp(-t * 9.0) * 0.3 * metal
+		s[i] = tanh(v * 1.5) * 0.8 * minf(1.0, (1.0 - float(i) / n) * 8.0)
+	return _make(s)
+
+## Quebra: estrondo grave + chiado de pedaços caindo (metal com rangido).
+func _quebra(dur: float, corte: float, metal: float) -> AudioStreamWAV:
+	var n := int(RATE * dur)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var lp := 0.0
+	var a := clampf(corte / RATE * TAU, 0.01, 0.9)
+	for i in n:
+		var t := float(i) / RATE
+		lp += (randf_range(-1.0, 1.0) - lp) * a
+		var pedacos := lp * 2.4 * exp(-t * 3.5) * (0.6 + 0.4 * absf(sin(t * 47.0)))
+		var boom := sin(t * TAU * (90.0 - t * 40.0)) * exp(-t * 9.0)
+		var v := boom + pedacos
+		if metal > 0.0:
+			v += sin(t * TAU * (420.0 + sin(t * 9.0) * 60.0)) * exp(-t * 4.0) * 0.25 * metal
+		s[i] = tanh(v * 1.4) * 0.85 * minf(1.0, (1.0 - float(i) / n) * 6.0)
+	return _make(s)
+
+## Notas curtas em sequência (brilho do baú, abrir baú, eliminado).
+func _arpejo(notas: Array, passo: float, vol: float) -> AudioStreamWAV:
+	var dur := passo * notas.size() + 0.35
+	var n := int(RATE * dur)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	for k in notas.size():
+		var ini := int(k * passo * RATE)
+		var f: float = notas[k]
+		for i in range(ini, n):
+			var t := float(i - ini) / RATE
+			s[i] += (sin(t * TAU * f) + 0.3 * sin(t * TAU * f * 2.0)) * exp(-t * 7.0) * vol * minf(t * 300.0, 1.0)
+	for i in n:
+		s[i] = clampf(s[i], -0.95, 0.95) * minf(1.0, (1.0 - float(i) / n) * 6.0)
+	return _make(s)
+
+# ---------------------------------------------------------------- sons de jogo
+## Ruído branco com semente própria (seguro em thread).
+static func _ruido(n: int, semente: int) -> PackedFloat32Array:
+	var r := RandomNumberGenerator.new()
+	r.seed = semente
+	var x := PackedFloat32Array()
+	x.resize(n)
+	for i in n:
+		x[i] = r.randf_range(-1.0, 1.0)
+	return x
+
+## Acerto no corpo: "tapa" abafado (ruído médio curto) + soco grave.
+func _acerto() -> AudioStreamWAV:
+	var n := int(RATE * 0.12)
+	var bp := _passa_faixa(_ruido(n, 7), 700.0, 1.2, RATE)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	for i in n:
+		var t := float(i) / RATE
+		s[i] = tanh((bp[i] * 2.5 * exp(-t * 60.0) + sin(t * TAU * (150.0 - t * 500.0)) * exp(-t * 40.0)) * 1.4) * 0.8
+	return _make(s)
+
+## Capa: "PING" metálico de capacete (parciais inarmônicas) com estalo na frente.
+func _capa() -> AudioStreamWAV:
+	var n := int(RATE * 0.35)
+	var rz := _ruido(n, 9)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var parc := [[2140.0, 1.0, 14.0], [3470.0, 0.6, 18.0], [5230.0, 0.35, 24.0], [1310.0, 0.5, 10.0]]
+	for i in n:
+		var t := float(i) / RATE
+		var v := rz[i] * exp(-t * 400.0) * 0.9
+		for p in parc:
+			v += sin(t * TAU * float(p[0])) * float(p[1]) * exp(-t * float(p[2])) * 0.35
+		s[i] = tanh(v * 1.3) * 0.85
+	return _make(s)
+
+## Escudo quebrando: estilhaços de vidro (estalos agudos aleatórios) + varredura descendo.
+func _vidro() -> AudioStreamWAV:
+	var n := int(RATE * 0.55)
+	var r := RandomNumberGenerator.new()
+	r.seed = 13
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var hp := _passa_faixa(_ruido(n, 14), 5200.0, 0.8, RATE)
+	for i in n:
+		var t := float(i) / RATE
+		s[i] = hp[i] * exp(-t * 7.0) * 0.9 + sin(t * TAU * (1400.0 - t * 1800.0)) * exp(-t * 9.0) * 0.25
+	for k in 26:
+		var ini := int(r.randf_range(0.0, 0.35) * RATE)
+		var f := r.randf_range(2800.0, 7500.0)
+		var a := r.randf_range(0.2, 0.5) * (1.0 - float(ini) / n)
+		for i in range(ini, mini(ini + int(RATE * 0.05), n)):
+			var t := float(i - ini) / RATE
+			s[i] += sin(t * TAU * f) * a * exp(-t * 90.0)
+	for i in n:
+		s[i] = tanh(s[i] * 1.2) * 0.9
+	return _make(s)
+
+## Recarga: trava solta o carregador, ele desliza, entra com "tunc" e o ferrolho é puxado.
+func _recarga() -> AudioStreamWAV:
+	var n := int(RATE * 0.85)
+	var rz := _ruido(n, 21)
+	var bp := _passa_faixa(rz, 2600.0, 2.0, RATE)
+	var lp := 0.0
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var cliques := [[0.02, 0.5, 3200.0], [0.36, 0.9, 1500.0], [0.6, 0.7, 2500.0], [0.7, 0.8, 1900.0]]
+	for i in n:
+		var t := float(i) / RATE
+		lp += (rz[i] - lp) * 0.08
+		var v := 0.0
+		if t > 0.05 and t < 0.3:
+			v += lp * 0.5 * sin((t - 0.05) / 0.25 * PI)                    # deslizar
+		for c in cliques:
+			var dt := t - float(c[0])
+			if dt >= 0.0 and dt < 0.08:
+				v += bp[i] * float(c[1]) * exp(-dt * 120.0)
+				v += sin(dt * TAU * float(c[2])) * float(c[1]) * 0.35 * exp(-dt * 70.0)   # ressoar metálico
+		if t > 0.36 and t < 0.45:
+			v += sin((t - 0.36) * TAU * 110.0) * exp(-(t - 0.36) * 45.0) * 0.6       # "tunc"
+		s[i] = tanh(v * 1.5) * 0.7
+	return _make(s)
+
+## Coleta: roupa farfalhando + clique + plim de dois tons.
+func _coleta() -> AudioStreamWAV:
+	var n := int(RATE * 0.3)
+	var rz := _ruido(n, 31)
+	var lp := 0.0
+	var s := PackedFloat32Array()
+	s.resize(n)
+	for i in n:
+		var t := float(i) / RATE
+		lp += (rz[i] - lp) * 0.25
+		var f := 1046.0 if t < 0.07 else 1568.0
+		var tt := t if t < 0.07 else t - 0.07
+		s[i] = lp * 0.4 * exp(-t * 20.0) + sin(tt * TAU * f) * 0.3 * exp(-tt * 14.0) * minf(tt * 400.0, 1.0)
+	return _make(s)
+
+## Pulo: sopro curto de roupa subindo.
+func _pulo() -> AudioStreamWAV:
+	var n := int(RATE * 0.16)
+	var rz := _ruido(n, 41)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var lp := 0.0
+	for i in n:
+		var k := float(i) / n
+		lp += (rz[i] - lp) * (0.04 + k * 0.2)
+		s[i] = lp * sin(k * PI) * 0.9
+	return _make(s)
+
+## Pouso: baque grave das botas + cascalho.
+func _pouso() -> AudioStreamWAV:
+	var n := int(RATE * 0.22)
+	var rz := _ruido(n, 51)
+	var bp := _passa_faixa(rz, 1800.0, 1.0, RATE)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	for i in n:
+		var t := float(i) / RATE
+		s[i] = tanh((sin(t * TAU * (75.0 - t * 80.0)) * exp(-t * 28.0) + bp[i] * 1.2 * exp(-t * 35.0)) * 1.3) * 0.7
+	return _make(s)
+
+## Aviso da tempestade: sirene de dois tons com eco.
+func _sirene() -> AudioStreamWAV:
+	var n := int(RATE * 1.1)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var ph := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		var f := 560.0 if fmod(t, 0.36) < 0.18 else 740.0
+		ph += f / RATE
+		var env := minf(t * 20.0, 1.0) * (1.0 - t / 1.1)
+		s[i] = (sin(ph * TAU) + 0.35 * sin(ph * TAU * 2.0) + 0.15 * sin(ph * TAU * 3.0)) * 0.3 * env
+	for i in range(n - 1, int(RATE * 0.12) - 1, -1):
+		s[i] += s[i - int(RATE * 0.12)] * 0.3
+	return _make(s)
+
+## Cura: tira de bandagem rasgando + tom suave subindo.
+func _cura() -> AudioStreamWAV:
+	var n := int(RATE * 0.5)
+	var rz := _ruido(n, 61)
+	var bp := _passa_faixa(rz, 3000.0, 1.5, RATE)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	for i in n:
+		var t := float(i) / RATE
+		var rasgo := bp[i] * (0.5 + 0.5 * sin(t * 160.0)) * (exp(-t * 6.0) if t < 0.25 else 0.0) * 0.8
+		s[i] = rasgo + sin(t * TAU * (520.0 + t * 500.0)) * 0.18 * minf(t * 10.0, 1.0) * (1.0 - t / 0.5)
 	return _make(s)

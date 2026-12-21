@@ -37,39 +37,23 @@ func label() -> String:
 		Kind.MEDKIT:
 			return "Kit médico"
 		Kind.SHIELD:
-			return "Poção de escudo"
+			return "Energético ×%d" % amount if amount > 1 else "Energético"
 	return "Item"
 
 func _build() -> void:
 	_t = randf() * 10.0
 	_spin = Node3D.new()
 	add_child(_spin)
-	# Disco de raridade no chão: ajuda a ver o loot de longe.
-	var ring := CylinderMesh.new()
-	ring.top_radius = 0.45
-	ring.bottom_radius = 0.45
-	ring.height = 0.04
+	# Disco de raridade no chão + feixe de luz vertical (o loot aparece de longe).
+	# Malhas e materiais compartilhados por cor: criar ~900 itens fica barato.
 	var rc := Color(0.75, 0.75, 0.8)
 	if kind == Kind.WEAPON:
 		rc = [Color(0.8, 0.8, 0.85), Color(0.35, 0.9, 0.4), Color(0.3, 0.6, 1), Color(0.75, 0.35, 1), Color(1, 0.75, 0.2)][clampi(weapon.rarity, 0, 4)]
-	Toon.mesh_instance(ring, Toon.mat(rc, 0.8, false), self, Vector3(0, 0.03, 0))
-	# Feixe de luz vertical (cor da raridade): o loot aparece de longe, dentro e fora das casas.
-	var feixe := CylinderMesh.new()
-	feixe.top_radius = 0.04
-	feixe.bottom_radius = 0.16
-	feixe.height = 2.6
-	feixe.radial_segments = 6
-	feixe.rings = 1
-	feixe.cap_top = false
-	feixe.cap_bottom = false
-	var fm := StandardMaterial3D.new()
-	fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	fm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	fm.cull_mode = BaseMaterial3D.CULL_DISABLED
-	fm.albedo_color = Color(rc.r, rc.g, rc.b, 0.35)
+	_compartilhados()
+	Toon.mesh_instance(_disco, Toon.mat(rc, 0.8, false), self, Vector3(0, 0.03, 0))
 	var fi := MeshInstance3D.new()
-	fi.mesh = feixe
-	fi.material_override = fm
+	fi.mesh = _feixe
+	fi.material_override = _mat_feixe(rc)
 	fi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	fi.position.y = 1.3
 	add_child(fi)
@@ -78,31 +62,159 @@ func _build() -> void:
 			var m := WeaponModels.build(weapon)
 			m.position = Vector3(0, 0.45, -0.25)
 			_spin.add_child(m)
-		Kind.AMMO:
-			var b := BoxMesh.new()
-			b.size = Vector3(0.35, 0.22, 0.25)
-			Toon.mesh_instance(b, Toon.mat(AMMO_COLORS.get(ammo_type, Color.WHITE)), _spin, Vector3(0, 0.3, 0))
-		Kind.BANDAGE:
-			var c := CylinderMesh.new()
-			c.top_radius = 0.13
-			c.bottom_radius = 0.13
-			c.height = 0.18
-			Toon.mesh_instance(c, Toon.mat(Color(1, 0.95, 0.9)), _spin, Vector3(0, 0.3, 0))
-		Kind.MEDKIT:
-			var mb := BoxMesh.new()
-			mb.size = Vector3(0.4, 0.28, 0.25)
-			Toon.mesh_instance(mb, Toon.mat(Color(1, 0.3, 0.35)), _spin, Vector3(0, 0.32, 0))
-			var cross := BoxMesh.new()
-			cross.size = Vector3(0.24, 0.06, 0.27)
-			Toon.mesh_instance(cross, Toon.mat(Color.WHITE), _spin, Vector3(0, 0.32, 0))
-		Kind.SHIELD:
-			var s := SphereMesh.new()
-			s.radius = 0.17
-			s.height = 0.34
-			Toon.mesh_instance(s, Toon.mat(Color(0.3, 0.7, 1), 0.7), _spin, Vector3(0, 0.33, 0))
+		_:
+			Toon.mesh_instance(malha_item(kind, ammo_type), material_item(), _spin)
 	Toon.set_range(self, 110.0)
+
+static var _disco: CylinderMesh
+static var _feixe: CylinderMesh
+static var _mats_feixe := {}
+
+static func _compartilhados() -> void:
+	if _disco != null:
+		return
+	_disco = CylinderMesh.new()
+	_disco.top_radius = 0.45
+	_disco.bottom_radius = 0.45
+	_disco.height = 0.04
+	_disco.radial_segments = 16
+	_disco.rings = 1
+	_feixe = CylinderMesh.new()
+	_feixe.top_radius = 0.04
+	_feixe.bottom_radius = 0.16
+	_feixe.height = 2.6
+	_feixe.radial_segments = 6
+	_feixe.rings = 1
+	_feixe.cap_top = false
+	_feixe.cap_bottom = false
+
+static func _mat_feixe(rc: Color) -> StandardMaterial3D:
+	var k := rc.to_html()
+	if not _mats_feixe.has(k):
+		var fm := StandardMaterial3D.new()
+		fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		fm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		fm.cull_mode = BaseMaterial3D.CULL_DISABLED
+		fm.albedo_color = Color(rc.r, rc.g, rc.b, 0.35)
+		_mats_feixe[k] = fm
+	return _mats_feixe[k]
 
 func animate(delta: float) -> void:
 	_t += delta
 	_spin.rotation.y = _t * 1.5
 	_spin.position.y = sin(_t * 2.0) * 0.05
+
+
+# ---------------------------------------------------------------- modelos dos itens
+## Cada item é UMA malha (peças juntadas com cor por vértice): 1 draw call por item.
+static var _malhas := {}
+static var _mat_item: StandardMaterial3D
+
+class _Junta:
+	var st := SurfaceTool.new()
+	func _init() -> void:
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	func add(m: PrimitiveMesh, cor: Color, xf: Transform3D) -> void:
+		var a := m.get_mesh_arrays()
+		var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+		var n: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+		var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+		for i in idx:
+			st.set_color(cor)
+			st.set_normal((xf.basis * n[i]).normalized())
+			st.add_vertex(xf * v[i])
+
+static func material_item() -> StandardMaterial3D:
+	if _mat_item == null:
+		_mat_item = StandardMaterial3D.new()
+		_mat_item.vertex_color_use_as_albedo = true
+		_mat_item.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+		_mat_item.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+		_mat_item.rim_enabled = true
+		_mat_item.rim = 0.25
+		_mat_item.rim_tint = 0.6
+	return _mat_item
+
+static func malha_item(k: Kind, tipo: int) -> ArrayMesh:
+	var chave := "%d|%d" % [k, tipo]
+	if not _malhas.has(chave):
+		var j := _Junta.new()
+		match k:
+			Kind.AMMO:
+				_caixa_municao(j, tipo)
+			Kind.BANDAGE:
+				_bandagem(j)
+			Kind.MEDKIT:
+				_kit_medico(j)
+			Kind.SHIELD:
+				_energetico(j)
+		_malhas[chave] = j.st.commit()
+	return _malhas[chave]
+
+static func _peca(pai: _Junta, malha: PrimitiveMesh, cor: Color, pos: Vector3, rot := Vector3.ZERO, brilho := 0.0) -> void:
+	pai.add(malha, cor.lightened(brilho * 0.25), Transform3D(Basis.from_euler(rot), pos))
+
+static func _bx(x: float, y: float, z: float) -> BoxMesh:
+	var b := BoxMesh.new()
+	b.size = Vector3(x, y, z)
+	return b
+
+static func _cl(r: float, h: float, lados := 12, r2 := -1.0) -> CylinderMesh:
+	var c := CylinderMesh.new()
+	c.top_radius = r if r2 < 0.0 else r2
+	c.bottom_radius = r
+	c.height = h
+	c.radial_segments = lados
+	c.rings = 1
+	return c
+
+## Caixa de munição militar (lata com tampa, alça e faixa da cor do calibre) com balas em cima.
+static func _caixa_municao(pai: _Junta, tipo: int) -> void:
+	var faixa: Color = AMMO_COLORS.get(tipo, Color.WHITE)
+	var verde := Color(0.32, 0.38, 0.22)
+	_peca(pai, _bx(0.42, 0.22, 0.22), verde, Vector3(0, 0.22, 0))
+	_peca(pai, _bx(0.44, 0.05, 0.24), verde.darkened(0.25), Vector3(0, 0.355, 0))
+	_peca(pai, _bx(0.43, 0.06, 0.225), faixa, Vector3(0, 0.2, 0), Vector3.ZERO, 0.3)
+	_peca(pai, _bx(0.14, 0.03, 0.04), Color(0.15, 0.15, 0.16), Vector3(0, 0.395, 0))
+	for lado in [-1.0, 1.0]:
+		_peca(pai, _bx(0.04, 0.05, 0.05), Color(0.6, 0.6, 0.62), Vector3(0.17 * lado, 0.33, 0.12))
+	# balas em pé (latão com ponta da cor do calibre; cartucho vermelho na escopeta)
+	var n := 3 if tipo != 3 else 2
+	for i in n:
+		var x := -0.09 + i * 0.09
+		if tipo == 3:
+			_peca(pai, _cl(0.035, 0.12), Color(0.85, 0.15, 0.12), Vector3(x + 0.04, 0.44, 0))
+			_peca(pai, _cl(0.037, 0.03), Color(0.85, 0.7, 0.3), Vector3(x + 0.04, 0.395, 0))
+		else:
+			var r := 0.018 if tipo == 1 else (0.024 if tipo == 2 else 0.032)
+			_peca(pai, _cl(r, 0.1), Color(0.88, 0.7, 0.3), Vector3(x, 0.43, 0), Vector3.ZERO, 0.15)
+			_peca(pai, _cl(r, 0.04, 12, 0.004), faixa, Vector3(x, 0.5, 0))
+
+## Rolo de bandagem com fita.
+static func _bandagem(pai: _Junta) -> void:
+	_peca(pai, _cl(0.11, 0.16, 16), Color(0.97, 0.95, 0.9), Vector3(0, 0.3, 0), Vector3(0, 0, PI * 0.5))
+	_peca(pai, _cl(0.112, 0.04, 16), Color(0.95, 0.3, 0.3), Vector3(0, 0.3, 0), Vector3(0, 0, PI * 0.5))
+	_peca(pai, _cl(0.04, 0.165, 10), Color(0.75, 0.72, 0.68), Vector3(0, 0.3, 0), Vector3(0, 0, PI * 0.5))
+	_peca(pai, _bx(0.12, 0.012, 0.09), Color(0.97, 0.95, 0.9), Vector3(0.0, 0.19, 0.1), Vector3(0.3, 0, 0))
+
+## Maleta de kit médico: vermelha, cruz branca nas duas faces, alça e travas.
+static func _kit_medico(pai: _Junta) -> void:
+	var verm := Color(0.88, 0.16, 0.18)
+	_peca(pai, _bx(0.46, 0.32, 0.18), verm, Vector3(0, 0.33, 0))
+	_peca(pai, _bx(0.47, 0.04, 0.19), Color(0.92, 0.92, 0.94), Vector3(0, 0.33, 0))
+	for z in [-1.0, 1.0]:
+		_peca(pai, _bx(0.16, 0.05, 0.01), Color.WHITE, Vector3(0, 0.33, 0.092 * z), Vector3.ZERO, 0.4)
+		_peca(pai, _bx(0.05, 0.16, 0.01), Color.WHITE, Vector3(0, 0.33, 0.092 * z), Vector3.ZERO, 0.4)
+	_peca(pai, _bx(0.16, 0.03, 0.05), Color(0.18, 0.18, 0.2), Vector3(0, 0.52, 0))
+	for x in [-0.07, 0.07]:
+		_peca(pai, _bx(0.025, 0.06, 0.04), Color(0.18, 0.18, 0.2), Vector3(x, 0.49, 0))
+		_peca(pai, _bx(0.04, 0.05, 0.03), Color(0.75, 0.75, 0.78), Vector3(x * 2.2, 0.47, 0.095))
+
+## Lata de energético (azul com faixa amarela e raio), em pé.
+static func _energetico(pai: _Junta) -> void:
+	_peca(pai, _cl(0.07, 0.26, 16), Color(0.1, 0.62, 0.95), Vector3(0, 0.33, 0), Vector3.ZERO, 0.15)
+	_peca(pai, _cl(0.072, 0.08, 16), Color(1.0, 0.82, 0.1), Vector3(0, 0.33, 0), Vector3.ZERO, 0.3)
+	_peca(pai, _cl(0.06, 0.02, 16, 0.07), Color(0.82, 0.84, 0.86), Vector3(0, 0.47, 0))
+	_peca(pai, _cl(0.07, 0.02, 16, 0.06), Color(0.82, 0.84, 0.86), Vector3(0, 0.19, 0))
+	_peca(pai, _bx(0.03, 0.006, 0.045), Color(0.7, 0.72, 0.75), Vector3(0.01, 0.485, 0))
+	_peca(pai, _bx(0.03, 0.09, 0.01), Color(0.1, 0.3, 0.6), Vector3(0.0, 0.33, 0.073), Vector3(0, 0, 0.5), 0.2)

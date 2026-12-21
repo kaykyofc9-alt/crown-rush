@@ -4,9 +4,10 @@ config_version=5
 [application]
 
 config/name="Crown Rush"
-config/version="0.4.0"
+config/version="0.5.0"
 config/description="Battle royale cartoon. O último de pé leva a coroa."
 run/main_scene="res://scenes/main_menu.tscn"
+config/quit_on_go_back=false
 config/features=PackedStringArray("4.4", "Mobile")
 config/icon="res://icon.svg"
 

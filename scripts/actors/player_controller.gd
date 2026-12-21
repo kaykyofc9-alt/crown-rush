@@ -26,9 +26,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		_mouse_look += event.relative
-	if event.is_action_pressed("pause"):
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED else Input.MOUSE_MODE_CAPTURED
-	if event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+	if event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not get_tree().paused:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 ## Curva de aceleração: movimentos pequenos são lineares (precisão), os grandes
@@ -66,6 +64,8 @@ func _process(delta: float) -> void:
 			inp.crouch_pressed = true
 		if touch.pressed("prone"):
 			inp.prone_pressed = true
+		if touch.pressed("slide"):
+			inp.slide_pressed = true
 		if touch.pressed("reload"):
 			inp.reload_pressed = true
 		if touch.pressed("heal"):
@@ -108,6 +108,8 @@ func _process(delta: float) -> void:
 			inp.crouch_pressed = true
 		if Input.is_action_just_pressed("prone"):
 			inp.prone_pressed = true
+		if Input.is_action_just_pressed("slide"):
+			inp.slide_pressed = true
 		if Input.is_action_just_pressed("reload"):
 			inp.reload_pressed = true
 		if Input.is_action_just_pressed("heal"):

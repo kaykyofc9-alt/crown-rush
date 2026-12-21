@@ -6,6 +6,19 @@ extends RefCounted
 static func desenhar(ci: CanvasItem, nome: String, c: Vector2, r: float, cor: Color) -> void:
 	var w := maxf(r * 0.14, 1.5)
 	match nome:
+		"deslizar":   # boneco deslizando com a perna esticada e linhas de velocidade
+			var q := func(x: float, y: float) -> Vector2: return c + Vector2(x, y) * r
+			var g := w * 1.6
+			ci.draw_circle(q.call(-0.2, -0.5), r * 0.17, cor)
+			ci.draw_line(q.call(-0.16, -0.3), q.call(0.08, 0.14), cor, g * 1.3)
+			ci.draw_polyline(PackedVector2Array([q.call(0.08, 0.14), q.call(0.4, 0.3), q.call(0.78, 0.36)]), cor, g)
+			ci.draw_polyline(PackedVector2Array([q.call(0.08, 0.14), q.call(-0.1, 0.42), q.call(0.24, 0.5)]), cor, g)
+			ci.draw_polyline(PackedVector2Array([q.call(-0.1, -0.16), q.call(-0.34, 0.12), q.call(-0.48, 0.42)]), cor, g * 0.9)
+			ci.draw_polyline(PackedVector2Array([q.call(-0.06, -0.18), q.call(0.24, -0.1), q.call(0.36, -0.3)]), cor, g * 0.9)
+			ci.draw_line(q.call(-0.85, 0.56), q.call(0.85, 0.56), cor, w)
+			for k in 3:
+				var y := -0.25 + k * 0.22
+				ci.draw_line(q.call(-0.92, y), q.call(-0.6 + k * 0.05, y), cor, w * 0.8)
 		"fogo":   # projétil com faíscas
 			var d := Vector2(1, -1).normalized()
 			var n := Vector2(-d.y, d.x)

@@ -11,13 +11,15 @@ extends Resource
 @export var aim_mult := 0.7
 @export var heal_mult := 0.5
 
-@export_group("Deslizar (agachar correndo)")
+@export_group("Deslizar (botão próprio, correndo)")
 @export var slide_time := 0.85
 ## Multiplica a velocidade de corrida rápida no início do deslize.
 @export var slide_boost := 1.12
 ## Velocidade no fim do deslize (m/s).
 @export var slide_end_speed := 2.5
 @export var slide_cooldown := 0.6
+## Velocidade mínima (m/s) para conseguir deslizar.
+@export var slide_min_speed := 3.2
 
 @export_group("Aceleração (m/s²)")
 @export var ground_accel := 60.0
@@ -39,6 +41,8 @@ extends Resource
 @export var prone_height := 0.6
 @export var capsule_radius := 0.35
 @export var max_slope_deg := 50.0
+## Degrau mais alto que o personagem sobe andando (escadas, meio-fio, soleiras).
+@export var step_height := 0.48
 ## Altura (do pé) acima da qual o acerto conta como cabeça, por postura.
 @export var head_line_stand := 1.45
 @export var head_line_crouch := 0.88

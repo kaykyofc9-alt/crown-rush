@@ -357,6 +357,12 @@ func kick() -> void:
 	if rig:
 		rig.coice()
 
+## Subiu um degrau: o corpo começa um pouco abaixo e alcança a cápsula em poucos quadros
+## (sem "teleporte" visual na escada).
+var _degrau := 0.0
+func degrau(h: float) -> void:
+	_degrau = clampf(_degrau + h, 0.0, 0.6)
+
 func land() -> void:
 	_land_squash = 1.0
 	if rig:
@@ -381,6 +387,8 @@ func _pose_rig(delta: float, speed: float, on_floor: bool, state: int, stance: i
 	rig.recarga = recarga
 	rig.lobby = lobby
 	rig.atualizar(delta)
+	_degrau = move_toward(_degrau, 0.0, delta * maxf(3.0, _degrau * 9.0))
+	position.y = -_degrau
 	_weapon_holder.transform = rig.arma_global
 	_weapon_holder.visible = rig.arma_visivel
 	if _crown.visible:

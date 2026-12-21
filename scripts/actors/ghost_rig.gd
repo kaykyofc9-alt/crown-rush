@@ -162,11 +162,24 @@ void fragment() {
 	_mats[chave] = m
 	return m
 
+var _fogo := 0.0                  # >0 logo depois de atirar (SMG passa a usar as duas mãos)
+var _lado := 0.0                  # 0..1 arma segurada de lado (pulo / pouso)
+var _vel_ant := Vector3.ZERO
+var _acc := Vector3.ZERO          # aceleração suavizada (inclina o corpo)
+# molas (posição + velocidade): dão continuidade e um leve "balanço" ao movimento
+var _hp_v := Vector3.ZERO
+var _col_v := Vector3.ZERO
+var _cab_v := Vector3.ZERO
+var _mao_v := [Vector3.ZERO, Vector3.ZERO]
+var _kit: Node3D
+var _lata: Node3D
+
 func coice() -> void:
 	if arma == WeaponData.Kind.MELEE:
 		_golpe = 1.0
 	else:
 		_recuo = 1.0
+		_fogo = 0.8
 
 func aterrissar() -> void:
 	_queda = 1.0
@@ -175,24 +188,54 @@ func emote(nome: String) -> void:
 	_emote = nome
 	_emote_t = 0.0
 
+## Mola amortecida (frequência em Hz, amortecimento < 1 = leve ultrapassagem). Subpassos
+## mantêm estável mesmo quando a pose é atualizada com pouca frequência (bots longe).
+static func _mola(x: Vector3, v: Vector3, alvo: Vector3, f: float, z: float, dt: float) -> Array:
+	var w := TAU * f
+	var n := maxi(1, ceili(dt / 0.012))
+	var h := dt / n
+	for i in n:
+		v += (w * w * (alvo - x) - 2.0 * z * w * v) * h
+		x += v * h
+	return [x, v]
+
+## 0 = picareta no ombro (parado), 1 = picareta nas duas mãos (andando/correndo).
+var _picareta_duas := 0.0
+
+func _uma_mao() -> bool:
+	if arma == WeaponData.Kind.PISTOL:
+		return true
+	return arma == WeaponData.Kind.SMG and not aiming and _fogo <= 0.0 and recarga < 0.0
+
 # ---------------------------------------------------------------- quadro
 func atualizar(dt: float) -> void:
 	if skel == null:
 		return
+	dt = minf(dt, 0.1)
 	_t += dt
+	var quer_duas := 1.0 if (arma == WeaponData.Kind.MELEE and speed > 1.2 and _golpe <= 0.0) else 0.0
+	_picareta_duas = move_toward(_picareta_duas, quer_duas, dt * 4.0)
 	_recuo = move_toward(_recuo, 0.0, dt * 9.0)
 	_golpe = move_toward(_golpe, 0.0, dt * 2.4)
-	_queda = move_toward(_queda, 0.0, dt * 4.0)
+	_queda = move_toward(_queda, 0.0, dt * 3.2)
+	_fogo -= dt
 	_ar = 0.0 if on_floor else _ar + dt
 	_morte = move_toward(_morte, 0.0 if alive else 1.0, dt * 2.2)
 	if _emote != "":
 		_emote_t += dt
 		if _emote_t > 3.2 or speed > 0.5 or not lobby:
 			_emote = ""
+	var acc := (vel_local - _vel_ant) / maxf(dt, 0.001)
+	_vel_ant = vel_local
+	_acc = _acc.lerp(acc.limit_length(30.0), 1.0 - exp(-dt * 5.0))
 	var mov := clampf(speed / 7.0, 0.0, 1.0)
 	var freq := 1.0 + 0.2 * speed
 	if speed > 0.15 and on_floor and not sliding:
 		_fase = fmod(_fase + dt * freq, 1.0)
+	var uma_mao := _uma_mao()
+	var no_ar := clampf((_ar - 0.06) * 7.0, 0.0, 1.0) if (not on_floor and state == Actor.State.GROUND) else 0.0
+	var lado_alvo := maxf(no_ar, _queda) if (not aiming and _fogo <= 0.0 and arma >= 0 and arma != WeaponData.Kind.MELEE) else 0.0
+	_lado = lerpf(_lado, lado_alvo, 1.0 - exp(-dt * 11.0))
 
 	# --- alvos da pose ---------------------------------------------------
 	var hp := Vector3(0, 0.955, 0)            # quadril
@@ -204,16 +247,17 @@ func atualizar(dt: float) -> void:
 	var pe_e := Vector3(0.13, 0.135, 0.0)
 	var pe_d := Vector3(-0.13, 0.135, 0.0)
 	var polo_perna := Vector3(0, 0, 1)
-	var maos_livres := true
 	var arma_vis := arma >= 0
 	var md := Vector3(vel_local.x, 0, vel_local.z) / maxf(speed, 0.01)
 	if md.length() > 1.0:
 		md = md.normalized()
 	var apoio := lerpf(0.56, 0.38, mov)       # fração do ciclo com o pé no chão (corrida tem voo)
-	var passo := minf(speed * apoio / maxf(freq, 0.1), 0.9)
-	var levanta := 0.07 + 0.12 * mov
+	var passo := minf(speed * apoio / maxf(freq, 0.1), 0.95)
+	var levanta := 0.08 + 0.16 * mov
 	var lp := Vector3.ZERO
 	var rp := Vector3.ZERO
+	var gole := 0.0
+	var golpe := _golpe_pose()
 
 	if not alive:
 		vira = 1.0
@@ -228,39 +272,46 @@ func atualizar(dt: float) -> void:
 		arma_vis = false
 	elif state == Actor.State.PARACHUTE:
 		hp = Vector3(0, 0.95, 0)
-		pe_e = Vector3(0.14, 0.2, 0.12)
-		pe_d = Vector3(-0.13, 0.17, 0.04)
+		pe_e = Vector3(0.14, 0.2 + sin(_t * 1.3) * 0.03, 0.12)
+		pe_d = Vector3(-0.13, 0.17 - sin(_t * 1.3) * 0.03, 0.04)
 		arma_vis = false
 	elif sliding:
-		hp = Vector3(0, 0.4, -0.05)
-		hrot = Vector3(-0.25, 0.2, 0)
-		col = Vector3(-0.15, -0.25, 0)
-		pe_e = Vector3(0.12, 0.13, 0.62)
-		pe_d = Vector3(-0.2, 0.09, 0.1)
-		polo_perna = Vector3(-0.3, 1.0, 0.3)
+		# deslize: perna da frente esticada, a de trás dobrada por baixo, tronco para trás
+		hp = Vector3(0, 0.36, -0.05)
+		hrot = Vector3(-0.3, 0.25, 0.05)
+		col = Vector3(-0.1, -0.3, 0.08)
+		pe_e = Vector3(0.1, 0.12, 0.66)
+		pe_d = Vector3(-0.24, 0.07, 0.12)
+		polo_perna = Vector3(-0.4, 1.0, 0.3)
+		cab = Vector3(0.15, 0.25, 0)
 	elif stance == Actor.Stance.PRONE:
 		deit = 1.0
 		hp = Vector3(0, 0.95, 0)
 	else:
 		var agach := stance == Actor.Stance.CROUCH
-		var bob := absf(sin(_fase * TAU)) * (0.025 + 0.03 * mov)
-		hp.y = (0.66 if agach else 0.955 - 0.03 * mov) - bob
-		col.x = (0.32 if agach else 0.0) + 0.22 * mov * (1.0 if arma < 0 or not aiming else 0.3)
-		hrot.y = sin(_fase * TAU) * 0.12 * mov
-		col.y = -hrot.y * 0.8
+		var bob := absf(sin(_fase * TAU)) * (0.025 + 0.035 * mov)
+		hp.y = (0.64 if agach else 0.955 - 0.04 * mov) - bob
+		# corre inclinado para a frente (mais sem arma, como nos jogos de ação)
+		col.x = (0.3 if agach else 0.0) + (0.2 + (0.14 if arma < 0 else 0.0)) * mov * (1.0 if not aiming else 0.3)
+		hrot.y = sin(_fase * TAU) * (0.1 + 0.08 * mov) * minf(speed, 1.0)
+		col.y = -hrot.y * 1.1
+		hrot.z = sin(_fase * TAU) * 0.04 * minf(speed, 1.0)
+		col.z = -hrot.z * 0.8
+		# inércia: inclina na direção da aceleração e para dentro das curvas
+		col.x += clampf(_acc.z * 0.014, -0.16, 0.18)
+		col.z += clampf(-_acc.x * 0.012 - vel_local.x * 0.012, -0.18, 0.18)
 		if agach:
 			passo *= 0.8
 			levanta *= 0.7
 		# passada: cada pé alterna apoio (desliza para trás) e balanço (arco para frente)
 		lp = _passada(_fase, md, passo, levanta, apoio)
 		rp = _passada(fmod(_fase + 0.5, 1.0), md, passo, levanta, apoio)
-		# voo da corrida: o quadril sobe quando nenhum pé apoia
-		hp.y += 0.03 * mov * clampf(minf(lp.y, rp.y) / 0.05, 0.0, 1.0)
+		hp.y += 0.035 * mov * clampf(minf(lp.y, rp.y) / 0.05, 0.0, 1.0)
 		var largura := 0.12 if speed > 0.5 else 0.14
 		pe_e = Vector3(largura, 0.135, 0.0) + lp
 		pe_d = Vector3(-largura, 0.135, 0.0) + rp
 		if agach:
-			pe_e += Vector3(0.03, 0, 0.12)
+			pe_e += Vector3(0.03, 0, 0.14)
 			pe_d += Vector3(-0.02, 0, -0.12)
 		if lobby and speed < 0.2:
 			# relaxado: peso na perna direita, quadril caído, joelho esquerdo solto
@@ -271,42 +322,62 @@ func atualizar(dt: float) -> void:
 			pe_e = Vector3(0.19, 0.135, 0.1)
 			pe_d = Vector3(-0.09, 0.135, -0.03)
 			cab = Vector3(0.05 + sin(_t * 0.37) * 0.04, sin(_t * 0.23) * 0.25, 0.06)
-		# pulo e queda: pernas encolhidas na subida, esticadas para aterrissar
+		# pulo: na subida o joelho da frente sobe e a perna de trás estica;
+		# na descida as pernas se juntam e esticam para o pouso
 		if not on_floor:
-			var subindo := clampf(vel_y / 6.0, -1.0, 1.0)
-			var enc := clampf(0.4 + subindo * 0.6, 0.0, 1.0) * clampf(_ar * 6.0, 0.0, 1.0)
-			pe_e = Vector3(0.14, 0.135 + 0.35 * enc, 0.12 * enc)
-			pe_d = Vector3(-0.14, 0.135 + 0.12 * enc, -0.18 * enc)
-			hp.y = 0.955 - 0.02
-			col.x += 0.1 * enc
-		hp.y -= _queda * 0.18
-		col.x += _queda * 0.2
+			var enc := clampf(_ar * 6.0, 0.0, 1.0)
+			var d := clampf((2.0 - vel_y) / 10.0, 0.0, 1.0)
+			pe_e = Vector3(0.13, 0.135 + lerpf(0.46, 0.1, d) * enc, lerpf(0.24, 0.1, d) * enc)
+			pe_d = Vector3(-0.14, 0.135 + lerpf(0.22, 0.06, d) * enc, lerpf(-0.3, -0.06, d) * enc)
+			hp.y = 0.95
+			hrot.y = 0.12 * enc * (1.0 - d)
+			col.x += lerpf(0.18, -0.04, d) * enc
+		# pouso: amortece dobrando os joelhos e abrindo os pés
+		hp.y -= _queda * 0.22
+		col.x += _queda * 0.26
+		pe_e.x += _queda * 0.04
+		pe_d.x -= _queda * 0.04
+		# picareta: tronco gira e inclina com o golpe; quadril afunda no impacto
+		col.x += golpe[3]
+		hp.y -= golpe[4]
+		if usando == "shield":
+			var ciclo := fmod(_t, 1.7) / 1.7
+			gole = smoothstep(0.12, 0.32, ciclo) * (1.0 - smoothstep(0.72, 0.92, ciclo))
+			cab.x = lerpf(0.15, -0.4, gole)
+		elif usando != "":
+			cab.x = 0.42
+			col.x += 0.1
 
 	# lobby: emotes
 	var emote_maos := []
 	if _emote != "":
 		emote_maos = _pose_emote(hp, col, cab)
 
-	# --- suavização -------------------------------------------------------
-	var k := 1.0 - exp(-dt * 16.0)
-	var kp := 1.0 - exp(-dt * 26.0)
-	_hp = _hp.lerp(hp, k)
-	_corpo_rot = lerpf(_corpo_rot, deit, 1.0 - exp(-dt * 7.0))
+	# --- suavização (molas) -------------------------------------------------
+	var m := _mola(_hp, _hp_v, hp, 4.2, 0.72, dt)
+	_hp = m[0]
+	_hp_v = m[1]
+	m = _mola(_coluna, _col_v, col, 3.2, 0.55, dt)
+	_coluna = m[0]
+	_col_v = m[1]
+	m = _mola(_cabeca, _cab_v, cab, 2.8, 0.6, dt)
+	_cabeca = m[0]
+	_cab_v = m[1]
+	var kp := 1.0 - exp(-dt * 24.0)
+	_corpo_rot = lerpf(_corpo_rot, deit, 1.0 - exp(-dt * 6.0))
 	_corpo_vira = vira
-	_coluna = _coluna.lerp(col, k)
-	_cabeca = _cabeca.lerp(cab, k)
 	_arma_vis = arma_vis
-	var hq_alvo := Quaternion.from_euler(hrot)
-	_hq = _hq.slerp(hq_alvo, k)
+	_hq = _hq.slerp(Quaternion.from_euler(hrot), 1.0 - exp(-dt * 14.0))
 
 	# --- quadril e coluna (FK) -------------------------------------------
 	var giro := Basis(Vector3.RIGHT, _corpo_rot * PI * 0.5 * (-1.0 if _corpo_vira > 0.5 else 1.0))
 	var hip_b := giro * Basis(_hq)
 	var hip_pos := _hp
 	var deitado := _corpo_rot > 0.02
+	var de_brucos := deitado and alive and state == Actor.State.GROUND
 	if deitado:
-		# deitado: o quadril desce até perto do chão e o corpo se estende para frente
-		var alt := 0.2 if state != Actor.State.SKYDIVE and alive else 0.95
+		# deitado: o quadril desce até rente ao chão
+		var alt := 0.15 if state != Actor.State.SKYDIVE else 0.95
 		if not alive:
 			alt = 0.16
 		hip_pos = Vector3(_hp.x, lerpf(_hp.y, alt, _corpo_rot), _hp.z)
@@ -315,36 +386,42 @@ func atualizar(dt: float) -> void:
 	skel.set_bone_pose_position(HIPS, hip_pos)
 	var resp2 := sin(_t * 1.8) * 0.012
 	var c := _coluna
-	var ex := 0.0
 	if state == Actor.State.SKYDIVE:
 		c = Vector3(-0.35 + sin(_t * 2.0) * 0.04, 0, sin(_t * 1.3) * 0.05)
-	elif stance == Actor.Stance.PRONE and alive and state == Actor.State.GROUND:
-		c = Vector3(-0.18, 0, 0)
-		ex = 0.0
+	elif de_brucos:
+		# de bruços: peito um pouco levantado, apoiado nos cotovelos
+		var rast := sin(_fase * TAU * 0.5) * clampf(speed / 1.2, 0.0, 1.0)
+		c = Vector3(-0.26 if arma >= 0 else -0.2, rast * 0.12, rast * 0.05)
 	var aim_pitch := 0.0
-	if arma >= 0 and arma_vis and state == Actor.State.GROUND and alive and not deitado:
+	if arma >= 0 and arma_vis and state == Actor.State.GROUND and alive and not deitado and not uma_mao and _golpe <= 0.0:
 		aim_pitch = -pitch * 0.75
-	_fk(SPINE, Basis.from_euler(Vector3(c.x * 0.35 + aim_pitch * 0.33 + resp2, c.y * 0.3, c.z * 0.35)))
-	_fk(SPINE1, Basis.from_euler(Vector3(c.x * 0.35 + aim_pitch * 0.33, c.y * 0.35, c.z * 0.35)))
+	elif uma_mao and aiming and alive and not deitado:
+		aim_pitch = -pitch * 0.6
 	var torcao := 0.0
-	if arma >= 0 and arma_vis and arma != WeaponData.Kind.PISTOL and arma != WeaponData.Kind.MELEE and not deitado and state == Actor.State.GROUND and alive:
-		torcao = -0.42
-	_fk(SPINE2, Basis.from_euler(Vector3(c.x * 0.3 + aim_pitch * 0.34 + ex, c.y * 0.35 + torcao, c.z * 0.3)))
+	if arma >= 0 and arma_vis and arma != WeaponData.Kind.PISTOL and arma != WeaponData.Kind.MELEE and not uma_mao and not deitado and state == Actor.State.GROUND and alive:
+		torcao = -0.42 * (1.0 - _lado * 0.7)
+	var g_tor: float = golpe[2]
+	_fk(SPINE, Basis.from_euler(Vector3(c.x * 0.35 + aim_pitch * 0.33 + resp2, c.y * 0.3 + g_tor * 0.3, c.z * 0.35)))
+	_fk(SPINE1, Basis.from_euler(Vector3(c.x * 0.35 + aim_pitch * 0.33, c.y * 0.35 + g_tor * 0.35, c.z * 0.35)))
+	_fk(SPINE2, Basis.from_euler(Vector3(c.x * 0.3 + aim_pitch * 0.34 - _recuo * 0.04, c.y * 0.35 + torcao + g_tor * 0.35, c.z * 0.3)))
 	var cabeca := _cabeca
 	if deitado and alive:
-		cabeca = Vector3(-0.9 * _corpo_rot - pitch * 0.3, 0, 0)
-	_fk(NECK, Basis.from_euler(Vector3(cabeca.x * 0.4, cabeca.y * 0.4 - torcao * 0.5, cabeca.z * 0.4)))
-	_fk(HEAD, Basis.from_euler(Vector3(cabeca.x * 0.6, cabeca.y * 0.6 - torcao * 0.5, cabeca.z * 0.6)))
+		cabeca = Vector3(-0.55 * _corpo_rot - pitch * 0.3, 0, 0)
+	_fk(NECK, Basis.from_euler(Vector3(cabeca.x * 0.4, cabeca.y * 0.4 - (torcao + g_tor) * 0.5, cabeca.z * 0.4)))
+	_fk(HEAD, Basis.from_euler(Vector3(cabeca.x * 0.6, cabeca.y * 0.6 - (torcao + g_tor) * 0.5, cabeca.z * 0.6)))
 
 	# --- arma e alvos das mãos -------------------------------------------
 	var alvo_e := Vector3.ZERO
 	var alvo_d := Vector3.ZERO
 	var polo_e := Vector3.ZERO
 	var polo_d := Vector3.ZERO
+	var livre_e := true
+	var livre_d := true
 	var ombro_e := G[SPINE2] * (_off[L_SH] + _off[L_ARM])
 	var ombro_d := G[SPINE2] * (_off[R_SH] + _off[R_ARM])
 	var mira := Transform3D(G[SPINE2].basis * Basis(Vector3.UP, -torcao), G[SPINE2].origin)
 	arma_visivel = arma_vis and usando == ""
+	var solto := _bracos_soltos(lp, rp, md, mov, ombro_e, ombro_d)
 	if emote_maos.size() == 4:
 		alvo_e = emote_maos[0]
 		alvo_d = emote_maos[1]
@@ -367,52 +444,79 @@ func atualizar(dt: float) -> void:
 		alvo_d = G[SPINE2] * Vector3(-0.2, 0.5, 0.06)
 		polo_e = G[SPINE2] * Vector3(0.6, 0.1, -0.2)
 		polo_d = G[SPINE2] * Vector3(-0.6, 0.1, -0.2)
+	elif usando == "shield":
+		# energético: lata na mão direita, leva à boca em goles; a outra mão solta
+		alvo_d = G[SPINE2] * Vector3(-0.1, -0.06, 0.26).lerp(Vector3(-0.03, 0.29, 0.15), gole)
+		polo_d = G[SPINE2] * Vector3(-0.5, -0.45, -0.1)
+		alvo_e = solto[0]
+		polo_e = solto[2]
 	elif usando != "":
-		var bal2 := sin(_t * 5.0) * 0.015
-		alvo_e = G[SPINE2] * Vector3(0.04, -0.12 + bal2, 0.27)
-		alvo_d = G[SPINE2] * Vector3(-0.05, -0.1 - bal2, 0.28)
-		polo_e = G[SPINE2] * Vector3(0.5, -0.4, -0.2)
-		polo_d = G[SPINE2] * Vector3(-0.5, -0.4, -0.2)
-		_cabeca.x = lerpf(_cabeca.x, 0.35, k)
+		# kit médico: segura a caixa com a esquerda e aplica com a direita
+		var ang := _t * 7.0
+		alvo_e = G[SPINE2] * Vector3(0.07, -0.16, 0.3)
+		alvo_d = G[SPINE2] * Vector3(-0.03 + sin(ang) * 0.05, -0.1 + cos(ang) * 0.03, 0.33)
+		polo_e = G[SPINE2] * Vector3(0.5, -0.45, -0.2)
+		polo_d = G[SPINE2] * Vector3(-0.5, -0.45, -0.2)
+	elif de_brucos and arma < 0:
+		# de bruços sem arma: antebraços no chão; rastejando, as mãos se alternam
+		var mv := clampf(speed / 1.2, 0.0, 1.0)
+		var f := sin(_fase * TAU * 0.5) * mv
+		alvo_e = G[SPINE2] * Vector3(0.2, 0.28 + maxf(f, 0.0) * 0.14, 0.24)
+		alvo_d = G[SPINE2] * Vector3(-0.2, 0.28 + maxf(-f, 0.0) * 0.14, 0.24)
+		polo_e = G[SPINE2] * Vector3(0.6, -0.1, 0.35)
+		polo_d = G[SPINE2] * Vector3(-0.6, -0.1, 0.35)
 	elif arma >= 0 and arma_vis:
-		maos_livres = false
-		var ax := _arma_pose(mira, deitado)
+		var ax := _arma_pose(mira, deitado, golpe)
 		_arma_xf = ax if _arma_xf == Transform3D.IDENTITY else _arma_xf.interpolate_with(ax, kp)
 		var fg := _empunhadura_frontal()
+		livre_d = false
 		alvo_d = _arma_xf * Vector3(0.0, -0.06, -0.075)
-		alvo_e = _arma_xf * fg
-		if recarga >= 0.0 and arma != WeaponData.Kind.MELEE:
-			alvo_e = _mao_recarga(fg)
 		polo_d = ombro_d + G[SPINE2].basis * Vector3(-0.35, -0.45, -0.15)
-		polo_e = ombro_e + G[SPINE2].basis * Vector3(0.25, -0.5, 0.0)
 		if deitado:
 			polo_d = ombro_d + G[SPINE2].basis * Vector3(-0.3, 0.0, 0.5)
-			polo_e = ombro_e + G[SPINE2].basis * Vector3(0.3, 0.0, 0.5)
-		elif arma == WeaponData.Kind.MELEE and _golpe <= 0.0:
-			# picareta no ombro com uma mão; a outra fica solta
-			alvo_e = ombro_e + G[HIPS].basis * Vector3(0.07, -0.4, 0.05)
-			polo_e = ombro_e + G[HIPS].basis * Vector3(0.1, 0, -0.5)
+		if arma == WeaponData.Kind.MELEE:
+			if _golpe <= 0.0 and _picareta_duas > 0.05 and not deitado:
+				# segurando o cabo com as duas mãos
+				livre_e = false
+				alvo_e = solto[0].lerp(_arma_xf * Vector3(0.0, -0.06, 0.26), _picareta_duas)
+				polo_e = ombro_e + G[SPINE2].basis * Vector3(0.35, -0.5, -0.1)
+				polo_d = ombro_d + G[SPINE2].basis * Vector3(-0.45, -0.5, -0.2)
+			elif _golpe > 0.0:
+				# braço esquerdo equilibra o golpe
+				var s: float = golpe[2]
+				alvo_e = ombro_e + G[HIPS].basis * Vector3(0.22, -0.3, 0.25 - (s + 0.45) * 0.4)
+				polo_e = ombro_e + G[HIPS].basis * Vector3(0.4, -0.3, -0.4)
+			else:
+				alvo_e = solto[0]
+				polo_e = solto[2]
+		elif uma_mao and recarga < 0.0 and not deitado:
+			# pistola / SMG: uma mão só; a outra acompanha o passo
+			alvo_e = solto[0]
+			polo_e = solto[2]
+			polo_d = ombro_d + G[SPINE2].basis * Vector3(-0.45, -0.4, -0.3)
+		else:
+			livre_e = false
+			alvo_e = _arma_xf * fg
+			if recarga >= 0.0:
+				alvo_e = _mao_recarga(fg)
+			polo_e = ombro_e + G[SPINE2].basis * Vector3(0.25, -0.5, 0.0)
+			if deitado:
+				polo_e = ombro_e + G[SPINE2].basis * Vector3(0.3, 0.0, 0.5)
 	else:
-		# braços soltos balançando ao contrário das pernas
-		var frente := md.normalized() if md.length() > 0.1 else Vector3.BACK
-		var bal_e := -lp.dot(frente) * 0.55
-		var bal_d := -rp.dot(frente) * 0.55
-		var dobra := 0.05 + 0.18 * mov
-		alvo_e = ombro_e + G[HIPS].basis * Vector3(0.07, -0.41 + dobra * 0.35 + absf(bal_e) * 0.2, 0.03 + bal_e + dobra * 0.4)
-		alvo_d = ombro_d + G[HIPS].basis * Vector3(-0.07, -0.41 + dobra * 0.35 + absf(bal_d) * 0.2, 0.03 + bal_d + dobra * 0.4)
-		if lobby and _emote == "":
-			alvo_e = ombro_e + G[HIPS].basis * Vector3(0.035, -0.39, 0.08)
-			alvo_d = ombro_d + G[HIPS].basis * Vector3(-0.02, -0.385, 0.1)
-		if stance == Actor.Stance.PRONE:
-			alvo_e = G[SPINE2] * Vector3(0.22, 0.35, 0.05)
-			alvo_d = G[SPINE2] * Vector3(-0.22, 0.35, 0.05)
-		polo_e = ombro_e + G[HIPS].basis * Vector3(0.1, 0, -0.5)
-		polo_d = ombro_d + G[HIPS].basis * Vector3(-0.1, 0, -0.5)
-	_mao[0] = alvo_e if _mao[0] == Vector3.ZERO else (_mao[0] as Vector3).lerp(alvo_e, kp)
-	_mao[1] = alvo_d if _mao[1] == Vector3.ZERO else (_mao[1] as Vector3).lerp(alvo_d, kp)
-	if not maos_livres:
-		_mao[0] = alvo_e
-		_mao[1] = alvo_d
+		alvo_e = solto[0]
+		alvo_d = solto[1]
+		polo_e = solto[2]
+		polo_d = solto[3]
+	for lado in [0, 1]:
+		var alvo: Vector3 = alvo_e if lado == 0 else alvo_d
+		var livre: bool = livre_e if lado == 0 else livre_d
+		if not livre or _mao[lado] == Vector3.ZERO:
+			_mao[lado] = alvo
+			_mao_v[lado] = Vector3.ZERO
+		else:
+			var mm := _mola(_mao[lado], _mao_v[lado], alvo, 3.6, 0.6, dt)
+			_mao[lado] = mm[0]
+			_mao_v[lado] = mm[1]
 
 	# clavículas: sobem um pouco com o braço erguido
 	for lado in [0, 1]:
@@ -423,42 +527,153 @@ func atualizar(dt: float) -> void:
 		_fk(sh, Basis(Vector3.BACK, s * ergue * 0.3))
 
 	# --- pernas (IK) -------------------------------------------------------
+	var pj_e := G[HIPS].basis * polo_perna
+	var pj_d := pj_e
 	if deitado:
 		var pe := _pes_deitado()
 		pe_e = pe[0]
 		pe_d = pe[1]
-		polo_perna = G[HIPS].basis * Vector3(0, 0, 1)
+		# deitado, o joelho dobra para fora (rastejar), nunca para cima
+		pj_e = G[HIPS].basis * Vector3(0.7, 0.0, 0.7)
+		pj_d = G[HIPS].basis * Vector3(-0.7, 0.0, 0.7)
 		_pe[0] = pe_e
 		_pe[1] = pe_d
 	else:
 		_pe[0] = (_pe[0] as Vector3).lerp(pe_e, kp)
 		_pe[1] = (_pe[1] as Vector3).lerp(pe_d, kp)
-	var pj := G[HIPS].basis * polo_perna
-	_ik(L_UP, L_LEG, L_FOOT, _pe[0], G[HIPS] * _off[L_UP] + pj, Vector3(1, 0, 0))
-	_ik(R_UP, R_LEG, R_FOOT, _pe[1], G[HIPS] * _off[R_UP] + pj, Vector3(1, 0, 0))
+	_ik(L_UP, L_LEG, L_FOOT, _pe[0], G[HIPS] * _off[L_UP] + pj_e, Vector3(1, 0, 0))
+	_ik(R_UP, R_LEG, R_FOOT, _pe[1], G[HIPS] * _off[R_UP] + pj_d, Vector3(1, 0, 0))
 	for lado in [0, 1]:
 		var f := L_FOOT if lado == 0 else R_FOOT
 		var pe_b: Basis
 		if deitado:
-			pe_b = G[f - 1].basis * Basis(Vector3.RIGHT, 0.5 * _corpo_rot)
+			# peito do pé no chão: pé esticado na linha da perna
+			pe_b = G[f - 1].basis * Basis(Vector3.RIGHT, 0.9 * _corpo_rot)
 		else:
 			var lev := clampf(((_pe[lado] as Vector3).y - 0.135) / 0.15, 0.0, 1.0)
-			pe_b = Basis(Vector3.UP, hrot.y * 0.5) * Basis(Vector3.RIGHT, lev * 0.35)
+			pe_b = Basis(Vector3.UP, _hq.get_euler().y * 0.5) * Basis(Vector3.RIGHT, lev * 0.45)
 			if not on_floor:
-				pe_b = G[f - 1].basis * Basis(Vector3.RIGHT, -0.2)
+				pe_b = G[f - 1].basis * Basis(Vector3.RIGHT, -0.25)
 		_global(f, pe_b)
-		_fk(f + 1, Basis())
+		_fk(f + 1, Basis(Vector3.RIGHT, -0.3 * clampf(((_pe[lado] as Vector3).y - 0.135) / 0.1, 0.0, 1.0)) if not deitado else Basis())
 
 	# --- braços (IK) -------------------------------------------------------
 	_ik(L_ARM, L_FORE, L_HAND, _mao[0], polo_e, Vector3(0, -1, 0))
 	_ik(R_ARM, R_FORE, R_HAND, _mao[1], polo_d, Vector3(0, 1, 0))
 	_global(L_HAND, G[L_FORE].basis)
 	_global(R_HAND, G[R_FORE].basis)
-	if not maos_livres:
+	if not livre_d:
 		# mão direita segue a arma (empunhadura) — dobra o punho, não o antebraço
 		var dedos := _arma_xf.basis * Vector3(0, -0.45, 1.0)
 		_global(R_HAND, _alinhar(G[R_FORE].basis, Vector3(-1, 0, 0), dedos, 0.5))
 	arma_global = _arma_xf
+	_atualizar_props(gole)
+
+## Braços soltos: balançam ao contrário das pernas; correndo, cotovelos dobrados
+## "bombeando"; no ar, abrem para os lados. Devolve [mão e, mão d, polo e, polo d].
+func _bracos_soltos(lp: Vector3, rp: Vector3, md: Vector3, mov: float, ombro_e: Vector3, ombro_d: Vector3) -> Array:
+	var hb := G[HIPS].basis
+	var frente := md.normalized() if md.length() > 0.1 else Vector3.BACK
+	var out := []
+	var no_ar := clampf((_ar - 0.05) * 5.0, 0.0, 1.0) if state == Actor.State.GROUND else 0.0
+	for lado in [0, 1]:
+		var s := 1.0 if lado == 0 else -1.0
+		var ombro: Vector3 = ombro_e if lado == 0 else ombro_d
+		var pe: Vector3 = lp if lado == 0 else rp
+		var bal := clampf(-pe.dot(frente) / 0.4, -1.0, 1.0)
+		var dobra := mov * mov
+		var a := Vector3(s * 0.07, -0.41 + dobra * 0.1 + maxf(bal, 0.0) * 0.1 * dobra, 0.03 + bal * (0.1 + 0.2 * mov) + dobra * 0.04)
+		if lobby and _emote == "" and speed < 0.2:
+			a = Vector3(0.035, -0.39, 0.08) if lado == 0 else Vector3(-0.02, -0.385, 0.1)
+		if sliding and lado == 0:
+			a = Vector3(0.3, -0.34, -0.25)        # mão esquerda raspando o chão
+		if no_ar > 0.0:
+			var sobe := clampf(vel_y / 8.0, -1.0, 1.0)
+			a = a.lerp(Vector3(s * 0.25, 0.0 + (1.0 - sobe) * 0.07 + s * sin(_ar * 7.0) * 0.03, 0.12 - s * 0.03), no_ar)
+		if _queda > 0.0:
+			a = a.lerp(Vector3(s * 0.3, -0.3, 0.2), _queda * 0.7)
+		out.append(ombro + hb * a)
+	for lado in [0, 1]:
+		var s := 1.0 if lado == 0 else -1.0
+		var ombro: Vector3 = ombro_e if lado == 0 else ombro_d
+		out.append(ombro + hb * Vector3(s * (0.1 + 0.45 * no_ar), -0.05 - 0.45 * no_ar, -0.5 + 0.2 * no_ar))
+	return out
+
+## Kit médico e lata do energético nas mãos durante o uso.
+func _atualizar_props(gole: float) -> void:
+	var kit := usando != "" and usando != "shield" and alive
+	var lata := usando == "shield" and alive
+	if (kit or lata) and _kit == null:
+		_criar_props()
+	if _kit == null:
+		return
+	_kit.visible = kit
+	_lata.visible = lata
+	if kit:
+		_kit.transform = Transform3D(G[SPINE2].basis, G[L_HAND].origin + G[SPINE2].basis * Vector3(-0.05, 0.01, 0.06))
+	if lata:
+		var b := G[SPINE2].basis * Basis(Vector3.RIGHT, 1.45 * gole)
+		_lata.transform = Transform3D(b, G[R_HAND].origin + G[SPINE2].basis * Vector3(0.01, 0.03, 0.05))
+
+func _criar_props() -> void:
+	var cor := func(c: Color) -> StandardMaterial3D:
+		var mt := StandardMaterial3D.new()
+		mt.albedo_color = c
+		mt.roughness = 0.5
+		return mt
+	_kit = Node3D.new()
+	skel.add_child(_kit)
+	var caixa := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.2, 0.14, 0.08)
+	caixa.mesh = bm
+	caixa.material_override = cor.call(Color(0.86, 0.12, 0.14))
+	_kit.add_child(caixa)
+	for tam in [Vector3(0.09, 0.028, 0.01), Vector3(0.028, 0.09, 0.01)]:
+		var cruz := MeshInstance3D.new()
+		var cm := BoxMesh.new()
+		cm.size = tam
+		cruz.mesh = cm
+		cruz.position = Vector3(0, 0, 0.042)
+		cruz.material_override = cor.call(Color.WHITE)
+		_kit.add_child(cruz)
+	var alca := MeshInstance3D.new()
+	var am := BoxMesh.new()
+	am.size = Vector3(0.08, 0.02, 0.03)
+	alca.mesh = am
+	alca.position = Vector3(0, 0.08, 0)
+	alca.material_override = cor.call(Color(0.2, 0.2, 0.22))
+	_kit.add_child(alca)
+	_lata = Node3D.new()
+	skel.add_child(_lata)
+	var corpo_lata := MeshInstance3D.new()
+	var cl := CylinderMesh.new()
+	cl.top_radius = 0.033
+	cl.bottom_radius = 0.033
+	cl.height = 0.13
+	cl.radial_segments = 14
+	corpo_lata.mesh = cl
+	corpo_lata.material_override = cor.call(Color(0.1, 0.75, 0.95))
+	_lata.add_child(corpo_lata)
+	var faixa := MeshInstance3D.new()
+	var fm := CylinderMesh.new()
+	fm.top_radius = 0.0335
+	fm.bottom_radius = 0.0335
+	fm.height = 0.04
+	fm.radial_segments = 14
+	faixa.mesh = fm
+	faixa.material_override = cor.call(Color(1.0, 0.85, 0.1))
+	_lata.add_child(faixa)
+	var tampa := MeshInstance3D.new()
+	var tm := CylinderMesh.new()
+	tm.top_radius = 0.027
+	tm.bottom_radius = 0.032
+	tm.height = 0.012
+	tm.radial_segments = 14
+	tampa.mesh = tm
+	tampa.position = Vector3(0, 0.07, 0)
+	tampa.material_override = cor.call(Color(0.8, 0.82, 0.85))
+	_lata.add_child(tampa)
 
 # ---------------------------------------------------------------- partes da pose
 ## Deslocamento do pé ao longo da passada: fase 0..apoio no chão (desliza para trás na
@@ -471,7 +686,9 @@ static func _passada(f: float, md: Vector3, passo: float, levanta: float, apoio:
 		return md * passo * (0.5 - t)
 	var t2 := (f - apoio) / (1.0 - apoio)
 	var s := -0.5 + (t2 * t2 * (3.0 - 2.0 * t2))
-	return md * passo * s + Vector3(0, sin(t2 * PI) * levanta, 0)
+	# o pé sobe cedo (calcanhar para trás) e desce já esticando para a frente
+	var alto := sin(pow(t2, 0.8) * PI)
+	return md * passo * s + Vector3(0, alto * levanta, 0) - md * alto * levanta * 0.35
 
 func _pes_deitado() -> Array:
 	var hb := G[HIPS]
@@ -480,54 +697,88 @@ func _pes_deitado() -> Array:
 		return [hb * Vector3(0.24, -0.66, -0.22 + b), hb * Vector3(-0.24, -0.66, -0.22 - b)]
 	if not alive:
 		return [hb * Vector3(0.16, -0.74, 0.05), hb * Vector3(-0.2, -0.73, 0.02)]
-	# rastejando: joelhos sobem para os lados alternadamente
-	var mov := clampf(speed / 1.5, 0.0, 1.0)
-	var f := sin(_fase * TAU * 0.5 + 0.3) * mov
-	var e := hb * Vector3(0.17 + maxf(f, 0.0) * 0.12, -0.72 + maxf(f, 0.0) * 0.3, 0.05)
-	var d := hb * Vector3(-0.17 - maxf(-f, 0.0) * 0.12, -0.72 + maxf(-f, 0.0) * 0.3, 0.05)
+	# de bruços: pernas esticadas para trás, um pouco abertas, rentes ao chão;
+	# rastejando, um joelho de cada vez puxa para o lado
+	var mov := clampf(speed / 1.2, 0.0, 1.0)
+	var f := sin(_fase * TAU * 0.5) * mov
+	var e := hb * Vector3(0.2 + maxf(f, 0.0) * 0.2, -0.8 + maxf(f, 0.0) * 0.3, -0.02)
+	var d := hb * Vector3(-0.2 - maxf(-f, 0.0) * 0.2, -0.8 + maxf(-f, 0.0) * 0.3, -0.02)
 	return [e, d]
 
+## Golpe da picareta em quadros-chave: [posição, rotação, torção do tronco, inclinação, descida].
+## Prepara atrás do ombro direito, desce em diagonal até a frente-esquerda e volta.
+const _GOLPE := [
+	[0.0, Vector3(-0.13, -0.06, 0.16), Vector3(-1.95, 0.25, 0.0), 0.0, 0.0, 0.0],
+	[0.18, Vector3(-0.26, 0.22, -0.04), Vector3(-2.6, 0.55, -0.35), -0.45, -0.1, 0.0],
+	[0.28, Vector3(-0.1, 0.12, 0.3), Vector3(-1.0, 0.05, 0.05), 0.0, 0.12, 0.03],
+	[0.38, Vector3(0.06, -0.2, 0.44), Vector3(0.5, -0.5, 0.45), 0.5, 0.32, 0.08],
+	[0.55, Vector3(0.1, -0.28, 0.32), Vector3(0.75, -0.6, 0.5), 0.55, 0.28, 0.06],
+	[1.0, Vector3(-0.13, -0.06, 0.16), Vector3(-1.95, 0.25, 0.0), 0.0, 0.0, 0.0],
+]
+
+func _golpe_pose() -> Array:
+	if _golpe <= 0.0 or arma != WeaponData.Kind.MELEE:
+		return [Vector3.ZERO, Quaternion.IDENTITY, 0.0, 0.0, 0.0]
+	var t := 1.0 - _golpe
+	for i in _GOLPE.size() - 1:
+		var a: Array = _GOLPE[i]
+		var b: Array = _GOLPE[i + 1]
+		if t <= b[0]:
+			var u := smoothstep(0.0, 1.0, (t - float(a[0])) / (float(b[0]) - float(a[0])))
+			var qa := Quaternion.from_euler(a[2])
+			var qb := Quaternion.from_euler(b[2])
+			return [(a[1] as Vector3).lerp(b[1], u), qa.slerp(qb, u), lerpf(a[3], b[3], u), lerpf(a[4], b[4], u), lerpf(a[5], b[5], u)]
+	return [Vector3.ZERO, Quaternion.IDENTITY, 0.0, 0.0, 0.0]
+
 ## Onde a arma fica (espaço do personagem), conforme o tipo, mira, corrida e deitado.
-func _arma_pose(mira: Transform3D, deitado: bool) -> Transform3D:
+func _arma_pose(mira: Transform3D, deitado: bool, golpe: Array) -> Transform3D:
 	var corrida := clampf((speed - 6.0) / 1.5, 0.0, 1.0) if not aiming else 0.0
 	var pos := Vector3(-0.1, 0.0, 0.16)
 	var rot := Basis.from_euler(Vector3(0.12 - pitch * 0.25, 0, 0))
+	var uma_mao := _uma_mao()
 	match arma:
 		WeaponData.Kind.PISTOL:
-			pos = Vector3(-0.02, 0.0, 0.36)
-			if aiming:
-				pos = Vector3(-0.02, 0.13, 0.4)
+			if aiming or _fogo > 0.0:
+				# braço direito esticado, uma mão
+				pos = Vector3(-0.08, 0.12, 0.5)
+				rot = Basis.from_euler(Vector3(-pitch * 0.4, 0.12, 0))
+			else:
+				pos = Vector3(-0.2, -0.36, 0.16)
+				rot = Basis.from_euler(Vector3(0.6, 0.05, 0))
 		WeaponData.Kind.MELEE:
-			# picareta apoiada no ombro; golpe em arco quando ataca
-			var g := _golpe
-			var arco := 0.0
-			if g > 0.0:
-				var t := 1.0 - g
-				if t < 0.25:
-					arco = -1.2 * (t / 0.25)
-				elif t < 0.5:
-					arco = -1.2 + 3.0 * ((t - 0.25) / 0.25)
-				else:
-					arco = 1.8 * (1.0 - (t - 0.5) / 0.5)
-			pos = Vector3(-0.13, -0.06, 0.16) if g <= 0.0 else Vector3(-0.08, -0.02, 0.24)
-			rot = Basis.from_euler(Vector3((-1.95 if g <= 0.0 else -1.1) + arco, 0.25, 0.0))
-			return mira * Transform3D(rot, pos)
+			if _golpe > 0.0:
+				return mira * Transform3D(Basis(golpe[1] as Quaternion), golpe[0])
+			# parado: picareta apoiada no ombro; andando/correndo: atravessada no peito com
+			# as duas mãos (mão direita embaixo, no quadril; esquerda no meio do cabo)
+			var ombro_xf := Transform3D(Basis.from_euler(Vector3(-1.95, 0.25, 0.0)), Vector3(-0.13, -0.06, 0.16))
+			var bal := sin(_fase * TAU) * 0.04 * _picareta_duas
+			var peito := Transform3D(Basis(Vector3.BACK, -0.6) * Basis(Vector3.RIGHT, -1.45 + bal), Vector3(-0.12, -0.32 + absf(bal) * 0.5, 0.2))
+			return mira * ombro_xf.interpolate_with(peito, _picareta_duas)
 		_:
-			if aiming:
+			if uma_mao:
+				# SMG carregada numa mão, cano para a frente e para baixo
+				pos = Vector3(-0.22, -0.32, 0.18)
+				rot = Basis.from_euler(Vector3(0.45, 0.05, 0.1))
+			elif aiming:
 				pos = Vector3(-0.07, 0.165, 0.2)
 				rot = Basis.from_euler(Vector3(-pitch * 0.25, 0, 0))
 	if deitado:
 		pos = Vector3(-0.08, 0.32, 0.0)
 		rot = Basis(Vector3.RIGHT, -PI * 0.5) * Basis.from_euler(Vector3(-pitch * 0.4, 0, 0))
 		return mira * Transform3D(rot, pos)
-	# corrida: arma baixa atravessada no peito
-	if corrida > 0.0:
-		var b2 := Basis.from_euler(Vector3(0.28, 0.7, 0.7))
+	# corrida: arma baixa atravessada no peito (armas longas)
+	if corrida > 0.0 and not uma_mao:
+		var b2 := Basis.from_euler(Vector3(-0.5, 0.75, 0.35))
 		rot = rot.slerp(b2, corrida)
 		pos = pos.lerp(Vector3(-0.04, -0.12, 0.18), corrida)
+	# pulo e pouso: arma segurada de lado, inclinada, na altura do quadril
+	if _lado > 0.01:
+		var lb := Basis.from_euler(Vector3(0.1, 0.3, 1.0)) if not uma_mao else Basis.from_euler(Vector3(0.2, 0.15, 0.9))
+		rot = rot.slerp(lb, _lado)
+		pos = pos.lerp(Vector3(-0.18, -0.16, 0.2) if not uma_mao else Vector3(-0.26, -0.24, 0.14), _lado)
 	# recuo: arma volta e sobe
-	pos += Vector3(0, 0.015, -0.05) * _recuo
-	rot = rot * Basis(Vector3.RIGHT, -0.08 * _recuo)
+	pos += Vector3(0, 0.02, -0.06) * _recuo
+	rot = rot * Basis(Vector3.RIGHT, -0.1 * _recuo)
 	if recarga >= 0.0:
 		var r := sin(clampf(recarga, 0.0, 1.0) * PI)
 		rot = rot * Basis(Vector3.BACK, 0.35 * r) * Basis(Vector3.RIGHT, 0.2 * r)

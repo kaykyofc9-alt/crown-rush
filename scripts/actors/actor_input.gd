@@ -10,6 +10,7 @@ var jump_pressed := false
 var jump_held := false
 var crouch_pressed := false
 var prone_pressed := false
+var slide_pressed := false
 var fire := false
 var fire_pressed := false
 var aim := false
@@ -28,6 +29,7 @@ func clear_pulses() -> void:
 	jump_pressed = false
 	crouch_pressed = false
 	prone_pressed = false
+	slide_pressed = false
 	fire_pressed = false
 	reload_pressed = false
 	heal_pressed = false

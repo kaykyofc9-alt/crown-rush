@@ -291,9 +291,9 @@ class _PreviaHud extends Control:
 			var c := _centro(b)
 			var r: float = float(b.r) * float(b.get("esc", 1.0)) * k
 			var al: float = float(b.get("alfa", 1.0))
-			draw_circle(c, r, Color(0.55, 0.56, 0.58, 0.55 * al))
-			draw_arc(c, r, 0, TAU, 32, Tema.AMARELO if nome == editor._edit_sel else Color(1, 1, 1, 0.85 * al), 3.0 if nome == editor._edit_sel else 2.0)
-			Icones.desenhar(self, b.label, c, r * 0.62, Color(1, 1, 1, al))
+			TouchControls.desenhar_botao(self, nome, b.label, c, r, al, false)
+			if nome == editor._edit_sel:
+				draw_arc(c, r + 2.0, 0, TAU, 40, Tema.AMARELO, 3.0)
 	func _gui_input(e: InputEvent) -> void:
 		var pos := Vector2.ZERO
 		var press := false

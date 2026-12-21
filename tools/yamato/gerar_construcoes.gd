@@ -19,6 +19,7 @@ var _near := {}      # Vector2i -> {mat: SurfaceTool}
 var _far := {}       # Vector2i -> SurfaceTool
 var _cols := {}      # Vector2i -> PackedFloat32Array (12 xform + 3 tamanho)
 var loot := PackedVector3Array()
+var carros := PackedFloat32Array()   # x, y, z, giro, r, g, b por carro
 var decor := {}      # especie -> PackedFloat32Array (mesmo formato do vegetacao.dat)
 var pegadas: Array[Rect2] = []   # áreas ocupadas (evita sobreposição de casas soltas)
 var stats := {}
@@ -285,15 +286,10 @@ func poste(x: float, z: float) -> void:
 	caixa(Vector3(x, y + 5.25, z), Vector3(0.9, 0.18, 0.3), 0.0, Color("3c4150"), "metal", false, false)
 	caixa(Vector3(x + 0.3, y + 5.1, z), Vector3(0.35, 0.12, 0.25), 0.0, Color("ffe7b0"), "luz", false, false)
 
+## Carros não entram nos ladrilhos: são objetos separados (a picareta destrói).
+## Aqui só registra posição, giro e cor; o jogo monta (scripts/world/carros.gd).
 func carro(x: float, z: float, giro: float, cor: Color) -> void:
-	var y := altura(x, z)
-	var b := Basis(Vector3.UP, giro)
-	caixa(Vector3(x, y + 0.62, z), Vector3(1.8, 0.75, 4.2), giro, cor, "metal")
-	caixa(Vector3(x, y + 1.25, z) + b.z * -0.25, Vector3(1.6, 0.6, 2.2), giro, Color("8fb7d6"), "metal", false)
-	for sx in [-0.85, 0.85]:
-		for sz in [-1.35, 1.35]:
-			var w = Vector3(x, y + 0.35, z) + b.x * sx + b.z * sz
-			caixa(w, Vector3(0.3, 0.7, 0.7), giro, Color("222428"), "fosco", false, false)
+	carros.append_array([x, altura(x, z), z, giro, cor.r, cor.g, cor.b])
 	stats["carro"] = stats.get("carro", 0) + 1
 
 func lanterna_pedra(x: float, z: float) -> void:
@@ -813,5 +809,5 @@ func _salvar(dir: String) -> void:
 	for t in _near:
 		tiles.append(t)
 	var f := FileAccess.open(dir + "construcoes.dat", FileAccess.WRITE)
-	f.store_var({"tiles": tiles, "colisoes": _cols, "loot": loot, "decor": decor, "far": _far.keys()})
+	f.store_var({"tiles": tiles, "colisoes": _cols, "loot": loot, "decor": decor, "carros": carros, "far": _far.keys()})
 	f.close()

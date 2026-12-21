@@ -12,6 +12,7 @@ var _river := PackedFloat32Array()
 var _n := 0
 var vegetacao: YamatoVegetacao
 var construcoes: YamatoConstrucoes
+var carros: Carros
 
 func setup(p_map: YamatoMap, p_quality: int) -> void:
 	map = p_map
@@ -28,6 +29,17 @@ func setup(p_map: YamatoMap, p_quality: int) -> void:
 	vegetacao.name = "Vegetacao"
 	add_child(vegetacao)
 	vegetacao.setup(DIR, Settings.qualidade_vegetacao(), construcoes.decor)
+	carros = Carros.new()
+	carros.name = "Carros"
+	add_child(carros)
+	carros.setup(construcoes.carros)
+
+## Golpe de picareta no cenário (árvores, pedras, carros). Vazio = não é destrutível.
+func golpear(collider: Object, forma: int, ponto: Vector3, dano: float) -> Dictionary:
+	var r := vegetacao.golpear(collider, forma, dano)
+	if r.is_empty():
+		r = carros.golpear(collider, dano)
+	return r
 
 func is_water(x: float, z: float) -> bool:
 	var c := L.px(L.LAKE_PX)

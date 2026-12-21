@@ -26,6 +26,12 @@ var _longe := {}             # Vector2i(area) -> {especie: MultiMesh}
 var _cel := {}               # Vector2i(célula) -> [[especie, área, índice_no_mm, Transform3D, tom], ...]
 var _ativas := {}            # Vector2i(célula) -> Node3D
 var _timer := 0.0
+## Árvores/pedras destruídas (chave "cx_cz_i") e vida das atingidas.
+var _quebradas := {}
+var _vida := {}
+const VIDA := {"folhosa": 220.0, "sakura": 200.0, "pinheiro": 240.0, "conifera": 240.0, "bambu": 120.0, "pedra": 400.0}
+const COR := {"folhosa": Color(0.45, 0.3, 0.18), "sakura": Color(0.95, 0.6, 0.75), "pinheiro": Color(0.42, 0.28, 0.16),
+	"conifera": Color(0.42, 0.28, 0.16), "bambu": Color(0.55, 0.75, 0.3), "pedra": Color(0.55, 0.55, 0.58)}
 
 func setup(dir: String, p_quality: int, extra := {}) -> void:
 	quality = p_quality
@@ -139,15 +145,23 @@ func _ativar(c: Vector2i) -> void:
 	var corpo := StaticBody3D.new()
 	corpo.collision_layer = 1
 	no.add_child(corpo)
-	for item in _cel[c]:
+	var formas: Array[int] = []      # índice da forma -> índice do item na célula
+	var onde := {}                   # índice do item -> [espécie, índice no MultiMesh perto]
+	var lista_cel: Array = _cel[c]
+	for idx in lista_cel.size():
+		var item: Array = lista_cel[idx]
 		var e: String = item[0]
 		var mm: MultiMesh = _longe[item[1]][e]
 		mm.set_instance_transform(item[2], Transform3D(Basis().scaled(Vector3.ZERO), item[3].origin))
+		if _quebradas.has("%d_%d_%d" % [c.x, c.y, idx]):
+			continue
 		if not por_esp.has(e):
 			por_esp[e] = []
+		onde[idx] = [e, por_esp[e].size()]
 		por_esp[e].append(item)
 		var r := Veg.raio_tronco(e)
 		if r > 0.0:
+			formas.append(idx)
 			var xf: Transform3D = item[3]
 			var esc := xf.basis.get_scale().x
 			var cs := CollisionShape3D.new()
@@ -163,9 +177,15 @@ func _ativar(c: Vector2i) -> void:
 				cs.shape = cyl
 				cs.position = xf.origin + Vector3(0, 2.0 * esc, 0)
 			corpo.add_child(cs)
+	corpo.set_meta("cel", c)
+	corpo.set_meta("formas", formas)
+	no.set_meta("onde", onde)
+	var mms := {}
+	no.set_meta("mms", mms)
 	for e in por_esp:
 		var lista: Array = por_esp[e]
 		var mm := MultiMesh.new()
+		mms[e] = mm
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.use_custom_data = true
 		mm.mesh = _malha_perto[e]
@@ -179,8 +199,52 @@ func _ativar(c: Vector2i) -> void:
 		no.add_child(mmi)
 
 func _desativar(c: Vector2i) -> void:
-	for item in _cel[c]:
+	var lista_cel: Array = _cel[c]
+	for idx in lista_cel.size():
+		var item: Array = lista_cel[idx]
+		if _quebradas.has("%d_%d_%d" % [c.x, c.y, idx]):
+			continue
 		var mm: MultiMesh = _longe[item[1]][item[0]]
 		mm.set_instance_transform(item[2], item[3])
 	_ativas[c].queue_free()
 	_ativas.erase(c)
+
+## Golpe de picareta numa árvore/pedra. Devolve {} se o collider não é vegetação.
+func golpear(collider: Object, forma: int, dano: float) -> Dictionary:
+	if not (collider is StaticBody3D) or not collider.has_meta("formas"):
+		return {}
+	var formas: Array = collider.get_meta("formas")
+	if forma < 0 or forma >= formas.size():
+		return {}
+	var c: Vector2i = collider.get_meta("cel")
+	var idx: int = formas[forma]
+	var item: Array = _cel[c][idx]
+	var e: String = item[0]
+	var xf: Transform3D = item[3]
+	var chave := "%d_%d_%d" % [c.x, c.y, idx]
+	if _quebradas.has(chave):
+		return {}
+	var total: float = VIDA.get(e, 200.0) * clampf(xf.basis.get_scale().x, 0.7, 1.4)
+	var vida: float = _vida.get(chave, total) - dano
+	_vida[chave] = vida
+	var mat := "pedra" if e == "pedra" else "madeira"
+	var res := {"material": mat, "cor": COR.get(e, Color(0.45, 0.3, 0.18)), "pos": xf.origin, "frac": maxf(vida, 0.0) / total, "destruido": false}
+	if vida > 0.0:
+		return res
+	# destruída: some do MultiMesh de perto, perde a colisão e não volta mais
+	_quebradas[chave] = true
+	res.destruido = true
+	res.malha = _malha_perto[e]
+	res.xf = xf
+	res.especie = e
+	var no: Node3D = _ativas.get(c)
+	if no != null:
+		var onde: Dictionary = no.get_meta("onde")
+		var mms: Dictionary = no.get_meta("mms")
+		if onde.has(idx):
+			var mm: MultiMesh = mms[onde[idx][0]]
+			mm.set_instance_transform(onde[idx][1], Transform3D(Basis().scaled(Vector3.ZERO), xf.origin))
+		var cs := collider.get_child(forma) as CollisionShape3D
+		if cs:
+			cs.set_deferred("disabled", true)
+	return res

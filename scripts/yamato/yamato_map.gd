@@ -52,6 +52,9 @@ func build(_rules: MatchConfig, _seed_value: int, p_quality: int) -> void:
 	for k in _rules.loot_wild:
 		loot_points.append(random_land_point(rng, _rules.island_radius))
 
+func golpear(collider: Object, forma: int, ponto: Vector3, dano: float) -> Dictionary:
+	return _content.golpear(collider, forma, ponto, dano)
+
 # ---------------------------------------------------------------- alturas
 func _load_heights() -> void:
 	var f := FileAccess.open(DIR + "alturas.bin", FileAccess.READ)

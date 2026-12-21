@@ -156,6 +156,7 @@ func _register_inputs() -> void:
 	_add_key("sprint", [KEY_SHIFT])
 	_add_key("crouch", [KEY_C, KEY_CTRL])
 	_add_key("prone", [KEY_Z])
+	_add_key("slide", [KEY_X])
 	_add_key("reload", [KEY_R])
 	_add_key("interact", [KEY_E, KEY_F])
 	_add_key("heal", [KEY_H])
@@ -168,3 +169,12 @@ func _register_inputs() -> void:
 	_add_key("pause", [KEY_ESCAPE])
 	_add_mouse("fire", MOUSE_BUTTON_LEFT)
 	_add_mouse("aim", MOUSE_BUTTON_RIGHT)
+
+## Botão voltar do Android (quit_on_go_back = false): a cena decide (pausa na partida).
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		var cena := get_tree().current_scene
+		if cena != null and cena.has_method("voltar"):
+			cena.voltar()
+		else:
+			get_tree().quit()

@@ -207,11 +207,11 @@ func _wish_dir() -> Vector3:
 
 func _ground_move(delta: float) -> void:
 	var on_floor := is_on_floor()
-	# Deslizar: agachar durante a corrida rápida no chão.
+	# Deslizar: botão próprio, correndo no chão.
 	_slide_cd -= delta
-	if input.crouch_pressed and _sprinting and on_floor and _slide_t <= 0.0 and _slide_cd <= 0.0:
+	var hs := Vector2(velocity.x, velocity.z).length()
+	if input.slide_pressed and on_floor and stance == Stance.STAND and hs >= movement.slide_min_speed and _slide_t <= 0.0 and _slide_cd <= 0.0:
 		_iniciar_deslize()
-		input.crouch_pressed = false
 	if _slide_t > 0.0:
 		_deslizar(delta, on_floor)
 		return
@@ -270,7 +270,11 @@ func _ground_move(delta: float) -> void:
 			_jump_hold = 0.0
 	if not on_floor:
 		velocity.y = maxf(velocity.y - movement.gravity * delta, -movement.max_fall_speed)
+	var antes := global_position
+	var queria := Vector3(velocity.x, 0.0, velocity.z)
 	_slide()
+	if on_floor and velocity.y <= 0.5:
+		_subir_degrau(antes, queria * delta * _slide_k)
 
 	# Dano de queda.
 	var now_floor := is_on_floor()
@@ -331,6 +335,43 @@ func _deslizar(delta: float, on_floor: bool) -> void:
 		else:
 			_set_stance(Stance.CROUCH)
 	_was_on_floor = is_on_floor()
+
+## Sobe degraus e ressaltos baixos: se o movimento horizontal foi barrado, tenta o mesmo
+## passo mais alto (até step_height) e desce até o piso. Sem isso a cápsula trava em
+## quinas de escada, soleiras e meio-fios.
+func _subir_degrau(antes: Vector3, queria: Vector3) -> void:
+	var feito := Vector3(global_position.x - antes.x, 0.0, global_position.z - antes.z)
+	var falta := queria - feito
+	if queria.length() < 0.004 or falta.length() < queria.length() * 0.35:
+		return
+	var dir := queria.normalized()
+	# avança o suficiente para a base arredondada da cápsula passar da quina
+	var mov := dir * maxf(falta.length(), movement.capsule_radius * 0.7)
+	var xf := global_transform
+	var alt := movement.step_height
+	if test_move(xf, Vector3.UP * alt):
+		return
+	var cima := xf.translated(Vector3.UP * alt)
+	if test_move(cima, mov):
+		return
+	var frente := cima.translated(mov)
+	var col := KinematicCollision3D.new()
+	if not test_move(frente, Vector3.DOWN * (alt + 0.06), col):
+		return
+	if col.get_normal().y < cos(floor_max_angle):
+		# contato na quina: confere o piso com um raio no centro
+		var o := frente.origin + Vector3.UP * 0.05
+		var q := PhysicsRayQueryParameters3D.create(o, o + Vector3.DOWN * (alt + 0.2), collision_mask, [get_rid()])
+		var h := get_world_3d().direct_space_state.intersect_ray(q)
+		if h.is_empty() or (h.normal as Vector3).y < cos(floor_max_angle):
+			return
+	var final := frente.translated(col.get_travel())
+	var sobe := final.origin.y - xf.origin.y
+	if sobe < 0.03 or sobe > alt + 0.01:
+		return
+	global_position = final.origin
+	velocity.y = 0.0
+	visual.degrau(sobe)
 
 func is_sliding() -> bool:
 	return _slide_t > 0.0
@@ -559,12 +600,14 @@ func _melee(w: WeaponInstance) -> void:
 	var hit := space.intersect_ray(q)
 	if hit and hit.collider is Actor:
 		apply_hit(hit.collider, w.data, hit.position, 1.0)
+	elif hit and arena.has_method("golpear_cenario"):
+		arena.golpear_cenario(self, hit, w.data.damage, dir)
 
 # ------------------------------------------------------------------ vida
 ## Aplica dano (escudo absorve primeiro, exceto zona/queda). Devolve o dano real.
 func take_damage(amount: float, attacker: Actor, headshot: bool, source: String, ignore_shield := false) -> float:
 	_hurt_timer = 4.0
-	if not alive or amount <= 0.0:
+	if not alive or amount <= 0.0 or arena.get("aquecendo"):
 		return 0.0
 	var left := amount
 	if not ignore_shield and shield > 0.0:
@@ -718,6 +761,8 @@ func _give_weapon(p: LootPickup, slot: int) -> void:
 
 ## Troca a arma da mão pela do chão (botão "Trocar").
 func swap_with_nearest() -> void:
+	if arena.has_method("abrir_bau_perto") and arena.abrir_bau_perto(self):
+		return
 	var near: Array = arena.pickups_near(global_position, 2.0)
 	for p in near:
 		if is_instance_valid(p) and not p.taken and p.kind == LootPickup.Kind.WEAPON:
@@ -758,3 +803,21 @@ func _take_consumable(p: LootPickup) -> void:
 			inventory.shield_potions += p.amount
 	arena.take_pickup(p, self)
 	inventory_changed.emit()
+
+## Volta ao estado inicial (fim da sala de espera): sem itens, vida cheia, dentro do balão.
+func reiniciar_para_balao(melee: WeaponData) -> void:
+	inventory = Inventory.new(melee)
+	visual.set_weapon(inventory.held().data)
+	health = max_health
+	shield = rules.start_shield
+	stance = Stance.STAND
+	aiming = false
+	_use_left = 0.0
+	velocity = Vector3.ZERO
+	state = State.IN_SHIP
+	visible = false
+	collision_layer = 0
+	input.clear_pulses()
+	input.move = Vector2.ZERO
+	inventory_changed.emit()
+	vitals_changed.emit()

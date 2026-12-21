@@ -14,6 +14,7 @@ var quality := 1
 var dir := ""
 var loot_points: Array[Vector3] = []
 var decor := {}
+var carros := PackedFloat32Array()
 var _tiles: Array = []
 var _far := {}       # Vector2i -> MeshInstance3D
 var _near := {}      # Vector2i -> MeshInstance3D
@@ -26,6 +27,7 @@ func setup(p_dir: String, p_quality: int) -> void:
 	var d: Dictionary = FileAccess.open(dir + "construcoes.dat", FileAccess.READ).get_var()
 	_tiles = d.tiles
 	decor = d.decor
+	carros = d.get("carros", PackedFloat32Array())
 	for p in d.loot:
 		loot_points.append(p)
 	for t in d.far:
@@ -37,28 +39,39 @@ func setup(p_dir: String, p_quality: int) -> void:
 		_far[t] = mi
 	_colisoes(d.colisoes)
 
+## Colisões das construções direto no servidor de física (sem nós): ~12 mil caixas
+## viram poucos corpos estáticos. Bem mais rápido para carregar e mais leve na partida.
+var _corpos: Array[RID] = []
+var _formas := {}    # tamanho -> BoxShape3D (mantém as formas vivas)
+
 func _colisoes(cols: Dictionary) -> void:
-	var formas := {}
+	var ps := PhysicsServer3D
+	var espaco := get_world_3d().space
 	for t in cols:
 		var arr: PackedFloat32Array = cols[t]
-		var corpo := StaticBody3D.new()
-		corpo.collision_layer = 1
-		corpo.name = "Col_%d_%d" % [t.x, t.y]
-		add_child(corpo)
+		var corpo := ps.body_create()
+		ps.body_set_mode(corpo, PhysicsServer3D.BODY_MODE_STATIC)
+		ps.body_set_collision_layer(corpo, 1)
+		ps.body_set_collision_mask(corpo, 0)
 		for i in range(0, arr.size(), 15):
 			var tam := Vector3(arr[i + 12], arr[i + 13], arr[i + 14])
 			if tam.x < 0.05 or tam.y < 0.05 or tam.z < 0.05:
 				continue
 			var chave := tam.snapped(Vector3.ONE * 0.05)
-			if not formas.has(chave):
+			if not _formas.has(chave):
 				var b := BoxShape3D.new()
 				b.size = chave
-				formas[chave] = b
-			var cs := CollisionShape3D.new()
-			cs.shape = formas[chave]
-			cs.transform = Transform3D(Basis(Vector3(arr[i], arr[i + 1], arr[i + 2]), Vector3(arr[i + 3], arr[i + 4], arr[i + 5]),
+				_formas[chave] = b
+			var xf := Transform3D(Basis(Vector3(arr[i], arr[i + 1], arr[i + 2]), Vector3(arr[i + 3], arr[i + 4], arr[i + 5]),
 				Vector3(arr[i + 6], arr[i + 7], arr[i + 8])), Vector3(arr[i + 9], arr[i + 10], arr[i + 11]))
-			corpo.add_child(cs)
+			ps.body_add_shape(corpo, (_formas[chave] as Shape3D).get_rid(), xf)
+		ps.body_set_space(corpo, espaco)
+		_corpos.append(corpo)
+
+func _exit_tree() -> void:
+	for c in _corpos:
+		PhysicsServer3D.free_rid(c)
+	_corpos.clear()
 
 func update_streaming(cam: Vector3, high: bool) -> void:
 	_poll()
