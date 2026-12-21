@@ -6,7 +6,7 @@ extends GameMap
 ## em segundo plano e trocados quando ficam prontos.
 const L := preload("res://scripts/yamato/yamato_layout.gd")
 const DIR := "res://maps/yamato/"
-const BLOCKS := 4
+const BLOCKS := int(L.MAP_SIZE / 1000.0)
 const BLOCK_SIZE := 1000.0
 ## Distância (m) em que um bloco de 1 km troca para o detalhe, por qualidade (Baixo..Ultra).
 const NEAR_DIST := [260.0, 380.0, 520.0, 700.0]

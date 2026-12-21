@@ -5,14 +5,14 @@ extends RefCounted
 ## ~45 a ~1085 px). px() converte pixel da imagem para metros no mundo:
 ## +X = leste, +Z = sul (norte da imagem = −Z).
 
-const MPP := 3.6                       # metros por pixel da imagem
+const MPP := 2.6                       # metros por pixel da imagem (mapa compacto)
 const CENTER_PX := Vector2(565, 515)   # pixel que vira a origem do mundo
-const MAP_SIZE := 4000.0               # lado do quadrado do mundo (m)
-const GRID := 1024                     # células do relevo por lado
+const MAP_SIZE := 3000.0               # lado do quadrado do mundo (m)
+const GRID := 768                      # células do relevo por lado
 const CELL := MAP_SIZE / GRID          # 3,90625 m
 const CHUNK_CELLS := 64                # 64 células = 250 m por bloco
 const CHUNK_SIZE := CELL * CHUNK_CELLS # 250 m
-const CHUNKS := GRID / CHUNK_CELLS     # 16 × 16 blocos
+const CHUNKS := GRID / CHUNK_CELLS     # 12 × 12 blocos
 const SEA_LEVEL := 0.0
 const LAKE_LEVEL := 4.0
 
@@ -46,36 +46,36 @@ const ISLETS := [
 ## Pontos de interesse. "h": altura do platô (−1 = usa o relevo natural no centro).
 ## "r": raio aplainado (m). "blend": faixa de transição (m).
 const POIS := {
-	"fuji":      {"name": "Monte Fuji",        "px": Vector2(640, 150), "r": 0.0,   "blend": 0.0,  "h": -1.0},
-	"aomori":    {"name": "Porto de Aomori",   "px": Vector2(248, 196), "r": 150.0, "blend": 70.0, "h": 3.0},
-	"zen":       {"name": "Templo Zen",        "px": Vector2(915, 228), "r": 110.0, "blend": 120.0, "h": 40.0},
-	"kamakura":  {"name": "Vila Kamakura",     "px": Vector2(350, 305), "r": 150.0, "blend": 130.0, "h": -1.0},
-	"himeji":    {"name": "Castelo Himeji",    "px": Vector2(636, 385), "r": 175.0, "blend": 70.0, "h": 30.0},
-	"onsen":     {"name": "Vila Onsen",        "px": Vector2(948, 470), "r": 150.0, "blend": 130.0, "h": -1.0},
-	"sakura":    {"name": "Fazenda Sakura",    "px": Vector2(265, 548), "r": 190.0, "blend": 140.0, "h": -1.0},
-	"santuario": {"name": "Santuário da Ilha", "px": Vector2(1022, 690), "r": 70.0, "blend": 60.0, "h": 14.0},
-	"base":      {"name": "Base Costeira",     "px": Vector2(200, 760), "r": 160.0, "blend": 70.0, "h": 4.0},
-	"kyoto":     {"name": "Cidade de Kyoto",   "px": Vector2(545, 790), "r": 260.0, "blend": 140.0, "h": -1.0},
-	"tanaka":    {"name": "Fábrica Tanaka",    "px": Vector2(845, 800), "r": 190.0, "blend": 130.0, "h": -1.0},
+	"fuji":      {"name": "Monte Fuji",        "px": Vector2(640, 150), "r": 0.0, "blend": 0.0,  "h": -1.0},
+	"aomori":    {"name": "Porto de Aomori",   "px": Vector2(248, 196), "r": 150.0, "blend": 52.5, "h": 3.0},
+	"zen":       {"name": "Templo Zen",        "px": Vector2(915, 228), "r": 110.0, "blend": 90.0, "h": 40.0},
+	"kamakura":  {"name": "Vila Kamakura",     "px": Vector2(350, 305), "r": 150.0, "blend": 97.5, "h": -1.0},
+	"himeji":    {"name": "Castelo Himeji",    "px": Vector2(636, 385), "r": 175.1, "blend": 52.5, "h": 30.0},
+	"onsen":     {"name": "Vila Onsen",        "px": Vector2(948, 470), "r": 150.0, "blend": 97.5, "h": -1.0},
+	"sakura":    {"name": "Fazenda Sakura",    "px": Vector2(265, 548), "r": 190.0, "blend": 105.0, "h": -1.0},
+	"santuario": {"name": "Santuário da Ilha", "px": Vector2(1022, 690), "r": 70.0, "blend": 45.0, "h": 14.0},
+	"base":      {"name": "Base Costeira",     "px": Vector2(200, 760), "r": 160.0, "blend": 52.5, "h": 4.0},
+	"kyoto":     {"name": "Cidade de Kyoto",   "px": Vector2(545, 790), "r": 260.0, "blend": 105.0, "h": -1.0},
+	"tanaka":    {"name": "Fábrica Tanaka",    "px": Vector2(845, 800), "r": 190.0, "blend": 97.5, "h": -1.0},
 	# vilas dos biomas
-	"geada":     {"name": "Vila Geada",        "px": Vector2(470, 215), "r": 115.0, "blend": 90.0, "h": -1.0},
-	"oasis":     {"name": "Oásis Dourado",     "px": Vector2(760, 850), "r": 110.0, "blend": 80.0, "h": -1.0},
-	"palafitas": {"name": "Palafitas do Brejo", "px": Vector2(300, 820), "r": 100.0, "blend": 70.0, "h": -1.0},
-	"lumen":     {"name": "Vila Lúmen",        "px": Vector2(965, 345), "r": 110.0, "blend": 80.0, "h": -1.0},
-	"bosque":    {"name": "Vila do Bosque",    "px": Vector2(170, 430), "r": 110.0, "blend": 80.0, "h": -1.0},
-	"girassol":  {"name": "Sítio Girassol",    "px": Vector2(470, 500), "r": 100.0, "blend": 70.0, "h": -1.0},
+	"geada":     {"name": "Vila Geada",        "px": Vector2(470, 215), "r": 115.1, "blend": 67.5, "h": -1.0},
+	"oasis":     {"name": "Oásis Dourado",     "px": Vector2(735, 872), "r": 110.0, "blend": 60.0, "h": -1.0},
+	"palafitas": {"name": "Palafitas do Brejo", "px": Vector2(300, 820), "r": 100.0, "blend": 52.5, "h": -1.0},
+	"lumen":     {"name": "Vila Lúmen",        "px": Vector2(965, 345), "r": 110.0, "blend": 60.0, "h": -1.0},
+	"bosque":    {"name": "Vila do Bosque",    "px": Vector2(170, 430), "r": 110.0, "blend": 60.0, "h": -1.0},
+	"girassol":  {"name": "Sítio Girassol",    "px": Vector2(470, 500), "r": 100.0, "blend": 52.5, "h": -1.0},
 }
 
 ## Monte Fuji (cone nevado ao norte).
 const FUJI_PX := Vector2(640, 150)
-const FUJI_RADIUS := 700.0
-const FUJI_HEIGHT := 280.0
-const SNOW_LINE := 118.0
+const FUJI_RADIUS := 520.0
+const FUJI_HEIGHT := 235.0
+const SNOW_LINE := 100.0
 
 ## Lago central (elipse) com a ilhota do torii.
 const LAKE_PX := Vector2(594, 592)
-const LAKE_RX := 520.0
-const LAKE_RZ := 245.0
+const LAKE_RX := 375.0
+const LAKE_RZ := 178.0
 const TORII_ISLET_PX := Vector2(598, 600)
 
 ## Rio principal (estreito): vem do leste, passa entre o castelo e a Vila Onsen e cai no lago.
@@ -95,7 +95,7 @@ const ROADS := [
 	[[Vector2(452, 262), Vector2(480, 172), Vector2(540, 100), Vector2(640, 72), Vector2(746, 86),
 		Vector2(826, 142), Vector2(846, 222), Vector2(780, 278)], 9.0, "asfalto"],
 	# Porto de Aomori → Kamakura → anel.
-	[[Vector2(256, 232), Vector2(320, 262), Vector2(380, 270), Vector2(452, 262)], 10.0, "asfalto"],
+	[[Vector2(256, 232), Vector2(318, 250), Vector2(392, 238), Vector2(452, 262)], 10.0, "asfalto"],
 	# Costa oeste: Porto → Fazenda → Base Costeira.
 	[[Vector2(256, 232), Vector2(200, 330), Vector2(170, 440), Vector2(212, 520), Vector2(250, 610),
 		Vector2(228, 700), Vector2(206, 740)], 9.0, "asfalto"],
@@ -148,13 +148,13 @@ const NOMES_BIOMA := ["Planície", "Neve", "Deserto", "Floresta", "Pântano", "B
 ## Regiões: [tipo, centro px, raio m]. A borda é ondulada por ruído (sem linhas retas) e a
 ## transição é larga (grama amarelando antes do deserto, geada antes da neve).
 const REGIOES_BIOMA := [
-	[B_NEVE, Vector2(625, 125), 920.0],
-	[B_DESERTO, Vector2(790, 875), 640.0],
-	[B_FLORESTA, Vector2(178, 400), 560.0],
-	[B_PANTANO, Vector2(360, 860), 430.0],
-	[B_MISTICO, Vector2(990, 320), 420.0],
-	[B_VULCAO, Vector2(985, 555), 300.0],
-	[B_FLORES, Vector2(300, 610), 430.0],
+	[B_NEVE, Vector2(625, 125), 662.4],
+	[B_DESERTO, Vector2(790, 875), 460.8],
+	[B_FLORESTA, Vector2(178, 400), 403.2],
+	[B_PANTANO, Vector2(360, 860), 309.6],
+	[B_MISTICO, Vector2(990, 320), 302.4],
+	[B_VULCAO, Vector2(985, 555), 216.0],
+	[B_FLORES, Vector2(300, 610), 309.6],
 ]
 
 ## Cor do chão por bioma (rgb) e força da troca da grama (a). Planície: grama padrão.
@@ -167,16 +167,16 @@ const COR_ROCHA := [Color(0, 0, 0, 0), Color(0.62, 0.68, 0.78, 0.5), Color(0.86,
 	Color(0.45, 0.20, 0.14, 0.9), Color(0, 0, 0, 0)]
 
 ## Mesas do deserto (cânions): [centro px, raio m, altura m].
-const MESAS := [[Vector2(705, 885), 62.0, 34.0], [Vector2(805, 895), 46.0, 46.0], [Vector2(878, 862), 38.0, 28.0],
-	[Vector2(660, 915), 34.0, 22.0], [Vector2(752, 935), 30.0, 26.0]]
+const MESAS := [[Vector2(705, 885), 49.6, 34.0], [Vector2(805, 895), 36.8, 46.0], [Vector2(878, 862), 30.4, 28.0],
+	[Vector2(660, 915), 27.2, 22.0], [Vector2(752, 935), 24.0, 26.0]]
 ## Vulcão: centro px, raio da base (m), altura (m), raio da cratera (m).
 const VULCAO_PX := Vector2(985, 555)
-const VULCAO := Vector4(0, 270.0, 92.0, 36.0)
+const VULCAO := Vector4(0, 205.0, 82.0, 30.0)
 ## Lagos congelados (escorregam): [centro px, raio m].
-const LAGOS_GELO := [[Vector2(520, 192), 52.0], [Vector2(776, 108), 46.0], [Vector2(418, 160), 40.0]]
+const LAGOS_GELO := [[Vector2(520, 192), 41.6], [Vector2(776, 108), 36.8], [Vector2(418, 160), 32.0]]
 ## Brejo: centro px, raio m da área alagada; nível da água rasa.
 const BREJO_PX := Vector2(360, 860)
-const BREJO_RAIO := 190.0
+const BREJO_RAIO := 140.0
 const BREJO_NIVEL := 3.3
 
 static var _ruido_bioma: FastNoiseLite
@@ -186,7 +186,7 @@ static func pesos_bioma(x: float, z: float) -> PackedFloat32Array:
 	if _ruido_bioma == null:
 		_ruido_bioma = FastNoiseLite.new()
 		_ruido_bioma.seed = 4242
-		_ruido_bioma.frequency = 1.0 / 380.0
+		_ruido_bioma.frequency = 1.0 / 280.0
 		_ruido_bioma.fractal_octaves = 3
 	var w := PackedFloat32Array()
 	w.resize(8)

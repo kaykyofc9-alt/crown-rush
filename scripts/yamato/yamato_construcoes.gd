@@ -12,7 +12,7 @@ const PERTO := [170.0, 240.0, 320.0, 420.0]
 # nos dois perfis móveis, preservando a distância dos outros pontos do mapa.
 const PERTO_KYOTO := [125.0,160.0,320.0,420.0]
 const SOMBRA := [0.0,110.0,140.0,180.0]
-const LONGE := [900.0, 1300.0, 1800.0, 2400.0]
+const LONGE := [700.0, 1000.0, 1400.0, 1850.0]   # mapa de 3 km
 
 var quality := 1
 var dir := ""

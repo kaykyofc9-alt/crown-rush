@@ -7,12 +7,12 @@ extends Node3D
 const L := preload("res://scripts/yamato/yamato_layout.gd")
 const Veg := preload("res://scripts/yamato/vegetacao_yamato.gd")
 const AREA := 500.0
-const AREAS := 8
+const AREAS := int(L.MAP_SIZE / AREA)
 const CELULA := 125.0
-const CELULAS := 32
+const CELULAS := int(L.MAP_SIZE / CELULA)
 ## Raio do detalhe (m) e alcance máximo da vegetação distante, por qualidade (Baixo..Ultra).
 const RAIO_PERTO := [75.0, 110.0, 150.0, 200.0]
-const ALCANCE_LONGE := [650.0, 1000.0, 1400.0, 2000.0]
+const ALCANCE_LONGE := [500.0, 760.0, 1050.0, 1500.0]   # mapa de 3 km
 ## Fração da vegetação mantida por qualidade (Baixo reduz arbustos e pedras pequenas).
 const DENSIDADE := [0.6, 0.85, 1.0, 1.0]
 

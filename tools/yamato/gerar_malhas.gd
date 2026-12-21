@@ -17,6 +17,13 @@ func gerar(relevo, p_dir: String) -> void:
 	n = r.n
 	dir = p_dir
 	_estradas_por_bloco()
+	# blocos de uma geração anterior (mapa de outro tamanho) não podem sobrar: o jogo
+	# carrega qualquer c_X_Z.res que existir
+	var pasta := DirAccess.open(dir + "terreno")
+	if pasta:
+		for f in pasta.get_files():
+			if f.ends_with(".res") and (f.begins_with("c_") or f.begins_with("b_")):
+				pasta.remove(f)
 	var feitos := 0
 	for cz in L.CHUNKS:
 		for cx in L.CHUNKS:

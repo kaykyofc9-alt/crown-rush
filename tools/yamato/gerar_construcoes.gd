@@ -8,7 +8,7 @@ const Arq := preload("res://scripts/yamato/kit/arquitetura_japonesa.gd")
 const Pre := preload("res://scripts/yamato/kit/predios_modernos.gd")
 const MK := preload("res://scripts/yamato/kit/materiais_kit.gd")
 const TILE := 125.0
-const TILES := 32
+const TILES := int(L.MAP_SIZE / TILE)
 
 var n := L.GRID + 1
 var h := PackedFloat32Array()

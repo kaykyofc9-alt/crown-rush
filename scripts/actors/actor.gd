@@ -569,13 +569,13 @@ func _tentar_pular_obstaculo(so_testar := false, cintura_auto := 0.0) -> bool:
 	else:
 		alcance += velocidade * 0.1
 	# 1) Prioriza o peitoril, não a borda do piso elevado que avança para fora.
-	# No automático, sem acerto na cintura não há nenhuma outra consulta.
 	var cintura := cintura_auto if automatico else VAULT_CINTURA_BAIXA
 	var origem := pe + Vector3.UP * cintura
 	var raio := PhysicsRayQueryParameters3D.create(origem, origem + f * alcance, LAYER_WORLD, ex)
 	var parede := space.intersect_ray(raio)
-	if not automatico and (parede.is_empty() or absf(parede.normal.y) >= 0.5):
-		for h: float in [1.15, 0.3]:
+	if parede.is_empty() or absf(parede.normal.y) >= 0.5:
+		# No automático, só o peito (peitoril cuja borda cai entre as duas sondagens).
+		for h: float in ([1.15] if automatico else [1.15, 0.3]):
 			raio.from = pe + Vector3.UP * h
 			raio.to = raio.from + f * alcance
 			parede = space.intersect_ray(raio)

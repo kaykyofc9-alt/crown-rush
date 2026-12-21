@@ -5,55 +5,55 @@
 
 [sub_resource type="Resource" id="p0"]
 script = ExtResource("2")
-wait_time = 120.0
-shrink_time = 240.0
-end_radius = 1400.0
+wait_time = 96.0
+shrink_time = 192.0
+end_radius = 1000.0
 damage_per_second = 1.0
 
 [sub_resource type="Resource" id="p1"]
 script = ExtResource("2")
-wait_time = 100.0
-shrink_time = 190.0
-end_radius = 900.0
+wait_time = 80.0
+shrink_time = 152.0
+end_radius = 650.0
 damage_per_second = 2.0
 
 [sub_resource type="Resource" id="p2"]
 script = ExtResource("2")
-wait_time = 90.0
-shrink_time = 150.0
-end_radius = 560.0
+wait_time = 72.0
+shrink_time = 120.0
+end_radius = 400.0
 damage_per_second = 3.0
 
 [sub_resource type="Resource" id="p3"]
 script = ExtResource("2")
-wait_time = 75.0
-shrink_time = 110.0
-end_radius = 320.0
+wait_time = 60.0
+shrink_time = 88.0
+end_radius = 230.0
 damage_per_second = 5.0
 
 [sub_resource type="Resource" id="p4"]
 script = ExtResource("2")
-wait_time = 60.0
-shrink_time = 80.0
-end_radius = 160.0
+wait_time = 48.0
+shrink_time = 64.0
+end_radius = 115.0
 damage_per_second = 7.0
 
 [sub_resource type="Resource" id="p5"]
 script = ExtResource("2")
-wait_time = 45.0
-shrink_time = 55.0
-end_radius = 70.0
+wait_time = 36.0
+shrink_time = 44.0
+end_radius = 50.0
 damage_per_second = 10.0
 
 [sub_resource type="Resource" id="p6"]
 script = ExtResource("2")
-wait_time = 35.0
-shrink_time = 45.0
+wait_time = 28.0
+shrink_time = 36.0
 end_radius = 0.0
 damage_per_second = 14.0
 
 [resource]
 script = ExtResource("1")
-start_radius = 2100.0
+start_radius = 1520.0
 delay_after_ship = 60.0
 phases = Array[ExtResource("2")]([SubResource("p0"), SubResource("p1"), SubResource("p2"), SubResource("p3"), SubResource("p4"), SubResource("p5"), SubResource("p6")])
