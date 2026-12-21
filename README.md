@@ -28,7 +28,7 @@ Veja a aba **Releases**. O APK é arm64, assinado com chave de depuração (inst
 - Contador de FPS (opção nas configurações ou F3)
 
 ## PC (teclado e mouse)
-WASD para mover, mouse para olhar, clique esquerdo atira, clique direito mira, Espaço pula, Shift corre, C agacha, Z deita, R recarrega, E pega/troca, H cura, 1–4 trocam arma, V troca o ombro, F3 mostra o FPS.
+WASD para mover, mouse para olhar, clique esquerdo atira, clique direito mira, Espaço pula, Shift corre, C desliza (correndo), Ctrl agacha, Z deita, R recarrega, E pega/troca, H cura, 1–4 trocam arma, V troca o ombro, F3 mostra o FPS.
 
 ## Testes
 ```
