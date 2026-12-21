@@ -110,6 +110,12 @@ var _mx_tmp: Array = []
 var _mx_quadril := Vector3(0, 0.97, 0)
 var _mx_fase := 0.0               # fase normalizada da locomoção (0..1)
 var _mx_t := 0.0                  # tempo dos clipes parados
+var _mx_fase_d := 0.0             # fase do rastejar (deitado)
+var _mx_morte_t := 0.0            # tempo desde a morte (clipe de morte toca uma vez)
+var _mx_morte_nome := "morte"
+var _mx_ar := 0.0                 # peso do clipe de queda (no ar)
+var _reacao := 0.0                # tempo desde o último tiro levado (reação no tronco)
+var _arremesso := -1.0            # tempo do arremesso de granada (<0 = parado)
 var arma_visivel := true
 
 func montar(bot: bool, cor_roupa: Color, padrao: bool) -> void:
@@ -209,6 +215,15 @@ func coice() -> void:
 
 func aterrissar() -> void:
 	_queda = 1.0
+
+## Levou tiro: o tronco e a cabeça "recebem" o impacto (clipe Mixamo por cima).
+func atingido() -> void:
+	if _reacao > 0.25:
+		_reacao = 0.0
+
+## Arremesso de granada (braço direito e tronco do clipe Mixamo).
+func arremessar() -> void:
+	_arremesso = 0.0
 
 func emote(nome: String) -> void:
 	_emote = nome
@@ -400,9 +415,22 @@ func atualizar(dt: float) -> void:
 
 	# camada Mixamo: em pé no chão, fora dos estados especiais
 	var agach_mx := stance == Actor.Stance.CROUCH
-	var quer_mx := MIXAMO_ATIVO and alive and state == Actor.State.GROUND and (on_floor or _ar < 0.12) \
-		and not sliding and vault < 0.0 and stance != Actor.Stance.PRONE \
-		and not (agach_mx and speed > 0.3) and (_emote == "" or _emote == "emote_vitoria")
+	if alive:
+		_mx_morte_t = 0.0
+	else:
+		if _mx_morte_t == 0.0:
+			_mx_morte_nome = "morte" if randf() < 0.5 else "morte_tras"
+		_mx_morte_t += dt
+	_reacao += dt
+	if _arremesso >= 0.0:
+		_arremesso += dt
+		if _arremesso > 1.3:
+			_arremesso = -1.0
+	var no_ar_mx := state == Actor.State.GROUND and not on_floor and _ar > 0.3
+	_mx_ar = move_toward(_mx_ar, 1.0 if no_ar_mx else 0.0, dt * 4.0)
+	var quer_mx := MIXAMO_ATIVO and ((not alive and state != Actor.State.SKYDIVE and state != Actor.State.PARACHUTE)
+		or (alive and state == Actor.State.GROUND and (on_floor or _ar < 0.12 or _mx_ar > 0.0) \
+		and not sliding and vault < 0.0 and (_emote == "" or _emote == "emote_vitoria")))
 	if quer_mx:
 		quer_mx = _mx_amostrar(dt, agach_mx, md)
 	_w_mx = move_toward(_w_mx, 1.0 if quer_mx else 0.0, dt * (5.0 if quer_mx else 9.0))
@@ -679,9 +707,10 @@ func atualizar(dt: float) -> void:
 		_global(R_HAND, _alinhar(G[R_FORE].basis, Vector3(-1, 0, 0), dedos, 0.5 * (1.0 - palma_d / PALMA)))
 	var maos_livres := item == "" and emote_maos.is_empty() and (arma < 0 or not arma_vis) and alive
 	_w_mx_bracos = move_toward(_w_mx_bracos, _w_mx if maos_livres else 0.0, dt * 8.0)
-	if _emote == "emote_vitoria" and _w_mx > 0.0:
+	if (_emote == "emote_vitoria" or not alive) and _w_mx > 0.0:
 		_w_mx_bracos = _w_mx
 	_mx_cadeia([L_SH, L_ARM, L_FORE, L_HAND, R_SH, R_ARM, R_FORE, R_HAND], _w_mx_bracos)
+	_mx_sobrepor(dt)
 	arma_global = _arma_xf
 	_atualizar_props(item, gole)
 
@@ -727,19 +756,56 @@ func _mx_amostrar(dt: float, agach: bool, md: Vector3) -> bool:
 	if _emote == "emote_vitoria" and _clipe("vitoria") != null:
 		acc = _mx_somar("vitoria", _emote_t, 1.0, 0.0)
 		return acc > 0.0
+	if not alive:
+		var cm := _clipe(_mx_morte_nome)
+		if cm == null:
+			return false
+		acc = _mx_somar(_mx_morte_nome, minf(_mx_morte_t * 1.15, cm.duracao() - 0.02), 1.0, 0.0)
+		return acc > 0.0
+	if stance == Actor.Stance.PRONE:
+		var cd := _clipe("deitado_frente")
+		if cd != null and speed > 0.05:
+			# avanço do clipe (0,22 m/s) casado com a velocidade de rastejar do jogo
+			_mx_fase_d = fposmod(_mx_fase_d + dt * clampf(speed / 0.9, 0.3, 1.6) / cd.duracao(), 1.0)
+		var wd := smoothstep(0.05, 0.4, speed)
+		acc = _mx_somar("deitado", _mx_t, 1.0 - wd, 0.0)
+		if cd != null:
+			acc = _mx_somar("deitado_frente", _mx_fase_d * cd.duracao(), wd, acc)
+		return acc > 0.0
+	if _mx_ar > 0.0 and _clipe("queda") != null:
+		acc = _mx_somar("queda", _mx_t, _mx_ar, 0.0)
+		if _mx_ar >= 0.999:
+			return true
 	if agach:
-		acc = _mx_somar("agachado", _mx_t, 1.0, 0.0)
+		var wa := smoothstep(0.1, 0.6, speed)
+		acc = _mx_somar("agachado", _mx_t, (1.0 - wa) * (1.0 - _mx_ar), acc)
+		if wa > 0.001:
+			var ca := _clipe("agachado_frente")
+			if ca != null:
+				_mx_fase = fposmod(_mx_fase + dt * speed / (1.92 * ca.duracao()), 1.0)
+			var dd := md if md.length() > 0.1 else Vector3.BACK
+			var wl := maxf(dd.x, 0.0)
+			var wr := maxf(-dd.x, 0.0)
+			var wf := absf(dd.z)
+			var sm := maxf(wf + wl + wr, 0.001)
+			for par: Array in [["agachado_frente", wf], ["agachado_esq", wl], ["agachado_dir", wr]]:
+				var c2 := _clipe(par[0])
+				if c2 != null:
+					acc = _mx_somar(par[0], _mx_fase * c2.duracao(), wa * (1.0 - _mx_ar) * float(par[1]) / sm, acc)
 		return acc > 0.0
 	var spd := speed
 	var ciclo_andar := 1.63
-	var ciclo_correr := 2.57
+	var ciclo_correr := 2.95   # passada mais longa = pernas mais calmas na corrida
 	var w_corre := smoothstep(2.6, 4.6, spd)
-	var dist_ciclo := lerpf(ciclo_andar, ciclo_correr, w_corre)
+	var w_sprint := smoothstep(5.2, 6.6, spd) if _clipe("correr_rapido") != null else 0.0
+	var dist_ciclo := lerpf(lerpf(ciclo_andar, ciclo_correr, w_corre), 3.7, w_sprint)
 	if spd > 0.05:
 		_mx_fase = fposmod(_mx_fase + dt * spd / dist_ciclo, 1.0)
 	var w_parado := 1.0 - smoothstep(0.15, 0.9, spd)
 	acc = _mx_somar("parado", _mx_t, w_parado, acc)
 	var w_mov := 1.0 - w_parado
+	w_parado *= 1.0 - _mx_ar
+	w_mov *= 1.0 - _mx_ar
 	if w_mov > 0.001:
 		var d := md if md.length() > 0.1 else Vector3.BACK
 		var wf := maxf(d.z, 0.0)
@@ -748,7 +814,8 @@ func _mx_amostrar(dt: float, agach: bool, md: Vector3) -> bool:
 		var wr := maxf(-d.x, 0.0)
 		var soma := maxf(wf + wb + wl + wr, 0.001)
 		var lista := [
-			["andar", wf * (1.0 - w_corre)], ["correr", wf * w_corre],
+			["andar", wf * (1.0 - w_corre)], ["correr", wf * w_corre * (1.0 - w_sprint)],
+			["correr_rapido", wf * w_corre * w_sprint],
 			["andar_tras", wb * (1.0 - w_corre)], ["correr_tras", wb * w_corre],
 			["andar_esq", wl], ["andar_dir", wr]]
 		for par: Array in lista:
@@ -766,6 +833,23 @@ func _fk_mx(i: int, local_proc: Basis, extra: Basis) -> void:
 	var lm := (G[_pai[i]].basis.inverse() * Basis(_mx[i] as Quaternion)) * extra
 	var q := local_proc.get_rotation_quaternion().slerp(lm.get_rotation_quaternion(), _w_mx)
 	_fk(i, Basis(q))
+
+## Clipes curtos por cima da pose: reação a tiro (tronco/cabeça) e arremesso (braço direito).
+func _mx_sobrepor(_dt: float) -> void:
+	if not alive or _mx.is_empty() or state != Actor.State.GROUND:
+		return
+	if _reacao < 0.55 and _clipe("atingido") != null:
+		var w := sin(clampf(_reacao / 0.55, 0.0, 1.0) * PI) * 0.45
+		_clipe("atingido").amostrar(0.15 + _reacao, _mx_tmp)
+		for i: int in [SPINE1, SPINE2, NECK, HEAD]:
+			var q := G[i].basis.get_rotation_quaternion().slerp(_mx_tmp[i] as Quaternion, w)
+			_global(i, Basis(q))
+	if _arremesso >= 0.0 and _clipe("granada") != null:
+		var w2 := smoothstep(0.0, 0.15, _arremesso) * (1.0 - smoothstep(1.0, 1.3, _arremesso))
+		_clipe("granada").amostrar(1.2 + _arremesso, _mx_tmp)
+		for i: int in [SPINE2, R_SH, R_ARM, R_FORE, R_HAND]:
+			var q := G[i].basis.get_rotation_quaternion().slerp(_mx_tmp[i] as Quaternion, w2)
+			_global(i, Basis(q))
 
 ## Sobrescreve uma cadeia de ossos (globais) com o clipe, com peso w.
 func _mx_cadeia(ossos: Array, w: float) -> void:

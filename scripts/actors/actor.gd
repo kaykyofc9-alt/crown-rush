@@ -859,6 +859,8 @@ func _arremessar_granada() -> void:
 	var dir := input.aim_dir.normalized() if input.aim_dir.length() > 0.1 else -global_basis.z
 	var origem := eye_position() + dir * 0.5 + Vector3(0, -0.1, 0)
 	Granada.lancar(arena, self, origem, dir)
+	if visual:
+		visual.arremessar()
 	Sfx.play_at("granada_pino", global_position, -2.0 if is_player else -8.0)
 	inventory.gastar_granada()
 	granadas_lancadas += 1
@@ -1177,6 +1179,8 @@ func take_damage(amount: float, attacker: Actor, headshot: bool, source: String,
 		left -= absorbed
 	var real := minf(health, left)
 	health -= real
+	if visual and amount > 1.0:
+		visual.atingido()
 	if attacker != null and attacker != self:
 		_last_attacker = attacker
 		_last_attacker_time = survived_time

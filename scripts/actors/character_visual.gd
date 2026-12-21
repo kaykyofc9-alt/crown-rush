@@ -495,6 +495,14 @@ func land() -> void:
 	if rig:
 		rig.aterrissar()
 
+func atingido() -> void:
+	if rig:
+		rig.atingido()
+
+func arremessar() -> void:
+	if rig:
+		rig.arremessar()
+
 func emote(nome: String) -> void:
 	if rig:
 		rig.emote(nome)

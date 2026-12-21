@@ -5,7 +5,7 @@ extends Resource
 @export_group("Velocidades (m/s)")
 @export var walk_speed := 2.5
 @export var run_speed := 4.0
-@export var sprint_speed := 7.8
+@export var sprint_speed := 6.6
 @export var crouch_mult := 0.5
 @export var prone_mult := 0.2
 @export var aim_mult := 0.7
@@ -33,9 +33,9 @@ extends Resource
 
 @export_group("Pulo e gravidade")
 @export var gravity := 30.0
-@export var jump_speed := 10.0
+@export var jump_speed := 8.0
 ## Tempo máximo em que segurar o pulo mantém a subida (pulo variável).
-@export var jump_hold_time := 0.2
+@export var jump_hold_time := 0.12
 @export var max_fall_speed := 20.0
 @export var coyote_time := 0.1
 @export var jump_buffer := 0.12

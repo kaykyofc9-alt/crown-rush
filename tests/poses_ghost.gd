@@ -50,6 +50,12 @@ const POSES := [
 	["andar 3/4", {"speed": 1.6, "fase": 0.75}],
 	["parado", {}],
 	["agachado s/arma", {"stance": 1}],
+	["sprint", {"speed": 6.6, "fase": 0.3}],
+	["agachado andando", {"stance": 1, "speed": 1.8, "fase": 0.3, "arma": "faisca_ar"}],
+	["rastejando", {"stance": 2, "speed": 0.8, "fase": 0.3}],
+	["caindo de altura", {"on_floor": false, "vel_y": -12.0}],
+	["morto", {"alive": false}],
+	["sprint 2", {"speed": 6.6, "fase": 0.8}],
 ]
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()

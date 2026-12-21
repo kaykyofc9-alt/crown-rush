@@ -1,6 +1,6 @@
 extends SceneTree
 ## Converte FBX do Mixamo (baixados pelo usuário) para ClipeMixamo no esqueleto do Ghost.
-## Uso: godot --headless --path . --script res://tools/mixamo/converter_mixamo.gd -- <pasta_mixamo> <pasta_extras>
+## Uso: godot --headless --path . --script res://tools/mixamo/converter_mixamo.gd -- <pasta_mixamo> <pasta_extras> <pasta_fonte_antiga> [só_estes,separados,por,vírgula]
 ## Método: para cada osso, a rotação de mundo do Mixamo relativa ao repouso dele (delta) é
 ## aplicada ao Ghost depois de alinhar a direção de repouso do osso (os dois estão em T).
 
@@ -24,7 +24,16 @@ const CLIPES := {
 	"agachado": ["Idle Crouching.fbx", 0, true],
 	"agachado_esq": ["Crouched Sneaking Left.fbx", 0, true],
 	"agachado_dir": ["Crouched Sneaking Right.fbx", 0, true],
-	"agachado_frente": ["Great Sword Crouching.fbx", 1, true],
+	"agachado_frente": ["Walk Crouching Forward.fbx", 2, true],
+	"correr_rapido": ["Sprint Forward.fbx", 2, true],
+	"deitado": ["Prone Idle.fbx", 2, true],
+	"deitado_frente": ["Prone Forward.fbx", 2, true],
+	"queda": ["Falling Idle.fbx", 2, true],
+	"morte": ["Dying (1).fbx", 2, false],
+	"morte_tras": ["Falling Back Death.fbx", 2, false],
+	"granada": ["Throw Grenade.fbx", 0, false],
+	"atingido": ["Hit Reaction.fbx", 0, false],
+	"levantar": ["Getting Up.fbx", 0, false],
 	"correr_picareta": ["Run With Sword.fbx", 1, true],
 	"pulo": ["Jump.fbx", 1, false],
 	"pulo_correndo": ["Jump run.fbx", 1, false],
@@ -38,7 +47,8 @@ const CLIPES := {
 
 func _init() -> void:
 	var args := OS.get_cmdline_user_args()
-	var pastas := [args[0], args[1]]
+	var pastas := [args[0], args[1], args[2] if args.size() > 2 else ""]
+	var so: PackedStringArray = args[3].split(",") if args.size() > 3 else PackedStringArray()
 	var ghost := (load("res://assets/ghost/ghost_jogador.scn") as PackedScene).instantiate()
 	var gs := ghost.get_node("Esqueleto") as Skeleton3D
 	var off: Array[Vector3] = []
@@ -46,6 +56,8 @@ func _init() -> void:
 		off.append(gs.get_bone_rest(i).origin)
 	DirAccess.make_dir_recursive_absolute("res://assets/ghost/mixamo")
 	for nome: String in CLIPES:
+		if not so.is_empty() and not so.has(nome):
+			continue
 		var c: Array = CLIPES[nome]
 		var caminho: String = str(pastas[int(c[1])]).path_join(c[0])
 		var clipe := _converter(caminho, off, bool(c[2]))
