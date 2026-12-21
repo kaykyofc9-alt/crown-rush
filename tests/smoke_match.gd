@@ -8,7 +8,7 @@ var _t := 0.0
 var _next_report := 10.0
 var _seconds := 120.0
 var _shots_dir := ""
-var _shot_times := [6.0, 30.0, 70.0, 95.0, 115.0, 135.0]
+var _shot_times := [6.0, 30.0, 70.0, 110.0, 140.0, 170.0]
 var _frames := 0
 var _min_fps := 9999.0
 

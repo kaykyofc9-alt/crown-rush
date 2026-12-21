@@ -38,7 +38,7 @@ func setup(p_cfg: CameraConfig) -> void:
 	camera = Camera3D.new()
 	camera.fov = cfg.fov
 	camera.near = 0.08
-	camera.far = 1600.0
+	camera.far = 1600.0 * clampf(Settings.distancia, 0.5, 1.0)
 	_arm.add_child(camera)
 	camera.current = true
 

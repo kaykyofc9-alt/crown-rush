@@ -85,7 +85,9 @@ func setup(p_movement: MovementConfig, p_rules: MatchConfig, p_arena: Node, p_na
 	visual = CharacterVisual.new()
 	visual.rotation.y = PI   # o modelo olha para +Z; o Actor olha para -Z
 	add_child(visual)
-	visual.build(hoodie, Color(0.2, 0.42, 0.95), "ghost" if is_player else "")
+	if is_player:
+		hoodie = Catalogo.cor_item(Perfil.equipado_em("skins"))
+	visual.build(hoodie, Color(0.2, 0.42, 0.95), "ghost" if is_player else "ghost_bot")
 	visual.set_weapon(inventory.held().data)
 	Toon.set_range(visual, 140.0)
 
@@ -100,6 +102,7 @@ func _physics_process(delta: float) -> void:
 		velocity.z = 0.0
 		velocity.y -= movement.gravity * delta
 		_slide()
+		visual.vel_local = Vector3.ZERO
 		visual.update_pose(delta, 0.0, true, state, stance, 0.0, false, false, false)
 		return
 	# LOD de simulação: bots longe da câmera (e fora de combate) andam a 30 Hz, com passo dobrado.
@@ -132,6 +135,11 @@ func _physics_process(delta: float) -> void:
 	if passo > 0.0 and _pose_acc >= passo:
 		var hs := Vector2(velocity.x, velocity.z).length()
 		var held := inventory.held()
+		visual.vel_local = visual.global_basis.inverse() * Vector3(velocity.x, 0.0, velocity.z)
+		visual.vel_y = velocity.y
+		visual.sliding = _slide_t > 0.0
+		visual.usando = _use_kind if _use_left > 0.0 else ""
+		visual.recarga = reload_progress() if held.reloading > 0.0 else -1.0
 		visual.update_pose(_pose_acc, hs, is_on_floor(), state, stance, pitch, aiming, not held.is_melee() or input.fire, true)
 		_pose_acc = 0.0
 	input.clear_pulses()
@@ -199,6 +207,14 @@ func _wish_dir() -> Vector3:
 
 func _ground_move(delta: float) -> void:
 	var on_floor := is_on_floor()
+	# Deslizar: agachar durante a corrida rápida no chão.
+	_slide_cd -= delta
+	if input.crouch_pressed and _sprinting and on_floor and _slide_t <= 0.0 and _slide_cd <= 0.0:
+		_iniciar_deslize()
+		input.crouch_pressed = false
+	if _slide_t > 0.0:
+		_deslizar(delta, on_floor)
+		return
 	# Posturas: agachar alterna; deitar alterna; pular levanta.
 	if input.crouch_pressed:
 		_set_stance(Stance.STAND if stance == Stance.CROUCH else Stance.CROUCH)
@@ -275,6 +291,50 @@ func _ground_move(delta: float) -> void:
 	if global_position.y < -1.5:
 		velocity.y = 4.0
 
+var _slide_t := 0.0
+var _slide_cd := 0.0
+var _slide_dir := Vector3.ZERO
+
+func _iniciar_deslize() -> void:
+	_slide_t = movement.slide_time
+	_slide_dir = Vector3(velocity.x, 0.0, velocity.z).normalized()
+	var v := _slide_dir * movement.sprint_speed * movement.slide_boost
+	velocity.x = v.x
+	velocity.z = v.z
+	_sprinting = false
+	_cancel_use()
+	_capsule.height = maxf(movement.crouch_height, movement.capsule_radius * 2.0)
+	_shape.position.y = _capsule.height * 0.5
+	if is_player:
+		Sfx.play("land", -6.0)
+
+## Desliza em linha reta perdendo velocidade; pular sai do deslize com impulso.
+func _deslizar(delta: float, on_floor: bool) -> void:
+	_slide_t -= delta
+	var k := clampf(_slide_t / movement.slide_time, 0.0, 1.0)
+	var vel := lerpf(movement.slide_end_speed, movement.sprint_speed * movement.slide_boost, k * k)
+	velocity.x = _slide_dir.x * vel
+	velocity.z = _slide_dir.z * vel
+	if not on_floor:
+		velocity.y = maxf(velocity.y - movement.gravity * delta, -movement.max_fall_speed)
+	var pulou := input.jump_pressed and on_floor
+	if pulou:
+		velocity.y = movement.jump_speed
+		_slide_t = 0.0
+	_slide()
+	if _slide_t <= 0.0:
+		_slide_t = 0.0
+		_slide_cd = movement.slide_cooldown
+		if pulou:
+			stance = Stance.CROUCH      # força refazer a cápsula em pé
+			_set_stance(Stance.STAND)
+		else:
+			_set_stance(Stance.CROUCH)
+	_was_on_floor = is_on_floor()
+
+func is_sliding() -> bool:
+	return _slide_t > 0.0
+
 func _set_stance(s: Stance) -> void:
 	if s == stance:
 		return
@@ -292,7 +352,7 @@ func is_sprinting() -> bool:
 	return _sprinting
 
 func eye_position() -> Vector3:
-	var h := 1.55
+	var h := 1.55 if _slide_t <= 0.0 else 0.95
 	match stance:
 		Stance.CROUCH:
 			h = 1.0
@@ -565,6 +625,16 @@ func start_heal() -> void:
 		return
 	if is_player:
 		Sfx.play("heal", -6.0)
+
+## Usa um item específico (barra de itens): "shield" = poção de escudo.
+func start_use(kind: String) -> void:
+	if _use_left > 0.0 or state != State.GROUND:
+		return
+	if kind == "shield" and shield < max_shield and inventory.shield_potions > 0:
+		_use_kind = "shield"
+		_use_left = rules.shield_potion_time
+		if is_player:
+			Sfx.play("heal", -6.0)
 
 func use_progress() -> float:
 	if _use_left <= 0.0:

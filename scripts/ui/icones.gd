@@ -1,0 +1,228 @@
+class_name Icones
+extends RefCounted
+## Ícones vetoriais simples desenhados com as primitivas do CanvasItem (sem imagens).
+## desenhar(ci, nome, centro, raio, cor): o ícone cabe num círculo de raio "r".
+
+static func desenhar(ci: CanvasItem, nome: String, c: Vector2, r: float, cor: Color) -> void:
+	var w := maxf(r * 0.14, 1.5)
+	match nome:
+		"fogo":   # projétil com faíscas
+			var d := Vector2(1, -1).normalized()
+			var n := Vector2(-d.y, d.x)
+			var base := c - d * r * 0.55
+			var ponta := c + d * r * 0.75
+			var corpo := PackedVector2Array([base + n * r * 0.22, ponta - d * r * 0.3 + n * r * 0.22, ponta, ponta - d * r * 0.3 - n * r * 0.22, base - n * r * 0.22])
+			ci.draw_colored_polygon(corpo, cor)
+			ci.draw_line(base - d * r * 0.08 + n * r * 0.26, base - d * r * 0.08 - n * r * 0.26, cor, w)
+			for a in [-0.9, -0.3, 0.3]:
+				var dir := (-d).rotated(a + 0.6)
+				ci.draw_line(base - d * r * 0.2 + dir * r * 0.15, base - d * r * 0.2 + dir * r * 0.5, cor, w * 0.8)
+		"mira":
+			ci.draw_arc(c, r * 0.62, 0, TAU, 32, cor, w)
+			for i in 4:
+				var d := Vector2.RIGHT.rotated(TAU * i / 4.0)
+				ci.draw_line(c + d * r * 0.35, c + d * r * 0.95, cor, w)
+			ci.draw_circle(c, w * 0.9, cor)
+		"recarregar", "trocar":   # duas setas em círculo
+			for k in 2:
+				var a0 := PI * k + 0.35
+				ci.draw_arc(c, r * 0.6, a0, a0 + PI - 0.7, 16, cor, w)
+				var p := c + Vector2.from_angle(a0 + PI - 0.7) * r * 0.6
+				var t := Vector2.from_angle(a0 + PI - 0.7 + PI * 0.5)
+				var n := Vector2.from_angle(a0 + PI - 0.7)
+				ci.draw_colored_polygon(PackedVector2Array([p + t * r * 0.3, p + n * r * 0.22, p - n * r * 0.22]), cor)
+			if nome == "trocar":
+				ci.draw_line(c + Vector2(-r * 0.22, -r * 0.1), c + Vector2(r * 0.22, -r * 0.1), cor, w * 0.8)
+				ci.draw_line(c + Vector2(-r * 0.22, r * 0.12), c + Vector2(r * 0.22, r * 0.12), cor, w * 0.8)
+		"picareta":
+			var cabo_a := c + Vector2(-r * 0.6, r * 0.7)
+			var cabo_b := c + Vector2(r * 0.35, -r * 0.35)
+			ci.draw_line(cabo_a, cabo_b, cor, w * 1.3)
+			var pts := PackedVector2Array()
+			for i in 13:
+				var t := float(i) / 12.0
+				var ang := lerpf(-2.55, 0.95, t)
+				pts.append(cabo_b + Vector2(r * 0.1, -r * 0.1) + Vector2.from_angle(ang) * r * 0.62 * Vector2(1.0, 0.55).rotated(-0.785).length())
+			ci.draw_polyline(pts, cor, w * 1.6)
+		"correr":
+			_boneco(ci, c, r, cor, w, [Vector2(0.1, -0.55), Vector2(0.0, -0.2), Vector2(-0.15, 0.25)],
+				[[Vector2(0.0, -0.2), Vector2(0.4, -0.05), Vector2(0.55, 0.1)], [Vector2(0.0, -0.2), Vector2(-0.35, -0.3), Vector2(-0.55, -0.05)],
+				[Vector2(-0.15, 0.25), Vector2(0.3, 0.35), Vector2(0.25, 0.75)], [Vector2(-0.15, 0.25), Vector2(-0.4, 0.5), Vector2(-0.75, 0.4)]])
+		"pular":
+			_boneco(ci, c, r, cor, w, [Vector2(0.0, -0.6), Vector2(0.0, -0.25), Vector2(0.0, 0.15)],
+				[[Vector2(0.0, -0.25), Vector2(0.35, -0.55), Vector2(0.4, -0.85)], [Vector2(0.0, -0.25), Vector2(-0.35, -0.55), Vector2(-0.4, -0.85)],
+				[Vector2(0.0, 0.15), Vector2(0.35, 0.3), Vector2(0.2, 0.6)], [Vector2(0.0, 0.15), Vector2(-0.35, 0.35), Vector2(-0.3, 0.65)]])
+			ci.draw_line(c + Vector2(-r * 0.7, r * 0.85), c + Vector2(r * 0.7, r * 0.85), cor, w)
+		"agachar":
+			_boneco(ci, c, r, cor, w, [Vector2(-0.1, -0.45), Vector2(-0.05, -0.1), Vector2(-0.15, 0.25)],
+				[[Vector2(-0.05, -0.1), Vector2(0.35, -0.1), Vector2(0.75, -0.15)], [Vector2(-0.05, -0.1), Vector2(0.25, 0.05), Vector2(0.55, -0.12)],
+				[Vector2(-0.15, 0.25), Vector2(0.3, 0.3), Vector2(0.3, 0.75)], [Vector2(-0.15, 0.25), Vector2(-0.35, 0.75), Vector2(-0.7, 0.75)]])
+		"deitar":
+			_boneco(ci, c, r, cor, w, [Vector2(0.55, 0.1), Vector2(0.2, 0.25), Vector2(-0.3, 0.35)],
+				[[Vector2(0.2, 0.25), Vector2(0.45, 0.45), Vector2(0.9, 0.3)], [Vector2(0.2, 0.25), Vector2(0.35, 0.5), Vector2(0.7, 0.45)],
+				[Vector2(-0.3, 0.35), Vector2(-0.6, 0.45), Vector2(-0.9, 0.45)], [Vector2(-0.3, 0.35), Vector2(-0.6, 0.35), Vector2(-0.85, 0.3)]])
+		"ombro":   # câmera trocando de ombro
+			ci.draw_rect(Rect2(c + Vector2(-r * 0.6, -r * 0.35), Vector2(r * 0.9, r * 0.7)), cor, false, w)
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(r * 0.3, -r * 0.1), c + Vector2(r * 0.7, -r * 0.35), c + Vector2(r * 0.7, r * 0.35), c + Vector2(r * 0.3, r * 0.1)]), cor)
+		"engrenagem":
+			for i in 8:
+				var d := Vector2.from_angle(TAU * i / 8.0)
+				ci.draw_line(c + d * r * 0.45, c + d * r * 0.85, cor, w * 2.2)
+			ci.draw_circle(c, r * 0.6, cor)
+			ci.draw_circle(c, r * 0.25, Color(0.35, 0.36, 0.38))
+		"som", "mudo":
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-r * 0.75, -r * 0.25), c + Vector2(-r * 0.4, -r * 0.25), c + Vector2(0, -r * 0.6),
+				c + Vector2(0, r * 0.6), c + Vector2(-r * 0.4, r * 0.25), c + Vector2(-r * 0.75, r * 0.25)]), cor)
+			if nome == "som":
+				ci.draw_arc(c + Vector2(r * 0.05, 0), r * 0.35, -0.9, 0.9, 10, cor, w)
+				ci.draw_arc(c + Vector2(r * 0.05, 0), r * 0.65, -0.9, 0.9, 12, cor, w)
+			else:
+				ci.draw_line(c + Vector2(r * 0.2, -r * 0.3), c + Vector2(r * 0.8, r * 0.3), cor, w)
+				ci.draw_line(c + Vector2(r * 0.2, r * 0.3), c + Vector2(r * 0.8, -r * 0.3), cor, w)
+		"pessoa":
+			ci.draw_circle(c + Vector2(0, -r * 0.35), r * 0.32, cor)
+			ci.draw_colored_polygon(_semicirculo(c + Vector2(0, r * 0.75), r * 0.62), cor)
+		"caveira":
+			ci.draw_circle(c + Vector2(0, -r * 0.1), r * 0.62, cor)
+			ci.draw_rect(Rect2(c + Vector2(-r * 0.35, r * 0.25), Vector2(r * 0.7, r * 0.45)), cor)
+			var fundo := Color(0.12, 0.12, 0.14)
+			ci.draw_circle(c + Vector2(-r * 0.25, -r * 0.1), r * 0.17, fundo)
+			ci.draw_circle(c + Vector2(r * 0.25, -r * 0.1), r * 0.17, fundo)
+			ci.draw_line(c + Vector2(0, r * 0.35), c + Vector2(0, r * 0.7), fundo, w * 0.7)
+		"tempestade":
+			ci.draw_circle(c, r, Color(0.75, 0.25, 0.95))
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(r * 0.15, -r * 0.65), c + Vector2(-r * 0.35, r * 0.1), c + Vector2(0, r * 0.1),
+				c + Vector2(-r * 0.15, r * 0.65), c + Vector2(r * 0.35, -r * 0.1), c + Vector2(0, -r * 0.1)]), Color.WHITE)
+		"escudo":
+			ci.draw_polyline(PackedVector2Array([c + Vector2(0, -r * 0.8), c + Vector2(r * 0.7, -r * 0.5), c + Vector2(r * 0.6, r * 0.2),
+				c + Vector2(0, r * 0.85), c + Vector2(-r * 0.6, r * 0.2), c + Vector2(-r * 0.7, -r * 0.5), c + Vector2(0, -r * 0.8)]), cor, w)
+		"cruz":
+			ci.draw_rect(Rect2(c - Vector2(r * 0.75, r * 0.25), Vector2(r * 1.5, r * 0.5)), cor)
+			ci.draw_rect(Rect2(c - Vector2(r * 0.25, r * 0.75), Vector2(r * 0.5, r * 1.5)), cor)
+		"balas":
+			for i in 3:
+				var x := c.x + (i - 1) * r * 0.42
+				ci.draw_rect(Rect2(Vector2(x - r * 0.13, c.y - r * 0.25), Vector2(r * 0.26, r * 0.85)), cor)
+				ci.draw_colored_polygon(_semicirculo(Vector2(x, c.y - r * 0.25), r * 0.13, true), cor)
+		"kit":   # maleta vermelha com cruz branca
+			ci.draw_rect(Rect2(c - Vector2(r * 0.8, r * 0.5), Vector2(r * 1.6, r * 1.1)), Color(0.85, 0.12, 0.12))
+			ci.draw_rect(Rect2(c - Vector2(r * 0.8, r * 0.5), Vector2(r * 1.6, r * 0.25)), Color(0.95, 0.95, 0.95))
+			ci.draw_rect(Rect2(c + Vector2(-r * 0.3, -r * 0.75), Vector2(r * 0.6, r * 0.25)), Color(0.3, 0.3, 0.32), false, w)
+			desenhar(ci, "cruz", c + Vector2(0, r * 0.2), r * 0.4, Color.WHITE)
+		"moeda":
+			ci.draw_circle(c, r * 0.85, Color(0.95, 0.7, 0.1))
+			ci.draw_circle(c, r * 0.62, Color(1.0, 0.85, 0.25))
+			ci.draw_arc(c, r * 0.62, 0, TAU, 20, Color(0.8, 0.55, 0.05), w * 0.7)
+		"diamante":
+			var pts := PackedVector2Array([c + Vector2(-r * 0.8, -r * 0.2), c + Vector2(-r * 0.45, -r * 0.65), c + Vector2(r * 0.45, -r * 0.65), c + Vector2(r * 0.8, -r * 0.2), c + Vector2(0, r * 0.8)])
+			ci.draw_colored_polygon(pts, Color(0.3, 0.75, 1.0))
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-r * 0.45, -r * 0.65), c + Vector2(r * 0.45, -r * 0.65), c + Vector2(0, -r * 0.2)]), Color(0.75, 0.95, 1.0))
+			ci.draw_line(c + Vector2(-r * 0.8, -r * 0.2), c + Vector2(r * 0.8, -r * 0.2), Color(0.15, 0.5, 0.9), w * 0.6)
+		"mais":
+			ci.draw_line(c - Vector2(r * 0.6, 0), c + Vector2(r * 0.6, 0), cor, w * 1.4)
+			ci.draw_line(c - Vector2(0, r * 0.6), c + Vector2(0, r * 0.6), cor, w * 1.4)
+		"carta":
+			ci.draw_rect(Rect2(c - Vector2(r * 0.85, r * 0.55), Vector2(r * 1.7, r * 1.1)), cor, false, w)
+			ci.draw_polyline(PackedVector2Array([c + Vector2(-r * 0.85, -r * 0.55), c + Vector2(0, r * 0.1), c + Vector2(r * 0.85, -r * 0.55)]), cor, w)
+		"amigos":
+			desenhar(ci, "pessoa", c + Vector2(r * 0.3, 0), r * 0.75, cor)
+			desenhar(ci, "pessoa", c + Vector2(-r * 0.35, r * 0.1), r * 0.65, cor)
+		"wifi":
+			for i in 3:
+				ci.draw_arc(c + Vector2(0, r * 0.6), r * (0.4 + i * 0.4), -PI * 0.75, -PI * 0.25, 12, Color(0.3, 0.95, 0.4), w)
+			ci.draw_circle(c + Vector2(0, r * 0.55), w, Color(0.3, 0.95, 0.4))
+		"carrinho":
+			ci.draw_polyline(PackedVector2Array([c + Vector2(-r * 0.9, -r * 0.6), c + Vector2(-r * 0.6, -r * 0.6), c + Vector2(-r * 0.35, r * 0.3), c + Vector2(r * 0.7, r * 0.3), c + Vector2(r * 0.85, -r * 0.35), c + Vector2(-r * 0.5, -r * 0.35)]), cor, w)
+			ci.draw_circle(c + Vector2(-r * 0.25, r * 0.65), r * 0.15, cor)
+			ci.draw_circle(c + Vector2(r * 0.55, r * 0.65), r * 0.15, cor)
+		"mochila":
+			ci.draw_rect(Rect2(c - Vector2(r * 0.6, r * 0.5), Vector2(r * 1.2, r * 1.3)), cor, false, w)
+			ci.draw_arc(c + Vector2(0, -r * 0.5), r * 0.3, PI, TAU, 10, cor, w)
+			ci.draw_rect(Rect2(c + Vector2(-r * 0.35, r * 0.15), Vector2(r * 0.7, r * 0.4)), cor, false, w * 0.8)
+		"ingresso":
+			ci.draw_rect(Rect2(c - Vector2(r * 0.85, r * 0.5), Vector2(r * 1.7, r)), cor, false, w)
+			ci.draw_line(c + Vector2(r * 0.3, -r * 0.5), c + Vector2(r * 0.3, r * 0.5), cor, w * 0.6)
+			ci.draw_circle(c + Vector2(-r * 0.25, 0), r * 0.2, cor)
+		"calendario":
+			ci.draw_rect(Rect2(c - Vector2(r * 0.75, r * 0.6), Vector2(r * 1.5, r * 1.4)), cor, false, w)
+			ci.draw_rect(Rect2(c - Vector2(r * 0.75, r * 0.6), Vector2(r * 1.5, r * 0.4)), cor)
+			for i in 3:
+				ci.draw_rect(Rect2(c + Vector2(-r * 0.5 + i * r * 0.38, r * 0.15), Vector2(r * 0.22, r * 0.22)), cor)
+		"trofeu":
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-r * 0.55, -r * 0.7), c + Vector2(r * 0.55, -r * 0.7), c + Vector2(r * 0.4, r * 0.1), c + Vector2(0, r * 0.3), c + Vector2(-r * 0.4, r * 0.1)]), cor)
+			ci.draw_arc(c + Vector2(-r * 0.55, -r * 0.35), r * 0.25, PI * 0.5, PI * 1.5, 8, cor, w)
+			ci.draw_arc(c + Vector2(r * 0.55, -r * 0.35), r * 0.25, -PI * 0.5, PI * 0.5, 8, cor, w)
+			ci.draw_rect(Rect2(c + Vector2(-r * 0.12, r * 0.25), Vector2(r * 0.24, r * 0.35)), cor)
+			ci.draw_rect(Rect2(c + Vector2(-r * 0.45, r * 0.6), Vector2(r * 0.9, r * 0.2)), cor)
+		"check":
+			ci.draw_rect(Rect2(c - Vector2(r * 0.75, r * 0.75), Vector2(r * 1.5, r * 1.5)), cor, false, w)
+			ci.draw_polyline(PackedVector2Array([c + Vector2(-r * 0.45, 0), c + Vector2(-r * 0.1, r * 0.35), c + Vector2(r * 0.5, -r * 0.4)]), cor, w * 1.3)
+		"visto":
+			ci.draw_polyline(PackedVector2Array([c + Vector2(-r * 0.6, 0), c + Vector2(-r * 0.15, r * 0.45), c + Vector2(r * 0.65, -r * 0.5)]), cor, w * 1.8)
+		"estrela":
+			var pts := PackedVector2Array()
+			for i in 10:
+				pts.append(c + Vector2.from_angle(-PI * 0.5 + TAU * i / 10.0) * r * (0.9 if i % 2 == 0 else 0.4))
+			ci.draw_colored_polygon(pts, cor)
+		"espada":
+			ci.draw_line(c + Vector2(-r * 0.7, r * 0.7), c + Vector2(r * 0.7, -r * 0.7), cor, w * 1.4)
+			ci.draw_line(c + Vector2(-r * 0.55, r * 0.15), c + Vector2(-r * 0.15, r * 0.55), cor, w * 1.4)
+			ci.draw_line(c + Vector2(r * 0.7, r * 0.7), c + Vector2(-r * 0.7, -r * 0.7), cor, w * 1.4)
+			ci.draw_line(c + Vector2(r * 0.55, r * 0.15), c + Vector2(r * 0.15, r * 0.55), cor, w * 1.4)
+		"suporte":
+			ci.draw_circle(c, r * 0.85, cor)
+			desenhar(ci, "cruz", c, r * 0.5, Color(0.1, 0.1, 0.15))
+		"cadeado":
+			ci.draw_rect(Rect2(c - Vector2(r * 0.55, r * 0.05), Vector2(r * 1.1, r * 0.85)), cor)
+			ci.draw_arc(c + Vector2(0, -r * 0.05), r * 0.38, PI, TAU, 12, cor, w * 1.2)
+		"arma":
+			ci.draw_rect(Rect2(c + Vector2(-r * 0.9, -r * 0.25), Vector2(r * 1.7, r * 0.3)), cor)
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-r * 0.4, 0), c + Vector2(-r * 0.1, 0), c + Vector2(-r * 0.25, r * 0.7), c + Vector2(-r * 0.55, r * 0.7)]), cor)
+			ci.draw_rect(Rect2(c + Vector2(r * 0.1, r * 0.05), Vector2(r * 0.2, r * 0.45)), cor)
+		"paraquedas":
+			ci.draw_colored_polygon(_semicirculo(c + Vector2(0, -r * 0.1), r * 0.85), cor)
+			for x in [-0.85, -0.3, 0.3, 0.85]:
+				ci.draw_line(c + Vector2(x * r, -r * 0.1), c + Vector2(0, r * 0.75), cor, w * 0.6)
+		"prancha":
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-r * 0.9, r * 0.2), c + Vector2(-r * 0.6, -r * 0.15), c + Vector2(r * 0.9, -r * 0.3), c + Vector2(r * 0.6, r * 0.25)]), cor)
+		"emote":
+			desenhar(ci, "pular", c, r, cor)
+		"bandeira":
+			ci.draw_line(c + Vector2(-r * 0.6, -r * 0.8), c + Vector2(-r * 0.6, r * 0.85), cor, w * 1.2)
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-r * 0.6, -r * 0.8), c + Vector2(r * 0.8, -r * 0.5), c + Vector2(-r * 0.6, -r * 0.1)]), cor)
+		"seta_baixo":
+			ci.draw_polyline(PackedVector2Array([c + Vector2(-r * 0.5, -r * 0.2), c + Vector2(0, r * 0.3), c + Vector2(r * 0.5, -r * 0.2)]), cor, w * 1.2)
+		"fechar":
+			ci.draw_line(c - Vector2(r * 0.6, r * 0.6), c + Vector2(r * 0.6, r * 0.6), cor, w * 1.4)
+			ci.draw_line(c + Vector2(-r * 0.6, r * 0.6), c + Vector2(r * 0.6, -r * 0.6), cor, w * 1.4)
+		"controle":
+			ci.draw_rect(Rect2(c - Vector2(r * 0.85, r * 0.45), Vector2(r * 1.7, r * 0.9)), cor, false, w)
+			desenhar(ci, "mais", c + Vector2(-r * 0.4, 0), r * 0.35, cor)
+			ci.draw_circle(c + Vector2(r * 0.4, -r * 0.1), r * 0.1, cor)
+			ci.draw_circle(c + Vector2(r * 0.55, r * 0.1), r * 0.1, cor)
+		"monitor":
+			ci.draw_rect(Rect2(c - Vector2(r * 0.85, r * 0.6), Vector2(r * 1.7, r * 1.05)), cor, false, w)
+			ci.draw_line(c + Vector2(0, r * 0.45), c + Vector2(0, r * 0.75), cor, w)
+			ci.draw_line(c + Vector2(-r * 0.4, r * 0.75), c + Vector2(r * 0.4, r * 0.75), cor, w)
+		"hud":
+			ci.draw_rect(Rect2(c - Vector2(r * 0.85, r * 0.6), Vector2(r * 1.7, r * 1.2)), cor, false, w)
+			ci.draw_circle(c + Vector2(-r * 0.45, r * 0.25), r * 0.18, cor)
+			ci.draw_circle(c + Vector2(r * 0.45, r * 0.2), r * 0.22, cor)
+		"pocao":   # frasco azul
+			ci.draw_circle(c + Vector2(0, r * 0.2), r * 0.62, Color(0.3, 0.6, 1.0, 0.95))
+			ci.draw_rect(Rect2(c + Vector2(-r * 0.2, -r * 0.75), Vector2(r * 0.4, r * 0.4)), Color(0.75, 0.88, 1.0))
+			ci.draw_circle(c + Vector2(-r * 0.2, 0.0), r * 0.15, Color(1, 1, 1, 0.6))
+
+static func _semicirculo(c: Vector2, r: float, cima := true) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	for i in 13:
+		var a := PI + PI * i / 12.0 if cima else PI * i / 12.0
+		pts.append(c + Vector2.from_angle(a) * r)
+	return pts
+
+## Boneco de palitos: corpo = [cabeça, peito, quadril]; membros = listas de 3 pontos (unidades de r).
+static func _boneco(ci: CanvasItem, c: Vector2, r: float, cor: Color, w: float, corpo: Array, membros: Array) -> void:
+	ci.draw_circle(c + corpo[0] * r, r * 0.17, cor)
+	ci.draw_line(c + corpo[1] * r, c + corpo[2] * r, cor, w * 1.5)
+	for m in membros:
+		ci.draw_polyline(PackedVector2Array([c + m[0] * r, c + m[1] * r, c + m[2] * r]), cor, w * 1.2)

@@ -35,7 +35,7 @@ func build(p_rules: MatchConfig, seed_value: int, quality: int) -> void:
 	_build_water()
 	for v in VILLAGES:
 		_build_village(v)
-	_build_trees(rules.tree_count if quality > 0 else int(rules.tree_count * 0.6))
+	_build_trees(rules.tree_count if Settings.qualidade_vegetacao() > 0 else int(rules.tree_count * 0.6))
 	_build_rocks(rules.rock_count)
 	_wild_loot(rules.loot_wild)
 

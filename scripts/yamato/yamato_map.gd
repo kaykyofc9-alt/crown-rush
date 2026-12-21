@@ -346,7 +346,7 @@ func configure_environment(env: Environment, sun: DirectionalLight3D, q: int) ->
 	sun.rotation_degrees = Vector3(-48, -35, 0)
 	sun.light_color = Color(1.0, 0.95, 0.86)
 	sun.light_energy = 1.25
-	sun.shadow_enabled = q >= 1
+	sun.shadow_enabled = q >= 1 and Settings.sombras
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_max_distance = [0.0, 45.0, 70.0, 110.0][q]
 	sun.shadow_blur = 1.5

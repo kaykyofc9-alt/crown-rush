@@ -1,0 +1,329 @@
+extends TelaBase
+## Configurações: Geral, Controles (sensibilidade por mira), HUD (editor dos botões de toque),
+## Gráficos, Som e Conta. Tudo é aplicado na hora e salvo em user://crown_settings.cfg.
+
+var _lista: VBoxContainer
+
+func titulo_tela() -> String:
+	return "CONFIGURAÇÕES"
+
+func categorias() -> Array:
+	return [["geral", "GERAL", "engrenagem"], ["controles", "CONTROLES", "controle"], ["hud", "HUD", "hud"],
+		["graficos", "GRÁFICOS", "monitor"], ["som", "SOM", "som"], ["conta", "CONTA", "pessoa"]]
+
+func _categoria(id: String) -> void:
+	lobby.mostrar_personagem(false)
+	if id == "hud":
+		_editor_hud()
+		return
+	var p := Tema.painel(18)
+	p.anchor_right = 0.78
+	p.anchor_bottom = 1.0
+	conteudo.add_child(p)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	p.add_child(scroll)
+	_lista = VBoxContainer.new()
+	_lista.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_lista.add_theme_constant_override("separation", 10)
+	scroll.add_child(_lista)
+	match id:
+		"geral": _geral()
+		"controles": _controles()
+		"graficos": _graficos()
+		"som": _som()
+		"conta": _conta()
+
+func _salvar() -> void:
+	Settings.save_settings()
+	Settings.apply()
+
+func _linha(rotulo: String) -> HBoxContainer:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 12)
+	var l := Tema.rotulo(rotulo, 18, Color.WHITE, false)
+	l.custom_minimum_size = Vector2(300, 0)
+	h.add_child(l)
+	_lista.add_child(h)
+	return h
+
+func _secao(t: String) -> void:
+	_lista.add_child(Tema.rotulo(t, 16, Tema.AMARELO))
+
+func _chave(rotulo: String, prop: String) -> void:
+	var h := _linha(rotulo)
+	var c := CheckButton.new()
+	c.focus_mode = Control.FOCUS_NONE
+	c.button_pressed = bool(Settings.get(prop))
+	c.toggled.connect(func(v: bool) -> void:
+		Settings.set(prop, v)
+		Sfx.play("ui")
+		_salvar())
+	h.add_child(c)
+
+func _deslizante(rotulo: String, prop: String, minimo: float, maximo: float, passo: float, formato := "%.2f") -> void:
+	var h := _linha(rotulo)
+	var s := HSlider.new()
+	s.min_value = minimo
+	s.max_value = maximo
+	s.step = passo
+	s.value = float(Settings.get(prop))
+	s.custom_minimum_size = Vector2(300, 28)
+	s.focus_mode = Control.FOCUS_NONE
+	h.add_child(s)
+	var v := Tema.rotulo(formato % s.value, 18, Tema.AMARELO, false)
+	v.custom_minimum_size = Vector2(70, 0)
+	h.add_child(v)
+	s.value_changed.connect(func(x: float) -> void:
+		Settings.set(prop, x)
+		v.text = formato % x
+		_salvar())
+
+## Botões segmentados (escolha única).
+func _opcoes(rotulo: String, nomes: Array, atual: int, ao_mudar: Callable) -> void:
+	var h := _linha(rotulo)
+	var grupo := []
+	for i in nomes.size():
+		var b := Tema.botao(str(nomes[i]), "aba", 16)
+		b.custom_minimum_size = Vector2(84, 36)
+		b.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		Tema.selecionar(b, i == atual)
+		grupo.append(b)
+		var idx := i
+		b.pressed.connect(func() -> void:
+			for j in grupo.size():
+				Tema.selecionar(grupo[j], j == idx)
+			ao_mudar.call(idx)
+			_salvar())
+		h.add_child(b)
+
+func _nota(t: String) -> void:
+	var l := Tema.rotulo(t, 14, Tema.TEXTO_2, false)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD
+	l.custom_minimum_size = Vector2(700, 0)
+	_lista.add_child(l)
+
+# ---------------------------------------------------------------- abas
+func _geral() -> void:
+	_opcoes("Idioma", ["Português (BR)"], 0, func(_i: int) -> void: pass)
+	_nota("Outros idiomas chegam em atualizações futuras.")
+	_secao("COMBATE")
+	_chave("Mira assistida (toque)", "mira_assistida")
+	_deslizante("Força da mira assistida", "aim_assist", 0.0, 1.0, 0.05)
+	_chave("Exibir números de dano", "exibir_dano")
+	_chave("Efeitos de abate", "efeitos_abate")
+	_secao("SISTEMA")
+	_chave("Vibração", "vibracao")
+	_chave("Notificações na partida", "notificacoes")
+	_chave("Mostrar FPS", "show_fps")
+	_chave("Controles de toque no PC", "force_touch")
+
+func _controles() -> void:
+	_secao("SENSIBILIDADE")
+	_deslizante("Geral", "sensitivity", 0.2, 3.0, 0.05)
+	_deslizante("Mira (multiplicador)", "aim_sensitivity", 0.2, 1.5, 0.05)
+	_deslizante("Ponto vermelho / holográfica", "sens_ponto", 0.1, 2.0, 0.05)
+	_deslizante("Mira 2x", "sens_2x", 0.1, 2.0, 0.05)
+	_deslizante("Mira 4x", "sens_4x", 0.1, 2.0, 0.05)
+	_deslizante("Sniper (8x)", "sens_sniper", 0.1, 2.0, 0.05)
+	_deslizante("Câmera livre (queda/balão)", "sens_livre", 0.2, 2.5, 0.05)
+	_nota("As sensibilidades de mira multiplicam a sensibilidade geral quando você mira com o zoom correspondente.")
+
+func _graficos() -> void:
+	_opcoes("Qualidade", ["Baixa", "Média", "Alta", "Ultra"], Settings.quality, func(i: int) -> void:
+		Settings.quality = i
+		Settings.render_scale = [0.7, 0.85, 0.95, 1.0][i]
+		Settings.sombras = i >= 1
+		Settings.antialias = i >= 2
+		Settings.vegetacao = -1
+		Settings.efeitos = i >= 1
+		escolher("graficos"))
+	var fps := [30, 45, 60, 90, 120]
+	_opcoes("Limite de FPS", fps, maxi(fps.find(Settings.fps_limit), 0), func(i: int) -> void: Settings.fps_limit = fps[i])
+	_secao("AVANÇADO")
+	_chave("Sombras", "sombras")
+	_chave("Antisserrilhado", "antialias")
+	_chave("Efeitos (impactos e faíscas)", "efeitos")
+	_deslizante("Distância de visão", "distancia", 0.6, 1.0, 0.05)
+	_deslizante("Escala de renderização", "render_scale", 0.5, 1.0, 0.05)
+	_opcoes("Vegetação", ["Auto", "Baixa", "Média", "Alta", "Ultra"], Settings.vegetacao + 1, func(i: int) -> void: Settings.vegetacao = i - 1)
+	_nota("Sombras, distância e vegetação valem a partir da próxima partida.")
+
+func _som() -> void:
+	_deslizante("Volume geral", "master_volume", 0.0, 1.0, 0.05)
+	_deslizante("Música", "vol_musica", 0.0, 1.0, 0.05)
+	_deslizante("Efeitos", "vol_efeitos", 0.0, 1.0, 0.05)
+	_deslizante("Interface", "vol_ui", 0.0, 1.0, 0.05)
+	_nota("Chat de voz e microfone chegam com o modo online.")
+
+func _conta() -> void:
+	var h := _linha("Nome no jogo")
+	var e := LineEdit.new()
+	e.text = Perfil.nome
+	e.max_length = 16
+	e.custom_minimum_size = Vector2(300, 40)
+	h.add_child(e)
+	var ok := Tema.botao("SALVAR", "primario", 16)
+	ok.pressed.connect(func() -> void:
+		var n := e.text.strip_edges()
+		if n.length() < 3:
+			lobby.mostrar_toast("O nome precisa de pelo menos 3 letras.")
+			return
+		Perfil.nome = n
+		Perfil.salvar()
+		lobby.mostrar_toast("Nome salvo!"))
+	h.add_child(ok)
+	_secao("PROGRESSO")
+	_nota("Nível %d • %d partidas • %d vitórias • %d abates" % [Perfil.nivel, Perfil.stats.partidas, Perfil.stats.vitorias, Perfil.stats.abates])
+	_nota("O progresso fica salvo neste aparelho. Login e nuvem chegam com o modo online.")
+
+# ---------------------------------------------------------------- editor de HUD
+var _edit_sel := ""
+var _edit_layout := {}
+var _tela_hud: Control
+var _sl_tam: HSlider
+var _sl_alfa: HSlider
+
+func _editor_hud() -> void:
+	_edit_layout = TouchControls.layout_padrao()
+	for nome in Settings.hud_layout:
+		if _edit_layout.has(nome):
+			var o: Dictionary = Settings.hud_layout[nome]
+			_edit_layout[nome].pos = o.get("pos", _edit_layout[nome].pos)
+			_edit_layout[nome].esc = float(o.get("esc", 1.0))
+			_edit_layout[nome].alfa = float(o.get("alfa", 1.0))
+	var v := VBoxContainer.new()
+	v.anchor_right = 1.0
+	v.anchor_bottom = 1.0
+	v.add_theme_constant_override("separation", 8)
+	conteudo.add_child(v)
+	var dica := Tema.rotulo("Arraste os botões. Toque em um botão para ajustar tamanho e transparência.", 15, Tema.TEXTO_2, false)
+	v.add_child(dica)
+	var moldura := PanelContainer.new()
+	moldura.add_theme_stylebox_override("panel", Tema.caixa(Color(0.12, 0.14, 0.2, 0.9), 6, 2, Color(1, 1, 1, 0.3)))
+	moldura.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(moldura)
+	_tela_hud = _PreviaHud.new()
+	_tela_hud.editor = self
+	_tela_hud.clip_contents = true
+	moldura.add_child(_tela_hud)
+	var barra := HBoxContainer.new()
+	barra.add_theme_constant_override("separation", 12)
+	v.add_child(barra)
+	barra.add_child(Tema.rotulo("TAMANHO", 15, Tema.AMARELO))
+	_sl_tam = HSlider.new()
+	_sl_tam.min_value = 0.6
+	_sl_tam.max_value = 1.6
+	_sl_tam.step = 0.05
+	_sl_tam.custom_minimum_size = Vector2(180, 28)
+	_sl_tam.value_changed.connect(func(x: float) -> void:
+		if _edit_sel != "":
+			_edit_layout[_edit_sel].esc = x
+			_tela_hud.queue_redraw())
+	barra.add_child(_sl_tam)
+	barra.add_child(Tema.rotulo("TRANSPARÊNCIA", 15, Tema.AMARELO))
+	_sl_alfa = HSlider.new()
+	_sl_alfa.min_value = 0.2
+	_sl_alfa.max_value = 1.0
+	_sl_alfa.step = 0.05
+	_sl_alfa.custom_minimum_size = Vector2(180, 28)
+	_sl_alfa.value_changed.connect(func(x: float) -> void:
+		if _edit_sel != "":
+			_edit_layout[_edit_sel].alfa = x
+			_tela_hud.queue_redraw())
+	barra.add_child(_sl_alfa)
+	var restaurar := Tema.botao("RESTAURAR", "escuro", 16)
+	restaurar.pressed.connect(func() -> void:
+		Settings.hud_layout = {}
+		_salvar()
+		lobby.mostrar_toast("Layout padrão restaurado.")
+		escolher("hud"))
+	barra.add_child(restaurar)
+	var salvar := Tema.botao("SALVAR", "primario", 16)
+	salvar.pressed.connect(_salvar_hud)
+	barra.add_child(salvar)
+	_selecionar_botao("")
+
+func _selecionar_botao(nome: String) -> void:
+	_edit_sel = nome
+	var on := nome != ""
+	_sl_tam.editable = on
+	_sl_alfa.editable = on
+	if on:
+		_sl_tam.set_value_no_signal(float(_edit_layout[nome].get("esc", 1.0)))
+		_sl_alfa.set_value_no_signal(float(_edit_layout[nome].get("alfa", 1.0)))
+	_tela_hud.queue_redraw()
+
+func _salvar_hud() -> void:
+	var padrao := TouchControls.layout_padrao()
+	var out := {}
+	for nome in TouchControls.EDITAVEIS:
+		var b: Dictionary = _edit_layout[nome]
+		var mudou: bool = not (b.pos as Vector2).is_equal_approx(padrao[nome].pos) or absf(float(b.get("esc", 1.0)) - 1.0) > 0.01 or absf(float(b.get("alfa", 1.0)) - 1.0) > 0.01
+		if mudou:
+			out[nome] = {"pos": b.pos, "esc": float(b.get("esc", 1.0)), "alfa": float(b.get("alfa", 1.0))}
+	Settings.hud_layout = out
+	_salvar()
+	lobby.mostrar_toast("Layout do HUD salvo!")
+
+## Prévia da tela de jogo (proporção 16:9) com os botões arrastáveis.
+class _PreviaHud extends Control:
+	var editor
+	var _arrasta := ""
+	func _escala() -> float:
+		return minf(size.x / 1280.0, size.y / 720.0)
+	func _area() -> Rect2:
+		var k := _escala()
+		var t := Vector2(1280, 720) * k
+		return Rect2((size - t) * 0.5, t)
+	func _centro(b: Dictionary) -> Vector2:
+		var a := _area()
+		var an: Vector2 = b.anchor
+		return a.position + Vector2(an.x * a.size.x, an.y * a.size.y) + (b.pos as Vector2) * _escala()
+	func _draw() -> void:
+		var a := _area()
+		draw_rect(a, Color(0.25, 0.35, 0.3, 0.6))
+		var k := _escala()
+		# joystick fixo (referência)
+		draw_circle(a.position + Vector2(142, 720 - 171) * k, 92 * k, Color(1, 1, 1, 0.12))
+		for nome in TouchControls.EDITAVEIS:
+			var b: Dictionary = editor._edit_layout[nome]
+			var c := _centro(b)
+			var r: float = float(b.r) * float(b.get("esc", 1.0)) * k
+			var al: float = float(b.get("alfa", 1.0))
+			draw_circle(c, r, Color(0.55, 0.56, 0.58, 0.55 * al))
+			draw_arc(c, r, 0, TAU, 32, Tema.AMARELO if nome == editor._edit_sel else Color(1, 1, 1, 0.85 * al), 3.0 if nome == editor._edit_sel else 2.0)
+			Icones.desenhar(self, b.label, c, r * 0.62, Color(1, 1, 1, al))
+	func _gui_input(e: InputEvent) -> void:
+		var pos := Vector2.ZERO
+		var press := false
+		var solta := false
+		var move := false
+		if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
+			pos = e.position
+			press = e.pressed
+			solta = not e.pressed
+		elif e is InputEventScreenTouch:
+			pos = e.position
+			press = e.pressed
+			solta = not e.pressed
+		elif e is InputEventMouseMotion or e is InputEventScreenDrag:
+			pos = e.position
+			move = true
+		if press:
+			_arrasta = ""
+			for nome in TouchControls.EDITAVEIS:
+				var b: Dictionary = editor._edit_layout[nome]
+				if pos.distance_to(_centro(b)) <= float(b.r) * float(b.get("esc", 1.0)) * _escala() * 1.1:
+					_arrasta = nome
+			editor._selecionar_botao(_arrasta)
+		elif solta:
+			_arrasta = ""
+		elif move and _arrasta != "":
+			var b: Dictionary = editor._edit_layout[_arrasta]
+			var a := _area()
+			var an: Vector2 = b.anchor
+			var p := pos.clamp(a.position, a.end)
+			b.pos = (p - a.position - Vector2(an.x * a.size.x, an.y * a.size.y)) / _escala()
+			queue_redraw()
+		accept_event()

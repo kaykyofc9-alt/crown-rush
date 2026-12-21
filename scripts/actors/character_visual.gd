@@ -31,6 +31,15 @@ var _current_weapon_id := ""
 var skin := SKIN
 var estilo := ""
 
+# Ghost com esqueleto (jogador e bots): animação procedural em GhostRig
+var rig: GhostRig
+var lobby := false
+var vel_local := Vector3.ZERO
+var vel_y := 0.0
+var sliding := false
+var usando := ""
+var recarga := -1.0
+
 ## Corpo com proporções humanas (~1,8 m), montado em código. Cada segmento articulado
 ## (quadril, pernas, tronco, cabeça, braços) é UMA malha com cores por vértice, guardada em
 ## cache: 50 personagens custam ~7 chamadas de desenho cada.
@@ -46,6 +55,9 @@ func build(hoodie_color: Color, pants_color := Color(0.2, 0.42, 0.95), p_estilo 
 	hoodie = hoodie_color
 	pants = pants_color
 	estilo = p_estilo
+	if estilo.begins_with("ghost") and ResourceLoader.exists(GhostRig.CENA_JOGADOR):
+		_montar_rig()
+		return
 	var tons := [Color(0.94, 0.76, 0.6), Color(0.78, 0.57, 0.42), Color(0.55, 0.37, 0.25), Color(0.36, 0.24, 0.17)]
 	skin = tons[absi(hash(hoodie.to_html())) % tons.size()]
 	boots = Color(0.92, 0.92, 0.94)
@@ -81,6 +93,41 @@ func build(hoodie_color: Color, pants_color := Color(0.2, 0.42, 0.95), p_estilo 
 	_canopy = _make_canopy()
 	_canopy.visible = false
 	_root.add_child(_canopy)
+
+## Ghost de verdade (modelo do Tripo com esqueleto próprio). Bots usam a malha leve e
+## uma skin do catálogo; o jogador usa a skin equipada.
+func _montar_rig() -> void:
+	var bot := estilo == "ghost_bot"
+	var cor := hoodie
+	if bot:
+		var skins := Catalogo.da_categoria("skins")
+		var it: Dictionary = skins[absi(hash(hoodie.to_html())) % skins.size()]
+		cor = it.cor
+	var padrao := cor.is_equal_approx(Catalogo.cor_item("skin_ghost"))
+	rig = GhostRig.new()
+	add_child(rig)
+	rig.montar(bot, cor, padrao)
+	rig.lobby = lobby
+	_weapon_holder = Node3D.new()
+	add_child(_weapon_holder)
+	_crown = _make_crown()
+	_crown.scale = Vector3.ONE * 0.75
+	_crown.visible = false
+	add_child(_crown)
+	_canopy = _make_canopy()
+	_canopy.visible = false
+	add_child(_canopy)
+	_root = rig
+
+## Refaz o corpo com outras cores (skins no lobby).
+func rebuild(hoodie_color: Color, pants_color: Color, p_estilo := "") -> void:
+	for c in get_children():
+		c.queue_free()
+	_root = null
+	rig = null
+	_weapon_model = null
+	_current_weapon_id = ""
+	build(hoodie_color, pants_color, p_estilo)
 
 func _pivo(parent: Node3D, pos: Vector3, seg: String) -> Node3D:
 	var n := Node3D.new()
@@ -288,9 +335,13 @@ func set_weapon(data: WeaponData) -> void:
 		_weapon_model.queue_free()
 		_weapon_model = null
 	if data == null:
+		if rig:
+			rig.arma = -1
 		return
 	_weapon_model = WeaponModels.build(data)
 	_weapon_holder.add_child(_weapon_model)
+	if rig:
+		rig.arma = data.kind
 
 func set_crown(on: bool) -> void:
 	if _crown:
@@ -303,13 +354,45 @@ func muzzle_position() -> Vector3:
 
 func kick() -> void:
 	_recoil = 1.0
+	if rig:
+		rig.coice()
 
 func land() -> void:
 	_land_squash = 1.0
+	if rig:
+		rig.aterrissar()
+
+func emote(nome: String) -> void:
+	if rig:
+		rig.emote(nome)
+
+func _pose_rig(delta: float, speed: float, on_floor: bool, state: int, stance: int, pitch: float, aiming: bool, alive: bool) -> void:
+	rig.speed = speed
+	rig.vel_local = vel_local
+	rig.vel_y = vel_y
+	rig.on_floor = on_floor
+	rig.state = state
+	rig.stance = stance
+	rig.pitch = pitch
+	rig.aiming = aiming
+	rig.alive = alive
+	rig.sliding = sliding
+	rig.usando = usando
+	rig.recarga = recarga
+	rig.lobby = lobby
+	rig.atualizar(delta)
+	_weapon_holder.transform = rig.arma_global
+	_weapon_holder.visible = rig.arma_visivel
+	if _crown.visible:
+		_crown.transform = rig.G[GhostRig.HEAD] * Transform3D(Basis.from_scale(Vector3.ONE * 0.75), Vector3(0, 0.3, 0))
+	_canopy.visible = state == Actor.State.PARACHUTE and alive
 
 ## Pose procedural. state/stance usam os enums do Actor.
 func update_pose(delta: float, speed: float, on_floor: bool, state: int, stance: int, pitch: float, aiming: bool, has_gun: bool, alive: bool) -> void:
 	if _root == null:
+		return
+	if rig:
+		_pose_rig(delta, speed, on_floor, state, stance, pitch, aiming, alive)
 		return
 	_recoil = move_toward(_recoil, 0.0, delta * 8.0)
 	_land_squash = move_toward(_land_squash, 0.0, delta * 5.0)

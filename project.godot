@@ -4,6 +4,7 @@ config_version=5
 [application]
 
 config/name="Crown Rush"
+config/version="0.4.0"
 config/description="Battle royale cartoon. O último de pé leva a coroa."
 run/main_scene="res://scenes/main_menu.tscn"
 config/features=PackedStringArray("4.4", "Mobile")
@@ -13,6 +14,7 @@ config/icon="res://icon.svg"
 
 Settings="*res://scripts/autoload/settings.gd"
 Sfx="*res://scripts/autoload/sfx.gd"
+Perfil="*res://scripts/autoload/perfil.gd"
 
 [display]
 

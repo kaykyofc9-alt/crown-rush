@@ -3,3 +3,7 @@
 *.aab
 /build/
 /tests/output/
+
+# fontes grandes (Tripo e Mixamo): ficam só na máquina
+assets/ghost/ghost.fbx*
+assets/ghost/tripo_convert_*

@@ -11,6 +11,14 @@ extends Resource
 @export var aim_mult := 0.7
 @export var heal_mult := 0.5
 
+@export_group("Deslizar (agachar correndo)")
+@export var slide_time := 0.85
+## Multiplica a velocidade de corrida rápida no início do deslize.
+@export var slide_boost := 1.12
+## Velocidade no fim do deslize (m/s).
+@export var slide_end_speed := 2.5
+@export var slide_cooldown := 0.6
+
 @export_group("Aceleração (m/s²)")
 @export var ground_accel := 60.0
 @export var ground_decel := 80.0

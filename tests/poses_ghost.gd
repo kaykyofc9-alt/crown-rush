@@ -1,0 +1,103 @@
+extends Node3D
+## Fotos do Ghost (esqueleto próprio) em várias poses, em grade, para conferir deformação.
+## Uso: godot --path . res://tests/poses_ghost.tscn -- saida.png [frente|lado]
+const POSES := [
+	["lobby", {"lobby": true}],
+	["parado arma", {"arma": "faisca_ar"}],
+	["mirando", {"arma": "faisca_ar", "aiming": true, "pitch": 0.25}],
+	["andando", {"arma": "faisca_ar", "speed": 2.5, "fase": 0.2}],
+	["correndo", {"speed": 7.8, "arma": "faisca_ar", "fase": 0.3}],
+	["agachado", {"arma": "faisca_ar", "stance": 1}],
+	["deitado", {"arma": "faisca_ar", "stance": 2}],
+	["deslizando", {"arma": "faisca_ar", "sliding": true, "speed": 6.0}],
+	["pulando", {"arma": "vespa_smg", "on_floor": false, "vel_y": 6.0}],
+	["queda livre", {"state": 1}],
+	["paraquedas", {"state": 2}],
+	["recarga", {"arma": "faisca_ar", "recarga": 0.35}],
+	["pistola", {"arma": "rojao", "aiming": true}],
+	["picareta", {"arma": "martelo"}],
+	["curando", {"usando": "heal"}],
+	["morto", {"alive": false}],
+]
+func _ready() -> void:
+	var args := OS.get_cmdline_user_args()
+	var out: String = args[0]
+	var lado := args.size() > 1 and args[1] == "lado"
+	var parte := int(args[2]) if args.size() > 2 else -1
+	var env := WorldEnvironment.new()
+	env.environment = Environment.new()
+	env.environment.background_mode = Environment.BG_COLOR
+	env.environment.background_color = Color(0.55, 0.62, 0.7)
+	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.environment.ambient_light_color = Color(0.75, 0.75, 0.82)
+	env.environment.ambient_light_energy = 0.7
+	add_child(env)
+	var sol := DirectionalLight3D.new()
+	sol.rotation_degrees = Vector3(-35, 25, 0)
+	add_child(sol)
+	var chao := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(40, 40)
+	chao.mesh = pm
+	add_child(chao)
+	var armas := {}
+	for f in ["faisca_ar", "vespa_smg", "rojao", "martelo"]:
+		armas[f] = load("res://resources/weapons/%s.tres" % f)
+	var vis: Array[CharacterVisual] = []
+	var lista := []
+	for i in POSES.size():
+		if parte < 0 or i / 4 == parte:
+			lista.append(i)
+	var poses := []
+	for i in lista:
+		poses.append(POSES[i])
+	for i in poses.size():
+		var cv := CharacterVisual.new()
+		cv.lobby = poses[i][1].get("lobby", false)
+		add_child(cv)
+		cv.position = Vector3((i % 8) * 1.6, 0, -(i / 8) * 2.6) if parte < 0 else Vector3(i * 1.55, 0, 0)
+		cv.rotation.y = -PI * 0.5 if lado else 0.0
+		var bots := args.size() > 3 and args[3] == "bots"
+		cv.build(Color.from_hsv(i * 0.13, 0.8, 0.8) if bots else Color(0.42, 0.18, 0.62), Color.WHITE, "ghost_bot" if bots else "ghost")
+		var p: Dictionary = poses[i][1]
+		if p.has("arma"):
+			cv.set_weapon(armas[p.arma])
+		var l := Label3D.new()
+		l.text = poses[i][0]
+		l.font_size = 48
+		l.position = cv.position + Vector3(0, 2.05, 0)
+		add_child(l)
+		vis.append(cv)
+	for passo in 90:
+		for i in vis.size():
+			var p: Dictionary = poses[i][1]
+			var cv := vis[i]
+			var sp: float = p.get("speed", 0.0)
+			cv.vel_local = Vector3(0, 0, sp)
+			cv.vel_y = p.get("vel_y", 0.0)
+			cv.sliding = p.get("sliding", false)
+			cv.usando = p.get("usando", "")
+			cv.recarga = p.get("recarga", -1.0)
+			if cv.rig and p.has("fase"):
+				cv.rig._fase = p.fase - 0.01
+			cv.update_pose(1.0 / 60.0, sp, p.get("on_floor", true), p.get("state", 3), p.get("stance", 0), p.get("pitch", 0.0), p.get("aiming", false), p.has("arma"), p.get("alive", true))
+		await get_tree().process_frame
+	var cam := Camera3D.new()
+	if parte < 0:
+		cam.position = Vector3(5.6, 2.2, 7.2)
+		cam.fov = 52
+		add_child(cam)
+		cam.look_at(Vector3(5.6, 0.2, -1.3))
+	else:
+		cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+		cam.size = 2.6
+		var cx := 1.55 * 1.5
+		var d := Vector3(4, 1.6, 6).normalized() if not lado else Vector3(0, 0.3, 6).normalized()
+		add_child(cam)
+		cam.position = Vector3(cx, 0.95, 0) + d * 8.0
+		cam.look_at(Vector3(cx, 0.95, 0))
+	for k in 3:
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(out)
+	get_tree().quit()

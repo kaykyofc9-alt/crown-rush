@@ -79,9 +79,15 @@ func _process(delta: float) -> void:
 		if touch.pressed("shoulder"):
 			rig.shoulder = -rig.shoulder
 		inp.dive = inp.move.y > 0.8
+		if touch.pressed("slot_m") or touch.pressed("hot0"):
+			inp.switch_to = -1
 		for i in 3:
-			if touch.pressed("slot%d" % i):
+			if touch.pressed("hot%d" % (i + 1)):
 				inp.switch_to = i
+		if touch.pressed("hot4"):
+			inp.heal_pressed = true
+		if touch.pressed("hot5"):
+			actor.start_use("shield")
 		inp.aim = _aim_toggle
 	else:
 		look = _mouse_look
@@ -117,12 +123,12 @@ func _process(delta: float) -> void:
 			inp.switch_to = -1
 
 	# Sensibilidade (geral e na mira) + curva de aceleração.
-	var sens := Settings.sensitivity * (Settings.aim_sensitivity if actor.aiming else 1.0)
+	var sens := Settings.sensitivity * (Settings.sens_mira(rig.zoom) if actor.aiming else (Settings.sens_livre if actor.state != Actor.State.GROUND else 1.0))
 	if actor.aiming:
 		sens /= maxf(rig.zoom, 1.0) * 0.6 + 0.4
 	var dx := accel_curve(look.x) * LOOK_DEG_PER_PIXEL * sens
 	var dy := accel_curve(look.y) * LOOK_DEG_PER_PIXEL * sens * 0.85
-	if touch_mode and Settings.aim_assist > 0.0:
+	if touch_mode and Settings.mira_assistida and Settings.aim_assist > 0.0:
 		var t := _assist_target()
 		if t != null:
 			# Desacelera o giro em cima do alvo e puxa de leve quando atira.
@@ -166,4 +172,4 @@ func _pull_toward(t: Actor, delta: float) -> void:
 	var to := t.global_position + Vector3.UP * 1.1 - rig.camera.global_position
 	var want_yaw := atan2(-to.x, -to.z)
 	var diff := wrapf(want_yaw - rig.yaw, -PI, PI)
-	rig.yaw += clampf(diff, -1.0, 1.0) * delta * 2.5 * Settings.aim_assist
+	rig.yaw += clampf(diff, -1.0, 1.0) * delta * 2.5 * Settings.aim_assist * (1.0 if Settings.mira_assistida else 0.0)

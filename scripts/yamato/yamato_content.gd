@@ -27,7 +27,7 @@ func setup(p_map: YamatoMap, p_quality: int) -> void:
 	vegetacao = YamatoVegetacao.new()
 	vegetacao.name = "Vegetacao"
 	add_child(vegetacao)
-	vegetacao.setup(DIR, quality, construcoes.decor)
+	vegetacao.setup(DIR, Settings.qualidade_vegetacao(), construcoes.decor)
 
 func is_water(x: float, z: float) -> bool:
 	var c := L.px(L.LAKE_PX)

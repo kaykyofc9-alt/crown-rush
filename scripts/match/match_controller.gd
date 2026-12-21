@@ -114,7 +114,7 @@ func _build_environment() -> Array:
 	sun.rotation_degrees = Vector3(-52, 38, 0)
 	sun.light_color = Color(1.0, 0.96, 0.88)
 	sun.light_energy = 1.0
-	sun.shadow_enabled = Settings.quality >= 1
+	sun.shadow_enabled = Settings.quality >= 1 and Settings.sombras
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if Settings.quality < 2 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_max_distance = 40.0 if Settings.quality < 2 else 60.0
 	sun.shadow_blur = 0.0
@@ -391,7 +391,7 @@ func spawn_tracer(from: Vector3, to: Vector3, color: Color) -> void:
 		effects.tracer(from, to, color)
 
 func spawn_impact(pos: Vector3, _normal: Vector3) -> void:
-	if pos.distance_squared_to(rig.camera.global_position) < 80.0 * 80.0:
+	if Settings.efeitos and pos.distance_squared_to(rig.camera.global_position) < 80.0 * 80.0:
 		effects.impact(pos)
 
 func spawn_projectile(shooter: Actor, d: WeaponData, from: Vector3, dir: Vector3) -> void:
@@ -405,10 +405,14 @@ func on_player_fired(d: WeaponData) -> void:
 	hud.on_fired()
 
 func _on_player_dealt(target: Actor, amount: float, headshot: bool, point: Vector3, shield_broke: bool) -> void:
-	effects.damage_number(point, amount, headshot, target.shield > 0.0)
+	if Settings.exibir_dano:
+		effects.damage_number(point, amount, headshot, target.shield > 0.0)
 	hud.hit_marker(headshot, not target.alive)
 	if not target.alive:
 		Sfx.play("kill", -2.0)
+		if Settings.efeitos_abate:
+			hud.efeito_abate()
+		Settings.vibrar(60)
 	elif shield_broke:
 		Sfx.play("shield_break", -2.0)
 	elif headshot:

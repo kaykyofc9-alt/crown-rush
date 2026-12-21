@@ -18,6 +18,30 @@ var aim_assist := 0.6         # 0 a 1 (só no toque)
 var show_fps := false
 var master_volume := 0.8
 var force_touch := false      # mostra controles de toque também no PC
+# geral
+var mira_assistida := true
+var vibracao := true
+var exibir_dano := true
+var efeitos_abate := true
+var notificacoes := true
+# sensibilidade por mira (multiplicam a sensibilidade geral)
+var sens_ponto := 0.8         # mira sem zoom / ponto vermelho
+var sens_2x := 0.6
+var sens_4x := 0.45
+var sens_sniper := 0.3
+var sens_livre := 1.0         # olho livre / câmera do avião
+# gráficos
+var sombras := true
+var antialias := false
+var distancia := 1.0          # 0,6 a 1,0: alcance de visão
+var vegetacao := -1           # -1 = segue a qualidade; 0..3
+var efeitos := true           # partículas e brilhos extras
+# som
+var vol_musica := 0.7
+var vol_efeitos := 1.0
+var vol_ui := 0.8
+# HUD de toque: nome do botão -> {"pos": Vector2, "esc": float, "alfa": float}
+var hud_layout := {}
 
 func _ready() -> void:
 	_register_inputs()
@@ -43,6 +67,26 @@ func load_settings() -> void:
 	aim_assist = float(cfg.get_value("controls", "aim_assist", aim_assist))
 	force_touch = bool(cfg.get_value("controls", "force_touch", force_touch))
 	master_volume = float(cfg.get_value("audio", "master_volume", master_volume))
+	for k in _EXTRAS:
+		set(k, cfg.get_value("extra", k, get(k)))
+
+const _EXTRAS := ["mira_assistida", "vibracao", "exibir_dano", "efeitos_abate", "notificacoes",
+	"sens_ponto", "sens_2x", "sens_4x", "sens_sniper", "sens_livre", "sombras", "antialias",
+	"distancia", "vegetacao", "efeitos", "vol_musica", "vol_efeitos", "vol_ui", "hud_layout"]
+
+## Sensibilidade ao mirar conforme o zoom da arma.
+func sens_mira(zoom: float) -> float:
+	if zoom >= 6.0:
+		return sens_sniper
+	if zoom >= 3.0:
+		return sens_4x
+	if zoom >= 1.6:
+		return sens_2x
+	return sens_ponto
+
+## Qualidade efetiva da vegetação (0..3).
+func qualidade_vegetacao() -> int:
+	return quality if vegetacao < 0 else vegetacao
 
 func save_settings() -> void:
 	var cfg := ConfigFile.new()
@@ -56,6 +100,8 @@ func save_settings() -> void:
 	cfg.set_value("controls", "aim_assist", aim_assist)
 	cfg.set_value("controls", "force_touch", force_touch)
 	cfg.set_value("audio", "master_volume", master_volume)
+	for k in _EXTRAS:
+		cfg.set_value("extra", k, get(k))
 	cfg.save(PATH)
 
 func apply() -> void:
@@ -64,9 +110,27 @@ func apply() -> void:
 	vp.scaling_3d_scale = clampf(render_scale, 0.5, 1.0)
 	# No renderizador Mobile do Godot 4.4 o FSR não está disponível: usa bilinear.
 	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
-	vp.msaa_3d = Viewport.MSAA_2X if quality >= 3 else Viewport.MSAA_DISABLED
+	vp.msaa_3d = Viewport.MSAA_2X if (quality >= 3 or antialias) else Viewport.MSAA_DISABLED
+	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if antialias and quality < 3 else Viewport.SCREEN_SPACE_AA_DISABLED
+	_garantir_barramentos()
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(master_volume, 0.001)))
+	for b in [["Musica", vol_musica], ["Efeitos", vol_efeitos], ["Interface", vol_ui]]:
+		var i := AudioServer.get_bus_index(b[0])
+		AudioServer.set_bus_volume_db(i, linear_to_db(maxf(float(b[1]), 0.001)))
 	changed.emit()
+
+## Barramentos de áudio separados (música, efeitos, interface), criados em código.
+func _garantir_barramentos() -> void:
+	for nome in ["Musica", "Efeitos", "Interface"]:
+		if AudioServer.get_bus_index(nome) == -1:
+			AudioServer.add_bus()
+			var i := AudioServer.bus_count - 1
+			AudioServer.set_bus_name(i, nome)
+			AudioServer.set_bus_send(i, "Master")
+
+func vibrar(ms: int) -> void:
+	if vibracao and OS.has_feature("mobile"):
+		Input.vibrate_handheld(ms)
 
 func _add_key(action: String, keys: Array) -> void:
 	if not InputMap.has_action(action):

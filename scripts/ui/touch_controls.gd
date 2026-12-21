@@ -15,7 +15,6 @@ var _joy_center := Vector2.ZERO
 var _joy_pos := Vector2.ZERO
 var _look_fingers := {}     # índice -> última posição
 var _look_accum := Vector2.ZERO
-var _crouch_hold := -1.0
 var context_swap := ""      # texto do botão Trocar (vazio = escondido)
 var in_ship := false
 var sprint_lock := false     # botão CORRER: corrida travada (anda para frente sozinho)
@@ -25,22 +24,41 @@ func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	font = ThemeDB.fallback_font
-	# Posições em pixels de uma tela 1280×720, a partir do canto indicado (anchor).
-	_add("fire", Vector2(-170, -230), 78, "FOGO", Vector2(1, 1))
-	_add("fire_left", Vector2(150, -380), 56, "FOGO", Vector2(0, 1))
-	_add("aim", Vector2(-330, -360), 46, "MIRA", Vector2(1, 1))
-	_add("jump", Vector2(-90, -95), 52, "PULO", Vector2(1, 1))
-	_add("crouch", Vector2(-215, -80), 44, "AGACH", Vector2(1, 1))
-	_add("reload", Vector2(-300, -195), 38, "REC", Vector2(1, 1))
-	_add("heal", Vector2(-470, -95), 38, "CURA", Vector2(1, 1))
-	_add("weapon", Vector2(-80, -360), 38, "ARMA", Vector2(1, 1))
-	_add("shoulder", Vector2(-75, 190), 30, "OMBRO", Vector2(1, 0))
-	_add("swap", Vector2(-470, -250), 44, "TROCAR", Vector2(1, 1))
-	_add("eject", Vector2(-170, -230), 90, "SALTAR", Vector2(1, 1))
-	_add("sprint", Vector2(330, -330), 42, "CORRER", Vector2(0, 1))
+	_buttons = layout_padrao()
+	# ajustes do editor de HUD (Configurações > HUD): posição, tamanho e transparência
+	for nome in Settings.hud_layout:
+		if _buttons.has(nome):
+			var o: Dictionary = Settings.hud_layout[nome]
+			_buttons[nome].pos = o.get("pos", _buttons[nome].pos)
+			_buttons[nome].r = float(_buttons[nome].r) * float(o.get("esc", 1.0))
+			_buttons[nome].alfa = float(o.get("alfa", 1.0))
 
-func _add(name: String, pos: Vector2, r: float, label: String, anchor: Vector2) -> void:
-	_buttons[name] = {"pos": pos, "r": r, "label": label, "anchor": anchor}
+## Botões que o jogador pode mover no editor de HUD.
+const EDITAVEIS := ["sprint", "fire", "aim", "weapon", "crouch", "jump", "reload", "slot_m", "prone", "shoulder"]
+
+## Posições em pixels de uma tela 1280×720, a partir do canto indicado (anchor).
+## Layout: joystick fixo à esquerda com CORRER acima; ações em arco à direita;
+## barra de itens embaixo no centro (tocar = equipar/usar).
+static func layout_padrao() -> Dictionary:
+	var d := {}
+	var add := func(name: String, pos: Vector2, r: float, label: String, anchor: Vector2) -> void:
+		d[name] = {"pos": pos, "r": r, "label": label, "anchor": anchor, "alfa": 1.0}
+	add.call("sprint", Vector2(115, -318), 44, "correr", Vector2(0, 1))
+	add.call("fire", Vector2(-174, -186), 64, "fogo", Vector2(1, 1))
+	add.call("aim", Vector2(-258, -278), 38, "mira", Vector2(1, 1))
+	add.call("weapon", Vector2(-272, -362), 30, "trocar", Vector2(1, 1))
+	add.call("crouch", Vector2(-60, -278), 42, "agachar", Vector2(1, 1))
+	add.call("jump", Vector2(-52, -172), 40, "pular", Vector2(1, 1))
+	add.call("reload", Vector2(-308, -171), 36, "recarregar", Vector2(1, 1))
+	add.call("slot_m", Vector2(-258, -78), 40, "picareta", Vector2(1, 1))
+	add.call("prone", Vector2(-70, -69), 40, "deitar", Vector2(1, 1))
+	add.call("shoulder", Vector2(-260, 190), 23, "ombro", Vector2(1, 0))
+	add.call("swap", Vector2(0, -175), 40, "TROCAR", Vector2(0.5, 1))
+	add.call("eject", Vector2(-174, -186), 80, "SALTAR", Vector2(1, 1))
+	# barra de itens (6 casas de 76 px, centrada)
+	for i in 6:
+		add.call("hot%d" % i, Vector2(-200 + i * 80, -58), 38, "", Vector2(0.5, 1))
+	return d
 
 func _btn_center(b: Dictionary) -> Vector2:
 	var s := get_viewport_rect().size
@@ -82,11 +100,10 @@ func _input(event: InputEvent) -> void:
 					sprint_lock = not sprint_lock
 				if key == "fire":
 					_look_fingers[event.index] = p
-				if key == "crouch":
-					_crouch_hold = 0.0
 			elif p.x < get_viewport_rect().size.x * 0.42 and _joy_finger == -1:
 				_joy_finger = event.index
-				_joy_center = p
+				# joystick fixo: o centro é a base desenhada (o dedo pode começar fora dela)
+				_joy_center = _joy_base()
 				_joy_pos = p
 			else:
 				_look_fingers[event.index] = p
@@ -105,27 +122,17 @@ func _release(index: int) -> void:
 	_look_fingers.erase(index)
 	for k in _down.keys():
 		if _down[k] == index:
-			if k == "crouch" and _crouch_hold >= 0.0 and _crouch_hold < 0.4:
-				_pressed_pulse["crouch_tap"] = true
 			_down.erase(k)
-			_crouch_hold = -1.0
 
-func _process(delta: float) -> void:
-	if _crouch_hold >= 0.0:
-		_crouch_hold += delta
-		if _crouch_hold >= 0.4:
-			# Segurar AGACH por 0,4 s = deitar.
-			_pressed_pulse["prone_hold"] = true
-			_crouch_hold = -1.0
+func _process(_delta: float) -> void:
 	queue_redraw()
+
+func _joy_base() -> Vector2:
+	return Vector2(142, get_viewport_rect().size.y / _scale - 171) * _scale
 
 ## Consumo pelo PlayerController -------------------------------------------
 func pressed(name: String) -> bool:
 	var key := name
-	if name == "crouch":
-		key = "crouch_tap"
-	elif name == "prone":
-		key = "prone_hold"
 	if _pressed_pulse.get(key, false):
 		_pressed_pulse.erase(key)
 		return true
@@ -142,7 +149,7 @@ func take_look() -> Vector2:
 func move_vector() -> Vector2:
 	if _joy_finger == -1:
 		return Vector2(0, 1) if sprint_lock else Vector2.ZERO
-	var r := 80.0 * _scale
+	var r := 70.0 * _scale
 	var d := (_joy_pos - _joy_center) / r
 	if d.length() > 1.0:
 		d = d.normalized()
@@ -157,37 +164,47 @@ func sprint_active() -> bool:
 		return true
 	if _joy_finger == -1:
 		return false
-	return (_joy_pos - _joy_center).length() > 76.0 * _scale and (_joy_pos - _joy_center).y < 0.0
+	return (_joy_pos - _joy_center).length() > 120.0 * _scale and (_joy_pos - _joy_center).y < 0.0
 
 func _draw() -> void:
 	_scale = get_viewport_rect().size.y / REF_H
-	var white := Color(1, 1, 1, 0.55)
-	if _joy_finger != -1:
-		draw_circle(_joy_center, 80.0 * _scale, Color(0, 0, 0, 0.18))
-		draw_arc(_joy_center, 80.0 * _scale, 0, TAU, 40, white, 3.0)
-		var knob := _joy_center + (_joy_pos - _joy_center).limit_length(80.0 * _scale)
-		draw_circle(knob, 34.0 * _scale, Color(1, 1, 1, 0.5))
-		if sprint_active():
-			draw_string(font, _joy_center + Vector2(-40, -100) * _scale, "CORRER", HORIZONTAL_ALIGNMENT_LEFT, -1, int(22 * _scale), Color(1, 0.85, 0.3))
-	else:
-		var hint := Vector2(200, get_viewport_rect().size.y / _scale - 200) * _scale
-		draw_arc(hint, 80.0 * _scale, 0, TAU, 40, Color(1, 1, 1, 0.22), 2.0)
+	var k := _scale
+	if not in_ship:
+		# joystick fixo
+		var base := _joy_base()
+		draw_circle(base, 92 * k, Color(1, 1, 1, 0.16))
+		draw_arc(base, 92 * k, 0, TAU, 48, Color(1, 1, 1, 0.55), 4 * k)
+		for i in 4:
+			var d := Vector2.UP.rotated(TAU * i / 4.0)
+			var t := base + d * 75 * k
+			var sd := Vector2(-d.y, d.x)
+			draw_colored_polygon(PackedVector2Array([t + d * 8 * k, t + sd * 8 * k, t - sd * 8 * k]), Color(1, 1, 1, 0.7))
+		var knob := base
+		if _joy_finger != -1:
+			knob = base + (_joy_pos - _joy_center).limit_length(70.0 * k)
+		draw_circle(knob, 38 * k, Color(1, 1, 1, 0.75))
+		draw_arc(knob, 38 * k, 0, TAU, 32, Color(0.6, 0.6, 0.62, 0.8), 2 * k)
 	for name in _buttons:
-		if not _is_visible(name):
+		if not _is_visible(name) or name.begins_with("hot"):
 			continue
 		var b: Dictionary = _buttons[name]
 		var c := _btn_center(b)
-		var r: float = b.r * _scale
-		var key: String = "fire" if name == "fire_left" else name
-		var active: bool = _down.has(key) or (name == "sprint" and sprint_lock)
-		var fill := Color(1, 0.55, 0.17, 0.55) if name in ["fire", "fire_left", "eject"] else Color(0.1, 0.1, 0.2, 0.35)
+		var r: float = b.r * k
+		var active: bool = _down.has(name) or (name == "sprint" and sprint_lock)
+		var fill := Color(0.55, 0.56, 0.58, 0.55)
+		if name == "eject":
+			fill = Color(1, 0.55, 0.17, 0.75)
 		if active:
-			fill = fill.lightened(0.35)
+			fill = Color(1, 0.75, 0.3, 0.7)
+		var alfa: float = b.get("alfa", 1.0)
+		fill.a *= alfa
 		draw_circle(c, r, fill)
-		draw_arc(c, r, 0, TAU, 36, white, 2.5)
-		var label: String = b.label
-		if name == "swap":
-			label = context_swap
-		var fs := int(clampf(r * 0.42, 12, 30))
-		var w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-		draw_string(font, c + Vector2(-w * 0.5, fs * 0.35), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
+		draw_arc(c, r, 0, TAU, 40, Color(1, 1, 1, 0.85 * alfa), 3 * k)
+		draw_arc(c, r - 4 * k, 0, TAU, 40, Color(0, 0, 0, 0.12), 1.5 * k)
+		if name == "swap" or name == "eject":
+			var label: String = context_swap if name == "swap" else b.label
+			var fs := int(clampf(r * 0.38, 12, 30))
+			var w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+			draw_string(font, c + Vector2(-w * 0.5, fs * 0.35), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
+		else:
+			Icones.desenhar(self, b.label, c, r * 0.62, Color(1, 1, 1, alfa))

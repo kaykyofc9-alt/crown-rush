@@ -27,8 +27,10 @@ func _ready() -> void:
 	_streams["ui"] = _tone(1000.0, 0.04, 0.3)
 	_streams["kill"] = _tone(660.0, 0.3, 0.45, 990.0)
 	_streams["heal"] = _tone(520.0, 0.35, 0.3, 880.0)
+	Settings._garantir_barramentos()
 	for i in 10:
 		var p := AudioStreamPlayer.new()
+		p.bus = "Efeitos"
 		add_child(p)
 		_players_2d.append(p)
 	for i in 14:
@@ -36,6 +38,7 @@ func _ready() -> void:
 		p3.max_distance = 140.0
 		p3.unit_size = 8.0
 		p3.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+		p3.bus = "Efeitos"
 		add_child(p3)
 		_players_3d.append(p3)
 
