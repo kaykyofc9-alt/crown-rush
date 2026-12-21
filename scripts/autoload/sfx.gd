@@ -496,7 +496,8 @@ func _laco(s: PackedFloat32Array, cruz: int) -> AudioStreamWAV:
 	var w := _make(out)
 	w.loop_mode = AudioStreamWAV.LOOP_FORWARD
 	w.loop_begin = 0
-	w.loop_end = n
+	# folga de 64 samples: com pitch acima de 1 o mixer lê à frente do fim do laço
+	w.loop_end = n - 64
 	return w
 
 ## Vento da queda livre: rajadas graves e um assobio que oscila.

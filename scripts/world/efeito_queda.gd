@@ -7,14 +7,14 @@ extends Node3D
 ##  - vento (som em laço) que aumenta com a velocidade e tecido tremulando no paraquedas.
 
 const LINHAS := 28
-const RASTRO_PONTOS := 22
-const NUVENS := 16
+const RASTRO_PONTOS := 34
+const NUVENS := 10
 
 var arena: Node
 var _linhas: Array[MeshInstance3D] = []
 var _linha_vida: Array[float] = []
-var _rastro: MeshInstance3D
-var _rastro_im: ImmediateMesh
+var _rastro: MultiMeshInstance3D
+var _rastro_mm: MultiMesh
 var _pontos_e: Array[Vector3] = []
 var _pontos_d: Array[Vector3] = []
 var _rastro_t := 0.0
@@ -48,17 +48,41 @@ func setup(p_arena: Node) -> void:
 		add_child(m)
 		_linhas.append(m)
 		_linha_vida.append(0.0)
-	# rastro das mãos
-	_rastro_im = ImmediateMesh.new()
-	_rastro = MeshInstance3D.new()
-	_rastro.mesh = _rastro_im
+	# rastro das mãos: MultiMesh de tamanho FIXO com bolinhas viradas para a câmera.
+	# (Antes era uma ImmediateMesh refeita todo quadro; no mergulho a câmera fica alinhada
+	# com a queda e a largura do rastro dava divisão por zero -> vértices NaN, que derrubam
+	# a GPU de vários celulares. Este formato nunca gera geometria nova nem NaN.)
+	var dot := QuadMesh.new()
+	dot.size = Vector2(1, 1)
+	var g0 := Gradient.new()
+	g0.set_color(0, Color(1, 1, 1, 1))
+	g0.set_color(1, Color(1, 1, 1, 0))
+	var t0 := GradientTexture2D.new()
+	t0.gradient = g0
+	t0.fill = GradientTexture2D.FILL_RADIAL
+	t0.fill_from = Vector2(0.5, 0.5)
+	t0.fill_to = Vector2(0.5, 0.0)
+	t0.width = 32
+	t0.height = 32
 	var rm := StandardMaterial3D.new()
 	rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	rm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	rm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	rm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	rm.billboard_keep_scale = true
 	rm.vertex_color_use_as_albedo = true
-	_rastro.material_override = rm
+	rm.albedo_texture = t0
+	dot.material = rm
+	_rastro_mm = MultiMesh.new()
+	_rastro_mm.transform_format = MultiMesh.TRANSFORM_3D
+	_rastro_mm.use_colors = true
+	_rastro_mm.mesh = dot
+	_rastro_mm.instance_count = RASTRO_PONTOS * 2
+	_rastro_mm.visible_instance_count = 0
+	_rastro = MultiMeshInstance3D.new()
+	_rastro.multimesh = _rastro_mm
 	_rastro.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_rastro.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	_rastro.custom_aabb = AABB(Vector3(-1.0e5, -1.0e5, -1.0e5), Vector3(2.0e5, 2.0e5, 2.0e5))
 	add_child(_rastro)
 	# nuvens: tufos redondos (textura radial suave), viradas para a câmera
 	var g := Gradient.new()
@@ -105,8 +129,9 @@ func ao_saltar(pos: Vector3, chao: float) -> void:
 		var a := _rng.randf() * TAU
 		var r := sqrt(_rng.randf()) * 70.0
 		m.global_position = Vector3(pos.x + cos(a) * r, _camada_y + _rng.randf_range(-12.0, 12.0), pos.z + sin(a) * r)
-		var s := _rng.randf_range(16.0, 34.0)
+		var s := _rng.randf_range(14.0, 26.0)
 		m.scale = Vector3(s, s * 0.6, 1)
+		m.transparency = 0.0
 		m.visible = true
 	_pontos_e.clear()
 	_pontos_d.clear()
@@ -118,12 +143,19 @@ func _process(delta: float) -> void:
 	var vel := p.velocity.length() if no_ar else 0.0
 	var forca := clampf((vel - 8.0) / 30.0, 0.0, 1.0) if p.state == Actor.State.SKYDIVE else 0.0
 	_vento(delta, cam, forca, p)
-	_atualizar_rastro(delta, p, p.state == Actor.State.SKYDIVE and p.alive)
+	_atualizar_rastro(delta, p, p.state == Actor.State.SKYDIVE and p.alive, forca)
 	_sons(p, vel, no_ar)
-	# nuvens somem quando o jogador já pousou e está longe da camada
-	if not no_ar and p.state != Actor.State.IN_SHIP:
-		for m in _nuvens:
+	# nuvens somem quando o jogador já pousou; e somem ao chegar perto da câmera (atravessar
+	# um quad transparente do tamanho da tela pesa muito na GPU do celular)
+	var cpos := cam.global_position
+	for m in _nuvens:
+		if not no_ar and p.state != Actor.State.IN_SHIP:
 			m.visible = false
+		elif m.visible or m.transparency < 1.0:
+			var d := m.global_position.distance_to(cpos)
+			var raio := m.scale.x * 0.6
+			m.transparency = clampf(1.0 - (d - raio) / 25.0, 0.0, 1.0)
+			m.visible = m.transparency < 0.99
 	# câmera: campo de visão abre com a velocidade e treme de leve no mergulho
 	if p.state == Actor.State.SKYDIVE and p.alive:
 		arena.rig.shake = maxf(arena.rig.shake, p.mergulho * 0.12)
@@ -146,43 +178,46 @@ func _vento(delta: float, cam: Camera3D, forca: float, p: Actor) -> void:
 		var t := _linha_vida[i]
 		m.transparency = 1.0 - clampf(t * 5.0, 0.0, 1.0) * (0.3 + forca * 0.7)
 
-func _atualizar_rastro(delta: float, p: Actor, ativo: bool) -> void:
+## Trilha de vapor nas mãos (como a condensação que sai das pontas em alta velocidade):
+## fina, branca levemente azulada, bem transparente e mais forte só quando a queda acelera.
+func _atualizar_rastro(delta: float, p: Actor, ativo: bool, forca: float) -> void:
 	_rastro_t -= delta
 	if _rastro_t <= 0.0:
-		_rastro_t = 0.04
+		_rastro_t = 0.02
 		if ativo:
 			var xf := p.visual.global_transform
 			# mãos abertas: ~0,8 m para cada lado do corpo (mais juntas no mergulho)
-			var lado := lerpf(0.85, 0.3, p.mergulho)
-			_pontos_e.push_front(xf * Vector3(lado, 0.95, 0.1))
-			_pontos_d.push_front(xf * Vector3(-lado, 0.95, 0.1))
+			var lado := lerpf(0.85, 0.3, clampf(p.mergulho, 0.0, 1.0))
+			var pe := xf * Vector3(lado, 0.95, 0.1)
+			var pd := xf * Vector3(-lado, 0.95, 0.1)
+			if pe.is_finite() and pd.is_finite():
+				_pontos_e.push_front(pe)
+				_pontos_d.push_front(pd)
 		elif not _pontos_e.is_empty():
 			_pontos_e.pop_back()
 			_pontos_d.pop_back()
 		while _pontos_e.size() > RASTRO_PONTOS:
 			_pontos_e.pop_back()
 			_pontos_d.pop_back()
-	_rastro_im.clear_surfaces()
-	if _pontos_e.size() < 2:
+	var n := _pontos_e.size()
+	if n < 2:
+		_rastro_mm.visible_instance_count = 0
 		return
-	var cor: Color = p.visual.hoodie.lightened(0.35)
-	var cam_pos: Vector3 = arena.rig.camera.global_position
+	var alfa := 0.16 + 0.3 * forca   # quase invisível devagar, nítido só no mergulho
+	var idx := 0
 	for lista in [_pontos_e, _pontos_d]:
-		_rastro_im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
-		var n: int = lista.size()
 		for i in n:
 			var pt: Vector3 = lista[i]
-			var prox: Vector3 = lista[mini(i + 1, n - 1)] if i < n - 1 else pt + (pt - lista[i - 1])
-			var dir := (prox - pt).normalized()
-			var lateral := dir.cross((cam_pos - pt).normalized()).normalized()
+			if not pt.is_finite():
+				continue
 			var k := 1.0 - float(i) / float(n)
-			var larg := 0.2 * k + 0.03
-			var c := Color(cor.r, cor.g, cor.b, 0.8 * k)
-			_rastro_im.surface_set_color(c)
-			_rastro_im.surface_add_vertex(pt + lateral * larg)
-			_rastro_im.surface_set_color(c)
-			_rastro_im.surface_add_vertex(pt - lateral * larg)
-		_rastro_im.surface_end()
+			# começa fino na mão, abre um pouco e se dissipa (vapor espalhando)
+			var larg := 0.05 + 0.07 * (1.0 - k)
+			var a := alfa * k * minf(float(i) / 3.0, 1.0)
+			_rastro_mm.set_instance_transform(idx, Transform3D(Basis.from_scale(Vector3(larg, larg, larg)), pt))
+			_rastro_mm.set_instance_color(idx, Color(0.92, 0.96, 1.0, a))
+			idx += 1
+	_rastro_mm.visible_instance_count = idx
 
 func _sons(p: Actor, vel: float, no_ar: bool) -> void:
 	var vento: AudioStream = Sfx.stream("vento")

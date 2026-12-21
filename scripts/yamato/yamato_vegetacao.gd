@@ -132,9 +132,16 @@ func update_streaming(cam: Vector3, high: bool) -> void:
 	for c in _ativas.keys():
 		if not quer.has(c):
 			_desativar(c)
+	# no máximo 3 células novas por vez (o resto vem 0,05 s depois): no mergulho rápido
+	# muitas células entravam no mesmo quadro e davam pico de memória/CPU no celular
+	var novas := 0
 	for c in quer:
 		if not _ativas.has(c) and _cel.has(c):
+			if novas >= 3:
+				_timer = 0.05
+				break
 			_ativar(c)
+			novas += 1
 
 func _ativar(c: Vector2i) -> void:
 	var no := Node3D.new()
