@@ -104,6 +104,7 @@ func _sintetizar_tudo() -> void:
 	st["planador_fechar"] = _trava_asa(false)
 	st["drone"] = _drone_laco()
 	st["drone_sai"] = _drone_sai()
+	st["nave_motor"] = _nave_motor()
 	st["alma"] = _alma()
 	st["espalhar"] = _espalhar()
 	call_deferred("_entregar", st, va)
@@ -561,6 +562,39 @@ func _trava_asa(abrir: bool) -> AudioStreamWAV:
 			tecido += pano[i] * exp(-(t - 0.19) * 28.0)
 		s[i] = tanh(tecido + metal) * 0.9
 	return _make(s)
+
+# ---------------------------------------------------------------- aeronave
+## Ronco da aeronave: grave de combustão pulsando, rugido de jato (ruído em faixa média),
+## assobio das duas turbinas levemente desafinadas (batimento) e estalos de queima. Laço de 3 s.
+func _nave_motor() -> AudioStreamWAV:
+	var n := int(RATE * 3.0)
+	var rz := _ruido(n, 101)
+	var grave := _passa_faixa(rz, 85.0, 0.9, RATE)
+	var rugido := _passa_faixa(rz, 520.0, 0.7, RATE)
+	var chiado := _passa_faixa(_ruido(n, 102), 3200.0, 1.4, RATE)
+	var estalo := _passa_faixa(_ruido(n, 103), 1400.0, 2.5, RATE)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var f1 := 0.0
+	var f2 := 0.0
+	var env_estalo := 0.0
+	var semente := 7
+	for i in n:
+		var t := float(i) / RATE
+		# turbinas: 1840 Hz e 1853 Hz (batimento de ~13 Hz) com leve vibrato
+		f1 += (1840.0 + 6.0 * sin(t * TAU * 0.7)) / RATE
+		f2 += (1853.0 + 5.0 * sin(t * TAU * 0.53 + 1.0)) / RATE
+		var assobio := (sin(f1 * TAU) + sin(f2 * TAU)) * 0.035 + sin(f1 * TAU * 0.5) * 0.02
+		# pulsação da combustão no grave
+		var pulso := 0.75 + 0.25 * sin(t * TAU * 9.0) * sin(t * TAU * 1.0 / 3.0 * 2.0 + 0.4)
+		# estalos esparsos de queima
+		semente = (semente * 1103515245 + 12345) & 0x7fffffff
+		if semente % 2600 == 0:
+			env_estalo = 1.0
+		env_estalo *= 0.9975
+		var v := grave[i] * 2.6 * pulso + rugido[i] * 0.9 + chiado[i] * 0.12 + assobio + estalo[i] * env_estalo * 0.8
+		s[i] = tanh(v * 1.3) * 0.6
+	return _laco(s, int(RATE * 0.3))
 
 # ---------------------------------------------------------------- drone coletor
 ## Zumbido do drone: 4 hélices levemente desafinadas (batimento), com o "picotado" das pás

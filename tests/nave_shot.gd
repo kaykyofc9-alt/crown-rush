@@ -17,10 +17,10 @@ func _ready() -> void:
 	s.setup(Vector3.ZERO, Vector3(0, 0, -100), 0.0)
 	s.running = false
 	var cam := Camera3D.new()
-	cam.position = Vector3(26, 6, 18)
+	cam.position = Vector3(20, 4, 24)
 	add_child(cam)
-	cam.look_at(Vector3(0, 6, 0))
-	for k in 3:
+	cam.look_at(Vector3(0, -1, 5))
+	for k in 20:
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png(out)
