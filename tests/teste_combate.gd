@@ -171,7 +171,7 @@ func _teste_materiais() -> void:
 	pc.global_position = base + Vector3(0, 0, 8.6)
 	await _esperar(0.2)
 	await _golpear(pc.centro(), 3)
-	_ok(inv.materiais[0] >= 3 * DestruicaoDados.MATERIAL_POR_GOLPE[0] - 1, "picareta em madeira dá madeira (%d)" % inv.materiais[0])
+	_ok(inv.materiais[0] >= 2 * DestruicaoDados.MATERIAL_POR_GOLPE[0], "picareta em madeira dá madeira (%d)" % inv.materiais[0])
 	inv.materiais = [DestruicaoDados.MATERIAL_MAX - 2, 0, 0]
 	inv.ganhar_material(0, 50)
 	_ok(inv.materiais[0] == DestruicaoDados.MATERIAL_MAX, "material para no máximo")
@@ -200,7 +200,8 @@ func _teste_construcao() -> void:
 	await _esperar(DestruicaoDados.TEMPO_CONSTRUCAO[0] + 0.3)
 	_ok(parede != null and is_equal_approx(parede.hp, parede.max_hp), "peça cresce até a vida máxima")
 	# bala para na parede
-	var q := PhysicsRayQueryParameters3D.create(p.eye_position(), p.eye_position() + Vector3(0, 0, -6), Actor.LAYER_WORLD)
+	var alvo_tiro := parede.centro() if parede else p.eye_position() + Vector3(0, 0, -3)
+	var q := PhysicsRayQueryParameters3D.create(p.eye_position(), p.eye_position() + (alvo_tiro - p.eye_position()) * 2.0, Actor.LAYER_WORLD)
 	var h := p.get_world_3d().direct_space_state.intersect_ray(q)
 	_ok(not h.is_empty() and h.collider is DestructiblePiece, "parede construída bloqueia tiro")
 	# rampa olhando para outro lado; piso

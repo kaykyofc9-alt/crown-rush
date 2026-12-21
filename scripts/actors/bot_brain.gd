@@ -4,7 +4,7 @@ extends RefCounted
 ## jogador (mesmas regras de arma, dano e movimento).
 ## Estados: navio → queda → lootear → patrulhar → combater → fugir da zona → curar.
 
-enum Mode { SHIP, SKY, LOOT, ROAM, FIGHT, ZONE, HEAL }
+enum Mode { SHIP, SKY, LOOT, ROAM, FIGHT, ZONE, HEAL, FARM }
 
 var actor: Actor
 var arena: Node
@@ -33,6 +33,31 @@ var _rota := PackedVector3Array()
 var _passo := 0
 var _destino := Vector3.INF
 var _modo_rota := Mode.SHIP
+# combate tático
+var _cover_t := 0.0             # segurando atrás da cobertura (s)
+var _cover_pos := Vector3.INF   # ponto de cobertura para onde está indo
+var _cover_cd := 0.0
+var _quer_construir := false
+var _granada_cd := 0.0
+var _jogando_granada := 0.0     # >0: trocou para a granada e vai lançar
+var _slide_cd := 0.0
+var _lancadas_antes := 0
+var _slide_prep := 0.0          # >0: correndo para pegar velocidade antes de deslizar
+# coleta de material
+var _farm_cd := 0.0
+var _farm_alvo := Vector3.INF
+var _farm_t := 0.0
+var _farm_virtual := false      # longe da câmera não há colisão de árvore: coleta simulada
+var _farm_golpe := 0.0
+const LONGE_CAMERA := 110.0
+
+## Números da IA tática (balanceamento).
+const COVER_CD := 3.5
+const COVER_SEGURA := Vector2(1.2, 2.4)
+const GRANADA_CD := Vector2(6.0, 12.0)
+const GRANADA_ALCANCE := Vector2(6.0, 17.0)
+const FARM_MIN_MATERIAL := 40    # abaixo disso o bot procura árvore/objeto para quebrar
+const FARM_INTERVALO := 9.0
 
 func setup(p_actor: Actor, p_arena: Node, seed_value: int) -> void:
 	actor = p_actor
@@ -47,6 +72,14 @@ func _on_damaged(_amount: float, _head: bool, attacker: Actor) -> void:
 		if enemy == null or _rng.randf() < 0.6:
 			enemy = attacker
 			_reaction = minf(_reaction, 0.25)
+	# reação ao dano: construir (se tiver material) ou procurar cobertura
+	if _cover_cd <= 0.0 and actor.state == Actor.State.GROUND:
+		_cover_cd = COVER_CD * lerpf(1.4, 0.7, skill)
+		var mat := Construcao.material_para(actor.inventory, 0)
+		if mat >= 0 and _rng.randf() < 0.45 + skill * 0.45:
+			_quer_construir = true
+		elif actor.health < actor.max_health * 0.75 and attacker != null:
+			_cover_pos = _achar_cobertura(attacker)
 
 func update(delta: float) -> void:
 	if not actor.alive:
@@ -87,6 +120,10 @@ func update(delta: float) -> void:
 					comando = minf(comando, clampf((dist - 13.0) / 11.0, -1.0, 1.0))
 				inp.move = Vector2(0, comando)
 			return
+	_cover_cd -= delta
+	_granada_cd -= delta
+	_slide_cd -= delta
+	_farm_cd -= delta
 	_think -= delta
 	if _think <= 0.0:
 		_think = 0.25 + _rng.randf() * 0.1
@@ -143,6 +180,24 @@ func _decide() -> void:
 		var c: Vector2 = zone.next_center if zone.phase_index >= 0 else zone.center
 		target_pos = Vector3(c.x, 0, c.y)
 		return
+	if mode == Mode.FARM and _farm_alvo != Vector3.INF and _farm_t > 0.0:
+		return
+	# sem material: quebra a árvore/objeto mais perto (quem já tem arma, ou sem loot à vista)
+	var mats: Array = inv.materiais
+	if _farm_cd <= 0.0 and int(mats[0]) + int(mats[1]) + int(mats[2]) < FARM_MIN_MATERIAL:
+		_farm_cd = FARM_INTERVALO * _rng.randf_range(0.7, 1.3)
+		if has_gun or arena.nearest_pickup(pos, 30.0, actor) == null:
+			_farm_alvo = _achar_coleta()
+			_farm_virtual = false
+			if _farm_alvo == Vector3.INF and pos.distance_to(arena.rig.camera.global_position) > LONGE_CAMERA:
+				# ninguém vê: anda até perto e "quebra" algo (mesmo ritmo da picareta)
+				var a := _rng.randf() * TAU
+				_farm_alvo = pos + Vector3(cos(a), 0, sin(a)) * _rng.randf_range(4.0, 9.0)
+				_farm_virtual = true
+			if _farm_alvo != Vector3.INF:
+				_farm_t = 7.0
+				mode = Mode.FARM
+				return
 	var need_loot := inv.free_slot() >= 0 or inv.heal_count() < 2
 	if need_loot:
 		if target_pickup == null or not is_instance_valid(target_pickup) or target_pickup.taken:
@@ -175,11 +230,13 @@ func _act(delta: float) -> void:
 		Mode.FIGHT:
 			_destino = Vector3.INF
 			_fight(delta)
+		Mode.FARM:
+			_farm(delta)
 		_:
 			_go_to(target_pos, delta, mode == Mode.ZONE)
 	# Recarrega fora de combate.
 	var w := actor.inventory.held()
-	if mode != Mode.FIGHT and not w.is_melee() and w.mag < w.data.magazine / 2:
+	if w != null and mode != Mode.FIGHT and not w.is_melee() and w.mag < w.data.magazine / 2:
 		inp.reload_pressed = true
 
 func _face(dir: Vector3) -> void:
@@ -287,7 +344,62 @@ func _fight(delta: float) -> void:
 	inp.aim_origin = eye
 	inp.aim_dir = dir
 
+	# granada em andamento: mira em arco e lança
+	if _jogando_granada > 0.0:
+		_lancar_granada(delta, to, dist)
+		return
+	# levantar parede na direção do inimigo (mesma regra de material do jogador)
+	if _quer_construir:
+		_quer_construir = false
+		inp.aim_dir = Vector3(to.x, 0, to.z).normalized()
+		if not actor.construir_agora(DestructiblePiece.Forma.PAREDE):
+			_cover_pos = _achar_cobertura(enemy)   # não coube: procura obstáculo
+		else:
+			_cover_t = _rng.randf_range(COVER_SEGURA.x, COVER_SEGURA.y)
+			# os melhores sobem uma rampa logo atrás da parede para ganhar altura
+			if skill > 0.6 and _rng.randf() < 0.5:
+				actor._build_cd = 0.0
+				actor.construir_agora(DestructiblePiece.Forma.RAMPA)
+		inp.aim_dir = dir
+	# segurando atrás da cobertura: recarrega/cura e espera um pouco
+	if _cover_t > 0.0:
+		_cover_t -= delta
+		inp.move = Vector2(_strafe * 0.15, 0)
+		var hw := actor.inventory.held()
+		if hw != null and not hw.is_melee() and hw.mag < hw.data.magazine:
+			inp.reload_pressed = true
+		elif actor.health < actor.max_health * 0.5 and actor.inventory.heal_count() > 0 and actor.using_item() == "":
+			inp.heal_pressed = true
+		return
+	# indo para a cobertura
+	if _cover_pos != Vector3.INF:
+		var falta := _cover_pos - actor.global_position
+		falta.y = 0
+		if falta.length() < 0.8 or _cover_cd < COVER_CD * 0.2:
+			_cover_pos = Vector3.INF
+			_cover_t = _rng.randf_range(COVER_SEGURA.x, COVER_SEGURA.y)
+		else:
+			var lado := falta.normalized()
+			# corre de lado/de costas sem parar de olhar o inimigo
+			var fw := -actor.global_basis.z
+			var rt := actor.global_basis.x
+			inp.move = Vector2(lado.dot(rt), lado.dot(fw)).normalized()
+			inp.sprint = true
+			_unstick(delta)
+			return
+	# granada: inimigo escondido ou de vez em quando, no alcance do arco
+	if _granada_cd <= 0.0 and actor.inventory.granadas > 0 and actor.inventory.granada_slot != Inventory.SEM_CASA \
+			and dist > GRANADA_ALCANCE.x and dist < GRANADA_ALCANCE.y:
+		_granada_cd = _rng.randf_range(GRANADA_CD.x, GRANADA_CD.y)
+		if not arena.has_line_of_sight(actor, enemy) or _rng.randf() < 0.35 + skill * 0.25:
+			_jogando_granada = 1.2
+			_lancadas_antes = actor.granadas_lancadas
+			inp.switch_to = actor.inventory.granada_slot
+			return
 	var w := actor.inventory.held()
+	if w == null:
+		inp.switch_to = actor.inventory.best_slot()
+		return
 	var ideal := clampf(w.data.effective_range * 0.6, 3.0, 45.0)
 	var approach := 0.0
 	if dist > ideal + 6.0:
@@ -299,6 +411,16 @@ func _fight(delta: float) -> void:
 		_strafe_timer = _rng.randf_range(0.6, 1.6)
 		_strafe = -_strafe if _rng.randf() < 0.7 else _strafe
 	inp.move = Vector2(_strafe * 0.8, approach)
+	# deslize na troca de lado (mais comum nos bons): corre um instante e desliza
+	if _slide_prep > 0.0:
+		_slide_prep -= delta
+		inp.move = Vector2(_strafe, maxf(approach, 0.5)).normalized()
+		inp.sprint = true
+		if _slide_prep <= 0.0:
+			inp.slide_pressed = true
+	elif _slide_cd <= 0.0 and dist < 30.0 and _rng.randf() < 0.3 + skill * 0.35:
+		_slide_cd = _rng.randf_range(3.0, 6.0)
+		_slide_prep = 0.45
 	_jump_timer -= delta
 	if _jump_timer <= 0.0:
 		_jump_timer = _rng.randf_range(2.0, 5.0)
@@ -335,3 +457,120 @@ func _fight(delta: float) -> void:
 	if dist <= w.data.effective_range * 1.8:
 		inp.fire = true
 		inp.fire_pressed = true
+
+# ---------------------------------------------------------------- tática
+## Ponto atrás de um obstáculo que esconde do atacante (8 raios em volta, raio 10 m).
+func _achar_cobertura(de: Actor) -> Vector3:
+	var space := actor.get_world_3d().direct_space_state
+	var pos := actor.global_position + Vector3.UP * 1.0
+	var olho := de.eye_position()
+	var melhor := Vector3.INF
+	var melhor_d := INF
+	var q := PhysicsRayQueryParameters3D.create(pos, pos, Actor.LAYER_WORLD)
+	for i in 8:
+		var a := i * TAU / 8.0 + _rng.randf() * 0.3
+		q.from = pos
+		q.to = pos + Vector3(cos(a), 0, sin(a)) * 10.0
+		var h := space.intersect_ray(q)
+		if h.is_empty():
+			continue
+		var c: Vector3 = h.position + (h.normal as Vector3) * 0.7
+		q.from = olho
+		q.to = c + Vector3.UP * 0.4
+		if space.intersect_ray(q).is_empty():
+			continue   # não esconde
+		var d := pos.distance_to(c)
+		if d < melhor_d:
+			melhor_d = d
+			melhor = Vector3(c.x, actor.global_position.y, c.z)
+	return melhor
+
+## Mira em arco (alcance da granada) e lança; depois volta para a arma.
+func _lancar_granada(delta: float, to: Vector3, _dist: float) -> void:
+	var inp := actor.input
+	_jogando_granada -= delta
+	var inv := actor.inventory
+	if inv.current != inv.granada_slot:
+		if _jogando_granada <= 0.0:
+			inp.switch_to = inv.best_slot()
+		return
+	var plano := Vector3(to.x, 0, to.z)
+	var dh := plano.length()
+	var v := Granada.VEL_LANCE
+	var ang := 0.5 * asin(clampf(Granada.GRAVIDADE * dh / (v * v), 0.0, 1.0)) + deg_to_rad(_rng.randf_range(-3.0, 4.0))
+	var d := plano.normalized() * cos(ang) + Vector3.UP * sin(ang)
+	inp.aim_dir = d.normalized()
+	inp.aim_origin = actor.eye_position()
+	actor.pitch = ang
+	inp.move = Vector2.ZERO
+	if inv.granadas > 0 and _jogando_granada < 0.9 and _jogando_granada > 0.0:
+		inp.fire_pressed = true
+	# lançou (pino puxado): volta já para a arma
+	if actor.granadas_lancadas != _lancadas_antes:
+		_jogando_granada = 0.0
+	if _jogando_granada <= 0.0 or inv.granadas == 0:
+		_jogando_granada = 0.0
+		inp.switch_to = inv.best_slot()
+
+## Árvore/objeto quebrável perto (para juntar material), ou INF.
+func _achar_coleta() -> Vector3:
+	var space := actor.get_world_3d().direct_space_state
+	var esf := SphereShape3D.new()
+	esf.radius = 14.0
+	var pq := PhysicsShapeQueryParameters3D.new()
+	pq.shape = esf
+	pq.transform = Transform3D(Basis(), actor.global_position)
+	pq.collision_mask = Actor.LAYER_WORLD
+	var melhor := Vector3.INF
+	var melhor_d := INF
+	for h in space.intersect_shape(pq, 24):
+		var col: Object = h.collider
+		var p := Vector3.INF
+		if col is DestructiblePiece and not (col is PecaConstruida):
+			p = (col as DestructiblePiece).centro()
+		elif arena.island.has_method("consultar"):
+			var r: Dictionary = arena.island.consultar(col, int(h.shape))
+			if not r.is_empty() and col is CollisionObject3D:
+				# posição da forma atingida (cada árvore é uma forma do corpo da célula)
+				var co := col as CollisionObject3D
+				var dono: Object = co.shape_owner_get_owner(co.shape_find_owner(int(h.shape)))
+				p = (dono as Node3D).global_position if dono is Node3D else co.global_position
+		if p == Vector3.INF:
+			continue
+		var d := actor.global_position.distance_squared_to(p)
+		if d < melhor_d:
+			melhor_d = d
+			melhor = p
+	return melhor
+
+func _farm(delta: float) -> void:
+	var inp := actor.input
+	_farm_t -= delta
+	if _farm_alvo == Vector3.INF or _farm_t <= 0.0:
+		_farm_alvo = Vector3.INF
+		mode = Mode.ROAM
+		return
+	var to := _farm_alvo - actor.global_position
+	to.y = 0
+	if to.length() > (1.0 if _farm_virtual else 1.9):
+		_go_to(_farm_alvo, delta, false)
+		return
+	inp.move = Vector2.ZERO
+	if actor.inventory.current != -1:
+		inp.switch_to = -1
+		return
+	var alvo := Vector3(_farm_alvo.x, actor.global_position.y + 1.0, _farm_alvo.z)
+	var dir := (alvo - actor.eye_position()).normalized()
+	actor.yaw = atan2(-dir.x, -dir.z)
+	actor.pitch = asin(clampf(dir.y, -1.0, 1.0))
+	inp.aim_origin = actor.eye_position()
+	inp.aim_dir = dir
+	inp.fire = true
+	if _farm_virtual:
+		_farm_golpe -= delta
+		if _farm_golpe <= 0.0:
+			_farm_golpe = actor.inventory.melee.data.fire_interval() if actor.inventory.melee.data.has_method("fire_interval") else 0.7
+			actor.inventory.ganhar_material(0, DestruicaoDados.MATERIAL_POR_GOLPE[0])
+	var mats: Array = actor.inventory.materiais
+	if int(mats[0]) + int(mats[1]) + int(mats[2]) >= FARM_MIN_MATERIAL * 2:
+		_farm_t = 0.0

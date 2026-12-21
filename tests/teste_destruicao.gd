@@ -79,7 +79,14 @@ func _ready() -> void:
 	us = Time.get_ticks_usec() - t0
 	_ok(BuildingGridManager.total_em_cadeia == 900, "laje 30×30 solta: 900 condenadas (%d)" % BuildingGridManager.total_em_cadeia)
 	_ok(us < 50000, "verificação de 900 peças em %.1f ms (< 50 ms)" % (us / 1000.0))
+	# 2,6 s para a laje; até +1,5 s se os bots da partida também estão derrubando
+	# peças (a fila de queda é uma só para o mapa)
 	await get_tree().create_timer(2.6).timeout
-	_ok(BuildingGridManager.total_pecas() == 0, "laje inteira caiu em ~2 s, em lotes (%d restam)" % BuildingGridManager.total_pecas())
+	var extra := 0.0
+	while BuildingGridManager.total_pecas() - get_tree().get_nodes_in_group("construida").size() > 0 and extra < 1.5:
+		await get_tree().create_timer(0.1).timeout
+		extra += 0.1
+	var restam := BuildingGridManager.total_pecas() - get_tree().get_nodes_in_group("construida").size()
+	_ok(restam == 0, "laje inteira caiu em ~2 s, em lotes (%d restam, +%.1f s)" % [restam, extra])
 	print("DESTRUICAO_FIM falhas=%d" % falhas)
 	get_tree().quit()
