@@ -5,13 +5,13 @@
 [resource]
 script = ExtResource("1")
 nome = "esportivo"
-altura_pivo = 1.45
-distancia_min = 5.0
-distancia_max = 9.0
-faixas_dist = PackedFloat32Array(5.2, 5.8, 6.8, 7.8, 8.4)
+altura_pivo = 1.30
+distancia_min = 3.30
+distancia_max = 5.94
+faixas_dist = PackedFloat32Array(3.43, 3.67, 4.07, 4.46, 4.70)
 faixas_fov = PackedFloat32Array(72, 76, 80, 84, 88)
 pitch = -0.17
 seguir_giro = 4.0
 antecipar_curva = 0.18
-lateral_curva = 0.5
+lateral_curva = 0.35
 suavizar_altura = 6.0

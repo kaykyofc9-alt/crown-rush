@@ -6,14 +6,14 @@ extends Resource
 
 @export var nome := "suv"
 ## Altura do ponto que a câmera olha, acima da origem do veículo (m).
-@export var altura_pivo := 1.9
+@export var altura_pivo := 1.7
 ## Deslocamento lateral fixo (m, + = direita).
 @export var lateral := 0.0
-@export var distancia_min := 5.0
-@export var distancia_max := 9.0
+@export var distancia_min := 3.3
+@export var distancia_max := 6.0
 ## Faixas: velocidade normalizada -> distância (m) e FOV (graus).
 @export var faixas_vel := PackedFloat32Array([0.0, 0.25, 0.5, 0.8, 1.05])
-@export var faixas_dist := PackedFloat32Array([5.5, 6.0, 7.0, 8.0, 8.5])
+@export var faixas_dist := PackedFloat32Array([3.6, 3.84, 4.2, 4.62, 4.8])
 @export var faixas_fov := PackedFloat32Array([72.0, 75.0, 78.0, 82.0, 85.0])
 ## Inclinação ao recentralizar (rad, negativo = olha de cima).
 @export var pitch := -0.2
@@ -26,7 +26,7 @@ extends Resource
 ## Quanto a câmera olha para dentro da curva em velocidade alta (rad no esterço máximo).
 @export var antecipar_curva := 0.16
 ## Deslocamento lateral em curva (m): a câmera abre para fora e mostra a saída da curva.
-@export var lateral_curva := 0.5
+@export var lateral_curva := 0.35
 ## Amortecimento da altura (buracos e lombadas): menor = mais macio.
 @export var suavizar_altura := 5.0
 

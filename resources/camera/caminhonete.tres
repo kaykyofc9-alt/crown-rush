@@ -5,13 +5,13 @@
 [resource]
 script = ExtResource("1")
 nome = "caminhonete"
-altura_pivo = 2.1
-distancia_min = 5.5
-distancia_max = 9.0
-faixas_dist = PackedFloat32Array(6.0, 6.5, 7.4, 8.3, 8.8)
+altura_pivo = 1.89
+distancia_min = 3.63
+distancia_max = 5.94
+faixas_dist = PackedFloat32Array(3.96, 4.16, 4.51, 4.87, 5.07)
 faixas_fov = PackedFloat32Array(72, 75, 78, 81, 84)
 pitch = -0.21
 seguir_giro = 3.2
 antecipar_curva = 0.14
-lateral_curva = 0.55
+lateral_curva = 0.39
 suavizar_altura = 4.5

@@ -5,13 +5,13 @@
 [resource]
 script = ExtResource("1")
 nome = "moto"
-altura_pivo = 1.55
-distancia_min = 4.0
-distancia_max = 7.5
-faixas_dist = PackedFloat32Array(4.5, 5.0, 5.8, 6.6, 7.2)
+altura_pivo = 1.40
+distancia_min = 2.64
+distancia_max = 4.95
+faixas_dist = PackedFloat32Array(2.97, 3.17, 3.49, 3.80, 4.04)
 faixas_fov = PackedFloat32Array(72, 76, 80, 84, 88)
 pitch = -0.16
 seguir_giro = 4.5
 antecipar_curva = 0.22
-lateral_curva = 0.35
+lateral_curva = 0.24
 suavizar_altura = 7.0

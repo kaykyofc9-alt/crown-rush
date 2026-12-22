@@ -5,13 +5,13 @@
 [resource]
 script = ExtResource("1")
 nome = "suv"
-altura_pivo = 1.95
-distancia_min = 5.0
-distancia_max = 9.0
-faixas_dist = PackedFloat32Array(5.5, 6.0, 7.0, 8.0, 8.5)
+altura_pivo = 1.75
+distancia_min = 3.30
+distancia_max = 5.94
+faixas_dist = PackedFloat32Array(3.63, 3.83, 4.22, 4.62, 4.82)
 faixas_fov = PackedFloat32Array(72, 75, 78, 82, 85)
 pitch = -0.2
 seguir_giro = 3.5
 antecipar_curva = 0.16
-lateral_curva = 0.5
+lateral_curva = 0.35
 suavizar_altura = 5.0

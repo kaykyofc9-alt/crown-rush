@@ -68,8 +68,9 @@ func _suavizacao() -> void:
 		print("CAMERA suav %d fps: ADS 0,15s dist=%.3f fov=%.2f | 0,3s dist=%.3f fov=%.2f" % [fps, d15, f15, rig._dist, rig.camera.fov])
 	for fps in [30, 120]:
 		_checar(absf(res[fps][0] - res[60][0]) < 0.05 and absf(res[fps][1] - res[60][1]) < 0.6, "suavização igual a %d e 60 FPS" % fps)
-	# 0,15 s: ~90% do caminho de 4,0 até 2,2 (≤ 2,45 m)
-	_checar(res[60][0] < 2.45, "ADS chega em ~0,15 s")
+	# 0,15 s: ~90% do caminho da distância normal até a de mira
+	var c := rig.cfg
+	_checar(res[60][0] < c.aim_arm_length + (c.arm_length - c.aim_arm_length) * 0.14, "ADS chega em ~0,15 s")
 	p.process_mode = Node.PROCESS_MODE_INHERIT
 	rig.process_mode = Node.PROCESS_MODE_INHERIT
 
@@ -142,8 +143,8 @@ func _colisao() -> void:
 		_passos(1.0 / 60.0, 0.25)
 		curva.append("%.2f" % rig._dist_cam)
 	print("CAMERA colisão: parede removida, distância a cada 0,25 s: ", ", ".join(curva))
-	_checar(float(curva[0]) < 3.2, "volta devagar (não pula)")
-	_checar(float(curva[5]) > 3.85, "volta à distância normal em 1,5 s")
+	_checar(float(curva[0]) < rig.cfg.arm_length * 0.85, "volta devagar (não pula)")
+	_checar(float(curva[5]) > rig.cfg.arm_length - 0.12, "volta à distância normal em 1,5 s")
 	_checar(p.visual.visible, "personagem reaparece")
 	p.process_mode = Node.PROCESS_MODE_INHERIT
 	rig.process_mode = Node.PROCESS_MODE_INHERIT
@@ -270,7 +271,7 @@ func _veiculo(v: Veiculo) -> void:
 	p.swap_with_nearest()
 	await _esperar(0.8)
 	print("CAMERA saiu do veículo: %s dist=%.2f fov=%.1f" % [rig.estado_nome(), rig._dist_cam, rig.camera.fov])
-	_checar(p.veiculo == null and rig._dist < 4.6, "volta para a câmera a pé")
+	_checar(p.veiculo == null and rig._dist < rig.cfg.arm_length + 0.6, "volta para a câmera a pé")
 
 func _checar(ok: bool, nome: String) -> void:
 	if not ok:

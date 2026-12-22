@@ -157,26 +157,43 @@ func _physics_process(delta: float) -> void:
 		_auto_pickup()
 	# LOD de animação: longe da câmera a pose é atualizada com menos frequência;
 	# além do alcance de visibilidade do modelo, não é atualizada.
-	_pose_acc += delta
+	# (o jogador anima em _process, a cada quadro desenhado: ver _process)
+	if not is_player:
+		_pose_acc += delta
 	var passo := _pose_step()
-	if passo > 0.0 and _pose_acc >= passo:
-		var hs := Vector2(velocity.x, velocity.z).length()
-		var held := inventory.held()
-		var v_anim := Vector3(velocity.x, 0.0, velocity.z)
-		# encostado na parede com o controle empurrando: continua a animação de corrida
-		# (corre no lugar), em vez de cair para "parado" e voltar a cada contato
-		if state == State.GROUND and _empurrando_parede and _intencao.length() > hs:
-			v_anim = _intencao
-			hs = _intencao.length()
-		visual.vel_local = visual.global_basis.inverse() * v_anim
-		visual.vel_y = velocity.y
-		visual.sliding = _slide_t > 0.0
-		visual.segurando = inventory.held_item()
-		visual.usando = using_item()
-		visual.recarga = reload_progress() if held and held.reloading > 0.0 else -1.0
-		visual.update_pose(_pose_acc, hs, is_on_floor(), state, stance, pitch, aiming, held != null and (not held.is_melee() or input.fire), true)
-		_pose_acc = 0.0
+	if not is_player and passo > 0.0 and _pose_acc >= passo:
+		_atualizar_pose()
 	input.clear_pulses()
+
+## Animação do jogador a cada quadro DESENHADO (não a cada passo de física): a 60/90/120 Hz
+## os passos de física (60/s) não caem um por quadro (às vezes 0, às vezes 2) e a pose andava
+## aos trancos mesmo com o corpo interpolado.
+func _process(delta: float) -> void:
+	if not is_player:
+		set_process(false)
+		return
+	if not is_physics_processing() or state == State.IN_SHIP or not alive or veiculo:
+		return
+	_pose_acc += delta
+	_atualizar_pose()
+
+func _atualizar_pose() -> void:
+	var hs := Vector2(velocity.x, velocity.z).length()
+	var held := inventory.held()
+	var v_anim := Vector3(velocity.x, 0.0, velocity.z)
+	# encostado na parede com o controle empurrando: continua a animação de corrida
+	# (corre no lugar), em vez de cair para "parado" e voltar a cada contato
+	if state == State.GROUND and _empurrando_parede and _intencao.length() > hs:
+		v_anim = _intencao
+		hs = _intencao.length()
+	visual.vel_local = visual.global_basis.inverse() * v_anim
+	visual.vel_y = velocity.y
+	visual.sliding = _slide_t > 0.0
+	visual.segurando = inventory.held_item()
+	visual.usando = using_item()
+	visual.recarga = reload_progress() if held and held.reloading > 0.0 else -1.0
+	visual.update_pose(_pose_acc, hs, is_on_floor(), state, stance, pitch, aiming, held != null and (not held.is_melee() or input.fire), true)
+	_pose_acc = 0.0
 
 var _pose_acc := 0.0
 var _morto_t := 0.0

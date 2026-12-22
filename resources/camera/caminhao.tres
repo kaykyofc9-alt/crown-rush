@@ -5,13 +5,13 @@
 [resource]
 script = ExtResource("1")
 nome = "caminhao"
-altura_pivo = 3.0
-distancia_min = 7.0
-distancia_max = 11.0
-faixas_dist = PackedFloat32Array(8.0, 8.4, 9.0, 9.8, 10.4)
+altura_pivo = 2.70
+distancia_min = 4.62
+distancia_max = 7.26
+faixas_dist = PackedFloat32Array(5.28, 5.44, 5.68, 5.99, 6.23)
 faixas_fov = PackedFloat32Array(70, 72, 75, 78, 80)
 pitch = -0.24
 seguir_giro = 2.5
 antecipar_curva = 0.1
-lateral_curva = 0.7
+lateral_curva = 0.49
 suavizar_altura = 3.5
