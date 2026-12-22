@@ -11,6 +11,7 @@ var rig: CameraRig
 var touch: TouchControls
 var arena: Node
 var _mouse_look := Vector2.ZERO
+var _sem_olhar := 0.0
 var _aim_toggle := false
 
 func setup(p_actor: Actor, p_rig: CameraRig, p_touch: TouchControls, p_arena: Node) -> void:
@@ -235,6 +236,12 @@ func _process(delta: float) -> void:
 		# Acompanhar o giro contínuo do analógico entre dois quadros de câmera.
 		rig.yaw = actor.yaw
 	rig.add_look(dx, dy)
+	# dirigindo: sem mexer a câmera por um instante, ela volta para trás do carro
+	if actor.veiculo:
+		_sem_olhar = 0.0 if look.length() > 0.5 else _sem_olhar + delta
+		if _sem_olhar > 0.9 and absf(actor.veiculo.velocidade) > 2.0:
+			rig.yaw = lerp_angle(rig.yaw, actor.veiculo.global_rotation.y + (PI if actor.veiculo.velocidade < -1.0 else 0.0), clampf(delta * 2.2, 0.0, 1.0))
+			rig.pitch = lerpf(rig.pitch, -0.22, clampf(delta * 1.5, 0.0, 1.0))
 
 	rig.zoom = held.data.zoom if held else 1.0
 	rig.scoped = held != null and held.data.scope_overlay

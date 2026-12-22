@@ -109,6 +109,10 @@ func _process(delta: float) -> void:
 				want_len = lerpf(5.5, 4.6, target.mergulho)
 		if not target.alive:
 			want_len = 6.0
+		if target.veiculo:
+			want_len = 6.2
+			want_x = 0.0
+			drop = -0.55
 		if target.aiming and target.alive:
 			drop += cfg.aim_drop
 		# no ar segue bem mais rápido (a 38 m/s o atraso afastava a câmera do personagem)

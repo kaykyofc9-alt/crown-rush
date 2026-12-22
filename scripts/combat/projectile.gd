@@ -35,6 +35,8 @@ func _physics_process(delta: float) -> void:
 	if hit:
 		if hit.collider is Actor and is_instance_valid(shooter):
 			shooter.apply_hit(hit.collider, data, hit.position, start.distance_to(hit.position))
+		elif hit.collider is Veiculo:
+			(hit.collider as Veiculo).receber_dano(data.damage * 0.6, shooter if is_instance_valid(shooter) else null)
 		elif hit.collider is DestructiblePiece and is_instance_valid(shooter) and shooter.arena.has_method("atingir_estrutura"):
 			shooter.arena.atingir_estrutura(shooter, hit.collider, data.damage, hit.position)
 		queue_free()

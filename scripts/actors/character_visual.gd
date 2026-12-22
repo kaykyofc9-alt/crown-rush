@@ -30,6 +30,8 @@ var _lie := 0.0
 var _current_weapon_id := ""
 
 var skin := SKIN
+var dirigindo := false
+var volante := 0.0
 var estilo := ""
 
 # Ghost com esqueleto (jogador e bots): animação procedural em GhostRig
@@ -520,6 +522,8 @@ func _pose_rig(delta: float, speed: float, on_floor: bool, state: int, stance: i
 	rig.aiming = aiming
 	rig.alive = alive
 	rig.sliding = sliding
+	rig.dirigindo = dirigindo
+	rig.volante = volante
 	rig.vault = vault
 	if rig.skel and vault >= 0.0:
 		rig.vault_mao = rig.skel.global_transform.affine_inverse() * vault_mao   # mundo -> esqueleto

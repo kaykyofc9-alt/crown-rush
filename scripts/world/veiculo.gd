@@ -1,0 +1,324 @@
+class_name Veiculo
+extends CharacterBody3D
+## Buggy dirigível (arcade, leve para celular).
+##  - Corpo: CharacterBody3D em modo flutuante, só gira em Y; a caixa de colisão começa a
+##    0,38 m do chão (sobe guia e meio-fio) e para em 1,05 m (motorista exposto a tiros).
+##  - Altura e inclinação: 4 raios (um por roda) -> a carroceria visual assenta no plano
+##    das rodas e cada roda acompanha o próprio ponto de apoio (suspensão).
+##  - Rodas giram pela distância percorrida / raio; as dianteiras esterçam.
+##  - Batida: perda brusca de velocidade contra o cenário -> dano no carro e no motorista.
+##  - Atropelamento: personagens dentro da caixa à frente, acima de 4 m/s, levam dano.
+## A frente é -Z (igual aos personagens). Números de ajuste em CONFIG.
+
+const CENA := preload("res://assets/carro/buggy.scn")
+const CONFIG := {
+	"vel_max": 24.0, "vel_re": 7.0, "acel": 9.5, "freio": 22.0, "arrasto": 0.9,
+	"entre_eixos": 2.3, "ester_max": 0.55, "ester_vel": 3.2, "aderencia": 7.0,
+	"vida": 900.0, "gravidade": 22.0, "susp": 0.14,
+}
+const ASSENTO := Vector3(-0.34, 0.1, 0.25)   # motorista (lado esquerdo)
+const SAIDA := Vector3(-1.6, 0.0, 0.3)
+const META := ["Roda0", "Roda1", "Roda2", "Roda3"]
+
+var arena: Node
+var motorista: Actor
+var vida: float = CONFIG.vida
+var destruido := false
+var velocidade := 0.0          # m/s ao longo da frente (negativo = ré)
+var ester := 0.0
+var _acel_in := 0.0
+var _ester_in := 0.0
+var _freio_mao := false
+var _vy := 0.0
+var _no_chao := false
+var _visual: Node3D
+var _rodas: Array[Node3D] = []
+var _giros: Array[Node3D] = []
+var _direcoes: Array[Node3D] = []
+var _base_rodas: Array[Vector3] = []   # pivôs das rodas no espaço do veículo
+var _raios: Array[float] = []
+var _som: AudioStreamPlayer3D
+var _atropelo := {}            # Actor -> tempo da última pancada
+var _t := 0.0
+var _batida_t := 0.0
+
+func _ready() -> void:
+	collision_layer = Actor.LAYER_WORLD
+	collision_mask = Actor.LAYER_WORLD
+	motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
+	add_to_group("veiculos")
+	var cs := CollisionShape3D.new()
+	var caixa := BoxShape3D.new()
+	caixa.size = Vector3(1.95, 0.67, 3.95)
+	cs.shape = caixa
+	cs.position = Vector3(0, 0.715, 0)
+	add_child(cs)
+	_visual = Node3D.new()
+	_visual.name = "Visual"
+	_visual.top_level = true      # transform próprio por tick (interpolado entre ticks)
+	add_child(_visual)
+	var m: Node3D = CENA.instantiate()
+	m.rotation.y = PI          # modelo olha para +Z; o jogo usa -Z como frente
+	_visual.add_child(m)
+	for i in 4:
+		var r := m.get_node(META[i]) as Node3D
+		_rodas.append(r)
+		_giros.append(r.find_child("Giro", true, false) as Node3D)
+		_direcoes.append(r.get_node_or_null("Direcao") as Node3D)
+		_base_rodas.append(m.transform * r.position)
+		var info: Array = m.get_meta("rodas")
+		_raios.append(float(info[i].raio))
+	for mi in m.find_children("*", "MeshInstance3D", true, false):
+		(mi as MeshInstance3D).visibility_range_end = 260.0
+	_som = AudioStreamPlayer3D.new()
+	_som.stream = Sfx.stream("motor")
+	_som.bus = "SFX" if AudioServer.get_bus_index("SFX") >= 0 else "Master"
+	_som.unit_size = 9.0
+	_som.max_distance = 90.0
+	_som.volume_db = -6.0
+	add_child(_som)
+
+## Comandos do motorista: move.y acelera/ré, move.x esterça, freio = pulo segurado.
+func comandar(move: Vector2, freio: bool) -> void:
+	_acel_in = clampf(move.y, -1.0, 1.0)
+	_ester_in = clampf(move.x, -1.0, 1.0)
+	_freio_mao = freio
+
+func pode_entrar(a: Actor) -> bool:
+	return not destruido and motorista == null and a.alive and a.state == Actor.State.GROUND \
+		and a.global_position.distance_to(global_position) < 3.4
+
+func entrar(a: Actor) -> void:
+	motorista = a
+	a.veiculo = self
+	if _som.stream == null:
+		_som.stream = Sfx.stream("motor")
+	_som.play()
+	Sfx.play_at("golpe_metal", global_position, -8.0)
+
+func sair(a: Actor) -> void:
+	if motorista != a:
+		return
+	motorista = null
+	a.veiculo = null
+	var p := global_transform * SAIDA
+	# sai pelo lado livre (esquerdo; se bloqueado, pelo direito)
+	var space := get_world_3d().direct_space_state
+	var q := PhysicsRayQueryParameters3D.create(global_position + Vector3.UP, p + Vector3.UP, Actor.LAYER_WORLD, [get_rid()])
+	if space.intersect_ray(q):
+		p = global_transform * Vector3(-SAIDA.x, SAIDA.y, SAIDA.z)
+	a.global_position = p + Vector3.UP * 0.3
+	a.velocity = velocity * 0.4
+	a.global_rotation = Vector3(0, a.yaw, 0)
+	_acel_in = 0.0
+	_ester_in = 0.0
+
+func assento() -> Transform3D:
+	return _visual.global_transform * Transform3D(Basis(), ASSENTO)
+
+func _physics_process(dt: float) -> void:
+	_t += dt
+	_batida_t -= dt
+	if motorista and (not is_instance_valid(motorista) or not motorista.alive):
+		if is_instance_valid(motorista):
+			motorista.veiculo = null
+		motorista = null
+	if motorista == null:
+		_acel_in = 0.0
+		_ester_in = 0.0
+		_freio_mao = true
+	var c: Dictionary = CONFIG
+	# ---- motor / freio
+	if destruido:
+		_acel_in = 0.0
+	var quer := _acel_in
+	if quer > 0.05:
+		if velocidade < -0.3:
+			velocidade = move_toward(velocidade, 0.0, c.freio * dt)
+		else:
+			velocidade += c.acel * quer * dt * (1.0 - 0.55 * velocidade / c.vel_max)
+	elif quer < -0.05:
+		if velocidade > 0.3:
+			velocidade = move_toward(velocidade, 0.0, c.freio * dt)
+		else:
+			velocidade = maxf(velocidade + c.acel * 0.6 * quer * dt, -c.vel_re)
+	velocidade = move_toward(velocidade, 0.0, (c.arrasto + 0.012 * velocidade * velocidade) * dt)
+	if _freio_mao:
+		velocidade = move_toward(velocidade, 0.0, c.freio * 0.8 * dt)
+	velocidade = clampf(velocidade, -c.vel_re, c.vel_max)
+	# ---- direção: esterço menor em alta velocidade (não capota de leve)
+	var lim: float = c.ester_max / (1.0 + absf(velocidade) * 0.12)
+	ester = move_toward(ester, -_ester_in * lim, c.ester_vel * dt)
+	if _no_chao:
+		rotation.y += velocidade / c.entre_eixos * tan(ester) * dt
+	# ---- chão (4 raios) e inclinação
+	var apoios := _sondar_rodas()
+	var frente := -global_basis.z
+	var alvo := frente * velocidade
+	var vh := Vector3(velocity.x, 0, velocity.z)
+	# aderência: o carro desliza um pouco nas curvas (sem chão não há aderência)
+	vh = vh.lerp(alvo, clampf(dt * (c.aderencia if _no_chao else 0.3) * (0.35 if _freio_mao else 1.0), 0.0, 1.0))
+	var chao_y: float = apoios[4]
+	if _no_chao:
+		_vy = 0.0
+	else:
+		_vy -= c.gravidade * dt
+	velocity = Vector3(vh.x, _vy, vh.z)
+	var antes := vh.length()
+	move_and_slide()
+	# assenta no chão
+	if chao_y > -INF and global_position.y <= chao_y + 0.05:
+		global_position.y = lerpf(global_position.y, chao_y, clampf(dt * 18.0, 0.0, 1.0)) if global_position.y > chao_y else chao_y
+		_no_chao = true
+	else:
+		_no_chao = chao_y > -INF and global_position.y < chao_y + 0.12
+	# ---- batida no cenário
+	var depois := Vector3(get_real_velocity().x, 0, get_real_velocity().z).length()
+	if get_slide_collision_count() > 0:
+		var perda := antes - depois
+		if perda > 5.0 and _batida_t <= 0.0:
+			_bater(perda)
+		velocidade = signf(velocidade) * minf(absf(velocidade), depois + 0.5)
+	_atropelar()
+	_animar(dt, apoios)
+	_som_motor(dt)
+
+## Raios das 4 rodas -> [p0..p3 (Vector3 ou null), altura média do chão].
+func _sondar_rodas() -> Array:
+	var space := get_world_3d().direct_space_state
+	var out := []
+	var soma := 0.0
+	var n := 0
+	for i in 4:
+		var base := global_transform * Vector3(_base_rodas[i].x, 0, _base_rodas[i].z)
+		var q := PhysicsRayQueryParameters3D.create(base + Vector3.UP * 1.4, base + Vector3.DOWN * 1.2, Actor.LAYER_WORLD, [get_rid()])
+		var h := space.intersect_ray(q)
+		if h:
+			out.append(h.position)
+			soma += (h.position as Vector3).y
+			n += 1
+		else:
+			out.append(null)
+	out.append(soma / n if n > 0 else -INF)
+	return out
+
+func _animar(dt: float, apoios: Array) -> void:
+	# plano das rodas: inclinação de frente (pitch) e lateral (roll)
+	var ps: Array[Vector3] = []
+	for i in 4:
+		var b := global_transform * Vector3(_base_rodas[i].x, 0, _base_rodas[i].z)
+		ps.append(apoios[i] if apoios[i] != null else Vector3(b.x, global_position.y, b.z))
+	var frente := ((ps[0] + ps[1]) - (ps[2] + ps[3])) * 0.5
+	var direita := ((ps[1] + ps[3]) - (ps[0] + ps[2])) * 0.5
+	# índices: 0/1 dianteiras, 2/3 traseiras; 0/2 no lado +X do modelo (-X do veículo)
+	var cima := direita.cross(frente)
+	# apoio degenerado (raios sem chão / NaN): fica de pé
+	if not cima.is_finite() or cima.length() < 0.01:
+		cima = Vector3.UP
+	cima = cima.normalized()
+	if cima.y < 0.3:
+		cima = Vector3.UP if cima.y < 0.0 else cima.lerp(Vector3.UP, 0.5).normalized()
+	var yaw_b := global_basis
+	var z := yaw_b.z.slide(cima).normalized()
+	var x := cima.cross(z).normalized()
+	var alvo := Basis(x, cima, z)
+	var atual := _visual.global_basis.orthonormalized()
+	var b := atual.slerp(alvo, clampf(dt * 10.0, 0.0, 1.0)) if _no_chao else atual.slerp(yaw_b, clampf(dt * 2.0, 0.0, 1.0))
+	var centro := (ps[0] + ps[1] + ps[2] + ps[3]) * 0.25
+	var y := centro.y if _no_chao else global_position.y
+	_visual.global_transform = Transform3D(b, Vector3(global_position.x, y, global_position.z))
+	# rodas: giro, esterço e suspensão (cada uma segue o próprio apoio)
+	for i in 4:
+		var r := _rodas[i]
+		_giros[i].rotation.x += velocidade * dt / _raios[i]
+		if _direcoes[i]:
+			_direcoes[i].rotation.y = ester
+		if apoios[i] != null:
+			var local := _visual.global_transform.affine_inverse() * (apoios[i] as Vector3)
+			var base_y: float = _raios[i]
+			var off := clampf(local.y, -CONFIG.susp, CONFIG.susp)
+			r.position.y = lerpf(r.position.y, base_y + off, clampf(dt * 14.0, 0.0, 1.0))
+
+func _som_motor(dt: float) -> void:
+	if not _som.playing:
+		return
+	var rot := absf(velocidade) / CONFIG.vel_max
+	var carga := absf(_acel_in)
+	# 3 marchas: a rotação sobe e cai a cada troca
+	var marcha := minf(floorf(rot * 3.0), 2.0)
+	var dentro := rot * 3.0 - marcha
+	var alvo := 0.8 + dentro * 0.9 + marcha * 0.12 + carga * 0.15
+	_som.pitch_scale = lerpf(_som.pitch_scale, alvo, clampf(dt * 6.0, 0.0, 1.0))
+	_som.volume_db = lerpf(_som.volume_db, -10.0 + carga * 5.0 + rot * 3.0, clampf(dt * 5.0, 0.0, 1.0))
+	if motorista == null and absf(velocidade) < 0.3:
+		_som.stop()
+
+func _bater(perda: float) -> void:
+	_batida_t = 0.5
+	var dano := (perda - 5.0) * 9.0
+	receber_dano(dano, null)
+	Sfx.play_at("quebra_metal", global_position, -2.0 + minf(perda, 12.0) * 0.4)
+	Sfx.play_at("golpe_metal", global_position, 0.0)
+	if motorista:
+		if perda > 7.0:
+			motorista.take_damage(minf((perda - 7.0) * 3.0, 45.0), null, false, "Batida")
+		if motorista.is_player and arena and "rig" in arena and arena.rig:
+			arena.rig.shake = maxf(arena.rig.shake, clampf(perda / 14.0, 0.3, 1.2))
+			Settings.vibrar(int(clampf(perda * 6.0, 30.0, 120.0)))
+
+func _atropelar() -> void:
+	if arena == null or not "actors" in arena:
+		return
+	var v := absf(velocidade)
+	var inv := global_transform.affine_inverse()
+	for a: Actor in arena.actors:
+		if a == motorista or not is_instance_valid(a) or not a.alive or a.veiculo != null:
+			continue
+		if a.global_position.distance_squared_to(global_position) > 12.0:
+			continue
+		var l := inv * a.global_position
+		if absf(l.x) > 1.25 or absf(l.z) > 2.3 or l.y < -0.6 or l.y > 1.4:
+			continue
+		var lado := signf(l.x) if absf(l.x) > 0.05 else 1.0
+		var emp := global_basis.x * lado
+		if v > 4.0 and _t - float(_atropelo.get(a, -9.0)) > 0.7:
+			_atropelo[a] = _t
+			var dano := clampf((v - 4.0) * 6.5, 10.0, 140.0)
+			a.take_damage(dano, motorista, false, "Buggy")
+			a.velocity = -global_basis.z * signf(velocidade) * v * 0.6 + emp * 3.0 + Vector3.UP * minf(v * 0.35, 7.0)
+			Sfx.play_at("golpe_metal", a.global_position, -4.0)
+			velocidade *= 0.85
+		else:
+			# devagar: só empurra para o lado (ninguém fica preso dentro do carro)
+			a.velocity.x = emp.x * 3.0
+			a.velocity.z = emp.z * 3.0
+
+## Dano de tiros, granadas e batidas. Em 0 explode.
+func receber_dano(dano: float, de: Actor) -> void:
+	if destruido or dano <= 0.0:
+		return
+	vida -= dano
+	if vida <= 0.0:
+		_explodir(de)
+
+func _explodir(de: Actor) -> void:
+	destruido = true
+	vida = 0.0
+	var c := global_position + Vector3.UP
+	if arena and "effects" in arena and arena.effects:
+		arena.effects.explosao(c)
+	Sfx.play_at("explosao", c, 6.0)
+	if arena and "actors" in arena:
+		for a: Actor in arena.actors:
+			if is_instance_valid(a) and a.alive and a.global_position.distance_to(c) < 5.0:
+				var k := a.global_position.distance_to(c) / 5.0
+				a.take_damage(lerpf(110.0, 20.0, k), de, false, "Buggy")
+	if motorista:
+		sair(motorista)
+	_som.stop()
+	# carcaça escura
+	for mi in find_children("*", "MeshInstance3D", true, false):
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color(0.09, 0.08, 0.08)
+		m.roughness = 1.0
+		(mi as MeshInstance3D).material_override = m

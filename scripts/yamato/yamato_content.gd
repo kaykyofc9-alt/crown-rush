@@ -13,6 +13,9 @@ var _n := 0
 var vegetacao: YamatoVegetacao
 var construcoes: YamatoConstrucoes
 var carros: Carros
+## Vagas de buggy: 1 a cada 3 carros parados vira buggy (mesmo ponto da rua, já livre).
+var vagas_veiculos: Array[Transform3D] = []
+const BUGGY_CADA := 3
 
 func setup(p_map: YamatoMap, p_quality: int) -> void:
 	map = p_map
@@ -32,7 +35,14 @@ func setup(p_map: YamatoMap, p_quality: int) -> void:
 	carros = Carros.new()
 	carros.name = "Carros"
 	add_child(carros)
-	carros.setup(construcoes.carros)
+	var dados := construcoes.carros
+	var resto := PackedFloat32Array()
+	for i in range(0, dados.size(), 7):
+		if (i / 7) % BUGGY_CADA == 1:
+			vagas_veiculos.append(Transform3D(Basis(Vector3.UP, dados[i + 3]), Vector3(dados[i], dados[i + 1], dados[i + 2])))
+		else:
+			resto.append_array(dados.slice(i, i + 7))
+	carros.setup(resto)
 
 ## Golpe de picareta no cenário (árvores, pedras, carros). Vazio = não é destrutível.
 func golpear(collider: Object, forma: int, ponto: Vector3, dano: float) -> Dictionary:

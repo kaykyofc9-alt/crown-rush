@@ -70,6 +70,8 @@ var aiming := false
 var alive := true
 var arma := -1                    # WeaponData.Kind ou -1
 var sliding := false
+var dirigindo := false           # sentado ao volante (Buggy)
+var volante := 0.0                # -1..1 esterço (mãos giram o volante)
 var vault := -1.0                 # pulo de obstáculo 0..1 (negativo = não)
 var vault_mao := Vector3.ZERO     # onde as mãos apoiam (espaço do personagem)
 var vault_subir := false          # sobe em cima em vez de passar por cima
@@ -376,6 +378,15 @@ func atualizar(dt: float) -> void:
 			pe_e = Vector3(lerpf(0.13, -0.08, enc), 0.135 + 0.52 * enc, 0.22 * enc + 0.1 * pouso)
 			pe_d = Vector3(lerpf(-0.13, -0.36, enc), 0.135 + 0.4 * enc, 0.05 * enc - 0.08 * pouso)
 			polo_perna = Vector3(-0.5 * enc, 0.3, 1.0)
+	elif dirigindo:
+		# ao volante: sentado, costas no banco, pés à frente nos pedais
+		hp = Vector3(0, 0.5, -0.1)
+		hrot = Vector3(-0.2, 0.0, 0.0)
+		col = Vector3(0.1, 0.0, -volante * 0.05)
+		pe_e = Vector3(0.15, 0.1, 0.6)
+		pe_d = Vector3(-0.15, 0.1, 0.6)
+		polo_perna = Vector3(0, 1.0, 0.4)
+		cab = Vector3(0.05, -volante * 0.15, 0)
 	elif sliding:
 		# deslize: sentado no chão com as DUAS pernas esticadas à frente (uma levemente
 		# dobrada), tronco reclinado para trás e cabeça olhando para a frente
@@ -468,7 +479,7 @@ func atualizar(dt: float) -> void:
 	_mx_ar = move_toward(_mx_ar, 1.0 if no_ar_mx else 0.0, dt * 4.0)
 	var quer_mx := MIXAMO_ATIVO and ((not alive and state != Actor.State.SKYDIVE and state != Actor.State.PARACHUTE)
 		or (alive and state == Actor.State.GROUND and (on_floor or _ar < 0.12 or _mx_ar > 0.0) \
-		and not sliding and vault < 0.0 and (_emote == "" or _emote == "emote_vitoria")))
+		and not sliding and not dirigindo and vault < 0.0 and (_emote == "" or _emote == "emote_vitoria")))
 	if quer_mx:
 		quer_mx = _mx_amostrar(dt, agach_mx, md)
 	_w_mx = move_toward(_w_mx, 1.0 if quer_mx else 0.0, dt * (5.0 if quer_mx else 9.0))
@@ -918,6 +929,9 @@ func _bracos_soltos(lp: Vector3, rp: Vector3, md: Vector3, mov: float, ombro_e: 
 			a = Vector3(0.035, -0.39, 0.08) if lado == 0 else Vector3(-0.02, -0.385, 0.1)
 		if sliding and lado == 0:
 			a = Vector3(0.3, -0.34, -0.25)        # mão esquerda raspando o chão
+		if dirigindo:
+			# mãos no volante (10 e 2 horas), giram com o esterço
+			a = Vector3(-s * 0.04, -0.16 + s * volante * 0.07, 0.4)
 		if no_ar > 0.0:
 			var sobe := clampf(vel_y / 8.0, -1.0, 1.0)
 			a = a.lerp(Vector3(s * 0.25, 0.0 + (1.0 - sobe) * 0.07 + s * sin(_ar * 7.0) * 0.03, 0.12 - s * 0.03), no_ar)

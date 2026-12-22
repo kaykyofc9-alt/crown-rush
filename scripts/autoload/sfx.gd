@@ -125,6 +125,7 @@ func _sintetizar_tudo() -> void:
 	st["planador_abrir"] = _trava_asa(true)
 	st["planador_fechar"] = _trava_asa(false)
 	st["drone"] = _drone_laco()
+	st["motor"] = _motor_laco()
 	st["drone_sai"] = _drone_sai()
 	st["nave_motor"] = _nave_motor()
 	st["explosao"] = _explosao()
@@ -724,6 +725,36 @@ func _drone_laco() -> AudioStreamWAV:
 		var corpo := tanh(v * 1.4) * 0.45
 		s[i] = corpo + ar[i] * 0.16 * (0.8 + 0.2 * sin(t * TAU * 6.0))
 	return _laco(s, int(RATE * 0.25))
+
+## Motor do buggy em marcha lenta (o veículo sobe o pitch com a rotação): explosões dos
+## cilindros (pulsos graves com ressonância do escapamento, cada uma um pouco diferente)
+## + chiado do escape. 1 s com número inteiro de ciclos -> laço sem emenda.
+func _motor_laco() -> AudioStreamWAV:
+	var cruz := int(RATE * 2.0 / 48.0)
+	var n := int(RATE) + cruz
+	var rz := _ruido(n, 93)
+	var esc := _passa_faixa(rz, 380.0, 1.1, RATE)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var f0 := 48.0                      # explosões por segundo
+	var amp := []
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 931
+	for k in int(f0):
+		amp.append(rng.randf_range(0.75, 1.0))
+	for i in n:
+		var t := float(i) / RATE
+		var ciclo := t * f0
+		var k := int(ciclo) % int(f0)
+		var dt := (ciclo - floorf(ciclo)) / f0
+		var a: float = amp[k]
+		# explosão: ataque rápido, cai em ~12 ms, soa a 95 Hz e 210 Hz (escapamento)
+		var env := (1.0 - exp(-dt * 900.0)) * exp(-dt * 85.0)
+		var v := (sin(TAU * 95.0 * dt) * 0.7 + sin(TAU * 210.0 * dt + 0.6) * 0.35) * env * a
+		# zumbido mecânico contínuo (harmônicos da rotação)
+		v += sin(TAU * f0 * 0.5 * t) * 0.12 + sin(TAU * f0 * t) * 0.08
+		s[i] = tanh(v * 1.6) * 0.5 + esc[i] * 0.22 * (0.4 + env)
+	return _laco(s, cruz)
 
 ## Drone indo embora: rotação subindo (pitch sobe) e sopro de ar se afastando.
 func _drone_sai() -> AudioStreamWAV:

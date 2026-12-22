@@ -20,6 +20,7 @@ const LAYER_ACTORS := 2
 var movement: MovementConfig
 var rules: MatchConfig
 var arena: Node            # MatchController (efeitos, loot, zona)
+var veiculo: Veiculo = null   # dirigindo (sentado no assento do motorista)
 var display_name := "Jogador"
 var is_player := false
 var team := 0
@@ -118,6 +119,9 @@ func _physics_process(delta: float) -> void:
 		visual.vel_local = Vector3.ZERO
 		visual.update_pose(delta, 0.0, true, state, stance, 0.0, false, false, false)
 		return
+	if veiculo:
+		_dirigir(delta)
+		return
 	# LOD de simulação: bots longe da câmera (e fora de combate) andam a 30 Hz, com passo dobrado.
 	_tick_parity = not _tick_parity
 	if not is_player and state == State.GROUND and _hurt_timer <= 0.0 and _longe_da_camera(70.0):
@@ -160,6 +164,47 @@ func _physics_process(delta: float) -> void:
 
 var _pose_acc := 0.0
 var _morto_t := 0.0
+
+## Ao volante: o carro recebe o analógico (frente/ré e esterço) e o pulo vira freio de mão;
+## o personagem fica preso ao assento, sem arma na mão.
+func _dirigir(delta: float) -> void:
+	survived_time += delta
+	_hurt_timer -= delta
+	veiculo.comandar(input.move, input.jump_held)
+	var a := veiculo.assento()
+	global_transform = a
+	velocity = veiculo.velocity
+	aiming = false
+	visual.dirigindo = true
+	visual.volante = veiculo.ester / float(Veiculo.CONFIG.ester_max)
+	visual.vel_local = Vector3.ZERO
+	visual.vel_y = 0.0
+	visual.sliding = false
+	visual.update_pose(delta, 0.0, true, state, Stance.STAND, pitch, false, false, true)
+	input.clear_pulses()
+
+func veiculo_perto() -> Veiculo:
+	if state != State.GROUND or not alive:
+		return null
+	for v in get_tree().get_nodes_in_group("veiculos"):
+		if (v as Veiculo).pode_entrar(self):
+			return v
+	return null
+
+func _entrar_veiculo(v: Veiculo) -> void:
+	stance = Stance.STAND
+	_slide_t = 0.0
+	v.entrar(self)
+	visual.set_weapon(null)
+
+func _sair_veiculo() -> void:
+	var v := veiculo
+	v.sair(self)
+	visual.dirigindo = false
+	rotation = Vector3(0, yaw, 0)
+	var held := inventory.held()
+	visual.set_weapon(held.data if held else null)
+	inventory_changed.emit()
 var _tick_parity := false
 
 ## Bot além de "dist" metros da câmera (simulação a 30 Hz: longe, o passo dobrado não aparece).
@@ -1200,7 +1245,9 @@ func _hitscan(d: WeaponData, origin: Vector3, dir: Vector3, muzzle: Vector3) -> 
 			apply_hit(target, d, end, dist)
 		else:
 			arena.spawn_impact(end, hit.normal)
-			if hit.collider is DestructiblePiece and arena.has_method("atingir_estrutura"):
+			if hit.collider is Veiculo:
+				(hit.collider as Veiculo).receber_dano(d.damage * 0.6, self)
+			elif hit.collider is DestructiblePiece and arena.has_method("atingir_estrutura"):
 				arena.atingir_estrutura(self, hit.collider, d.damage, end)
 
 ## Calcula o dano de um acerto (usado por hitscan e projéteis).
@@ -1309,6 +1356,8 @@ func add_shield(amount: float) -> void:
 	vitals_changed.emit()
 
 func _die(attacker: Actor, source: String, headshot: bool) -> void:
+	if veiculo:
+		_sair_veiculo()
 	alive = false
 	state = State.DEAD
 	health = 0.0
@@ -1428,6 +1477,13 @@ func _give_weapon(p: LootPickup, slot: int) -> void:
 
 ## Troca a arma da mão pela do chão (botão "Trocar").
 func swap_with_nearest() -> void:
+	if veiculo:
+		_sair_veiculo()
+		return
+	var v := veiculo_perto()
+	if v:
+		_entrar_veiculo(v)
+		return
 	if arena.has_method("abrir_bau_perto") and arena.abrir_bau_perto(self):
 		return
 	var near: Array = arena.pickups_near(global_position, 2.0)

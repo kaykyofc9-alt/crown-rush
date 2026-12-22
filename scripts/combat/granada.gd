@@ -164,7 +164,11 @@ func _explodir() -> void:
 		var col: Object = r.collider
 		if col == null or ja.has(col):
 			continue
-		if col is DestructiblePiece:
+		if col is Veiculo:
+			ja[col] = true
+			var kv := clampf(c.distance_to((col as Veiculo).global_position) / esfera.radius, 0.0, 1.0)
+			(col as Veiculo).receber_dano(DANO_PECA * 0.8 * (1.0 - kv * 0.6), dono if is_instance_valid(dono) else null)
+		elif col is DestructiblePiece:
 			ja[col] = true
 			var pc := col as DestructiblePiece
 			var k2 := clampf(c.distance_to(pc.centro()) / esfera.radius, 0.0, 1.0)

@@ -88,6 +88,7 @@ func _ready() -> void:
 	zone.setup(zone_cfg, island, seed_value)
 	zone.warning.connect(func(t: String) -> void: message.emit(t))
 	_spawn_loot()
+	_spawn_veiculos()
 	BuildingGridManager.limpar()
 	estruturas = Node3D.new()
 	estruturas.name = "Estruturas"
@@ -738,6 +739,18 @@ func has_line_of_sight(a: Actor, b: Actor) -> bool:
 	return not get_world_3d().direct_space_state.intersect_ray(q)
 
 # ---------------------------------------------------------------- efeitos
+## Buggies nas vagas escolhidas pelo mapa (Yamatō); a ilha antiga não tem veículos.
+var veiculos: Array[Veiculo] = []
+func _spawn_veiculos() -> void:
+	if not island.has_method("vagas_veiculos"):
+		return
+	for xf: Transform3D in island.vagas_veiculos():
+		var v := Veiculo.new()
+		v.arena = self
+		add_child(v)
+		v.global_transform = xf
+		veiculos.append(v)
+
 func spawn_tracer(from: Vector3, to: Vector3, _color: Color, tipo := 0) -> void:
 	if from.distance_squared_to(rig.camera.global_position) < 250.0 * 250.0:
 		effects.tiro.tracante(from, to, tipo)
@@ -918,6 +931,10 @@ func _process(delta: float) -> void:
 	touch.context_swap = near_txt
 	if player.state == Actor.State.GROUND and bau_perto(player.global_position) != null:
 		touch.context_swap = "Abrir baú"
+	if player.veiculo:
+		touch.context_swap = "Sair do buggy"
+	elif player.veiculo_perto():
+		touch.context_swap = "Dirigir"
 	hud.swap_hint = touch.context_swap
 	if ponto_fraco.ativo() and ponto_fraco.global_position.distance_squared_to(player.global_position) > 64.0:
 		ponto_fraco.esconder()
