@@ -144,7 +144,7 @@ void fragment() {
 ## Reconstrói o personagem com a skin equipada (cor da roupa).
 func aplicar_cosmeticos() -> void:
 	var cor := Catalogo.cor_item(Perfil.equipado_em("skins"))
-	personagem.rebuild(cor, cor.darkened(0.15), "ghost")
+	personagem.rebuild(cor, cor.darkened(0.15), Perfil.personagem)
 	personagem.set_weapon(null)
 
 ## Fração horizontal da tela onde o personagem fica (0,5 = centro).

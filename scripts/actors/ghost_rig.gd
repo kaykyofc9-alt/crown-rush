@@ -8,6 +8,15 @@ extends Node3D
 
 const CENA_JOGADOR := "res://assets/ghost/ghost_jogador.scn"
 const CENA_BOT := "res://assets/ghost/ghost_bot.scn"
+## Personagens com o mesmo esqueleto (Mixamo, 65 ossos): [cena jogador, cena bot,
+## cor, cor dos bots, relevo, troca de cor da roupa].
+const PERSONAGENS := {
+	"ghost": ["res://assets/ghost/ghost_jogador.scn", "res://assets/ghost/ghost_bot.scn",
+		"res://assets/ghost/ghost_cor.jpg", "res://assets/ghost/ghost_cor_bot.jpg", "res://assets/ghost/ghost_relevo.jpg", true],
+	"feminina": ["res://assets/feminina/feminina_jogador.scn", "res://assets/feminina/feminina_bot.scn",
+		"res://assets/feminina/feminina_cor.jpg", "res://assets/feminina/feminina_cor_bot.jpg", "res://assets/feminina/feminina_relevo.jpg", false],
+}
+var personagem := "ghost"
 
 const PALMA := 0.075  # distância do pulso ao centro da palma em metros
 const BARRA := Vector3(0, 1.63, 0.63)
@@ -119,14 +128,17 @@ var _arremesso := -1.0            # tempo do arremesso de granada (<0 = parado)
 var arma_visivel := true
 
 func montar(bot: bool, cor_roupa: Color, padrao: bool) -> void:
-	var caminho := CENA_BOT if bot else CENA_JOGADOR
+	if not PERSONAGENS.has(personagem) or not ResourceLoader.exists(PERSONAGENS[personagem][0]):
+		personagem = "ghost"
+	var dados: Array = PERSONAGENS[personagem]
+	var caminho: String = dados[1] if bot else dados[0]
 	if not _cenas.has(caminho):
 		_cenas[caminho] = load(caminho)
 	var cena: Node3D = (_cenas[caminho] as PackedScene).instantiate()
 	add_child(cena)
 	skel = cena.get_node("Esqueleto")
 	corpo = skel.get_node("Corpo")
-	corpo.material_override = _material(bot, cor_roupa, padrao)
+	corpo.material_override = _material(bot, cor_roupa, padrao or not dados[5], dados)
 	_pai.resize(skel.get_bone_count())
 	_off.resize(skel.get_bone_count())
 	G.resize(skel.get_bone_count())
@@ -159,8 +171,8 @@ func _fechar_maos() -> void:
 		var ang: float = (POLEGAR if nm.contains("Thumb") else DOBRA)[seg - 1]
 		skel.set_bone_pose_rotation(i, Quaternion(eixo.normalized(), ang))
 
-static func _material(bot: bool, cor: Color, padrao: bool) -> ShaderMaterial:
-	var chave := "%s|%s|%s" % [bot, cor.to_html(), padrao]
+static func _material(bot: bool, cor: Color, padrao: bool, dados: Array) -> ShaderMaterial:
+	var chave := "%s|%s|%s|%s" % [dados[0], bot, cor.to_html(), padrao]
 	if _mats.has(chave):
 		return _mats[chave]
 	if _shader == null:
@@ -208,9 +220,9 @@ void fragment() {
 """
 	var m := ShaderMaterial.new()
 	m.shader = _shader
-	m.set_shader_parameter("cor", load("res://assets/ghost/ghost_cor_bot.jpg" if bot else "res://assets/ghost/ghost_cor.jpg"))
-	if not bot and ResourceLoader.exists("res://assets/ghost/ghost_relevo.jpg"):
-		m.set_shader_parameter("relevo", load("res://assets/ghost/ghost_relevo.jpg"))
+	m.set_shader_parameter("cor", load(dados[3] if bot else dados[2]))
+	if not bot and ResourceLoader.exists(dados[4]):
+		m.set_shader_parameter("relevo", load(dados[4]))
 		m.set_shader_parameter("usa_relevo", true)
 	m.set_shader_parameter("troca", not padrao)
 	m.set_shader_parameter("base_hsv", BASE_HSV)

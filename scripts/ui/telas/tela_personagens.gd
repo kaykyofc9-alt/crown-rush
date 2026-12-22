@@ -1,6 +1,6 @@
 extends TelaBase
-## Personagens: por enquanto só o Ghost está disponível. Os outros espaços ficam
-## bloqueados como "em breve" (sem habilidades inventadas que mexam no equilíbrio).
+## Personagens: Ghost e Aya (mesmas regras, sem habilidade especial). Os outros espaços
+## ficam bloqueados como "em breve" (sem habilidades inventadas que mexam no equilíbrio).
 
 func titulo_tela() -> String:
 	return "PERSONAGENS"
@@ -20,9 +20,16 @@ func _categoria(id: String) -> void:
 	grade.add_theme_constant_override("v_separation", 10)
 	col.add_child(grade)
 	if id in ["todos", "tatico"]:
-		var g := cartao("Ghost", 3, "pessoa", Catalogo.cor_item(Perfil.equipado_em("skins")), Perfil.personagem == "ghost", false, Vector2(120, 140))
-		grade.add_child(g)
-	for i in (5 if id == "todos" else 2):
+		for par: Array in [["ghost", "Ghost"], ["feminina", "Aya"]]:
+			var pid: String = par[0]
+			var g := cartao(par[1], 3, "pessoa", Catalogo.cor_item(Perfil.equipado_em("skins")), Perfil.personagem == pid, false, Vector2(120, 140))
+			g.pressed.connect(func() -> void:
+				Perfil.personagem = pid
+				Perfil.salvar()
+				lobby.aplicar_cosmeticos()
+				escolher(id))
+			grade.add_child(g)
+	for i in (4 if id == "todos" else 1):
 		var c := cartao("Em breve", 0, "pessoa", Color(0.4, 0.4, 0.45), false, true, Vector2(120, 140))
 		c.pressed.connect(func() -> void: lobby.mostrar_toast("Novo personagem chega numa próxima temporada."))
 		grade.add_child(c)
@@ -32,9 +39,10 @@ func _categoria(id: String) -> void:
 		var v := VBoxContainer.new()
 		v.add_theme_constant_override("separation", 6)
 		info.add_child(v)
-		v.add_child(Tema.rotulo("GHOST", 32))
+		var fem := Perfil.personagem == "feminina"
+		v.add_child(Tema.rotulo("AYA" if fem else "GHOST", 32))
 		v.add_child(Tema.rotulo("TÁTICO • TEMPORADA 1", 15, Tema.AMARELO))
-		var d := Tema.rotulo("Operador silencioso das ruas de Yamatō. Equilibrado: sem habilidade especial ativa nesta temporada, joga com as mesmas regras de todos.", 15, Tema.TEXTO_2, false)
+		var d := Tema.rotulo(("Batedora ágil dos telhados de Yamatō." if fem else "Operador silencioso das ruas de Yamatō.") + " Equilibrado: sem habilidade especial ativa nesta temporada, joga com as mesmas regras de todos.", 15, Tema.TEXTO_2, false)
 		d.autowrap_mode = TextServer.AUTOWRAP_WORD
 		d.custom_minimum_size = Vector2(360, 0)
 		v.add_child(d)

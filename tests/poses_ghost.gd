@@ -96,7 +96,7 @@ func _ready() -> void:
 		cv.position = Vector3((i % 8) * 1.6, 0, -(i / 8) * 2.6) if parte < 0 else Vector3(i * 1.4, 0, 0)
 		cv.rotation.y = -PI * 0.5 if lado else 0.0
 		var bots := args.size() > 3 and args[3] == "bots"
-		cv.build(Color.from_hsv(i * 0.13, 0.8, 0.8) if bots else Color(0.42, 0.18, 0.62), Color.WHITE, "ghost_bot" if bots else "ghost")
+		cv.build(Color.from_hsv(i * 0.13, 0.8, 0.8) if bots else Color(0.42, 0.18, 0.62), Color.WHITE, ("feminina" if OS.get_cmdline_user_args().has("feminina") else "ghost") + ("_bot" if bots else ""))
 		var p: Dictionary = poses[i][1]
 		if p.has("arma"):
 			cv.set_weapon(armas[p.arma])

@@ -66,7 +66,7 @@ func build(hoodie_color: Color, pants_color := Color(0.2, 0.42, 0.95), p_estilo 
 	hoodie = hoodie_color
 	pants = pants_color
 	estilo = p_estilo
-	if estilo.begins_with("ghost") and ResourceLoader.exists(GhostRig.CENA_JOGADOR):
+	if (estilo.begins_with("ghost") or estilo.begins_with("feminina")) and ResourceLoader.exists(GhostRig.CENA_JOGADOR):
 		_montar_rig()
 		return
 	var tons := [Color(0.94, 0.76, 0.6), Color(0.78, 0.57, 0.42), Color(0.55, 0.37, 0.25), Color(0.36, 0.24, 0.17)]
@@ -106,7 +106,7 @@ func build(hoodie_color: Color, pants_color := Color(0.2, 0.42, 0.95), p_estilo 
 ## Ghost de verdade (modelo do Tripo com esqueleto próprio). Bots usam a malha leve e
 ## uma skin do catálogo; o jogador usa a skin equipada.
 func _montar_rig() -> void:
-	var bot := estilo == "ghost_bot"
+	var bot := estilo.ends_with("_bot")
 	var cor := hoodie
 	if bot:
 		var skins := Catalogo.da_categoria("skins")
@@ -114,6 +114,7 @@ func _montar_rig() -> void:
 		cor = it.cor
 	var padrao := cor.is_equal_approx(Catalogo.cor_item("skin_ghost"))
 	rig = GhostRig.new()
+	rig.personagem = estilo.trim_suffix("_bot")
 	add_child(rig)
 	rig.montar(bot, cor, padrao)
 	rig.lobby = lobby
