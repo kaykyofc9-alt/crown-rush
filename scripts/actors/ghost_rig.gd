@@ -134,6 +134,30 @@ func montar(bot: bool, cor_roupa: Color, padrao: bool) -> void:
 		_pai[i] = skel.get_bone_parent(i)
 		_off[i] = skel.get_bone_rest(i).origin
 	_hp = _off[HIPS]
+	_fechar_maos()
+
+## Mãos fechadas: dobra as três falanges de cada dedo (esqueleto do Mixamo, ossos depois
+## do índice 21). O eixo de dobra é perpendicular ao dedo e à normal da palma (pose T com
+## palmas para baixo), então o mesmo cálculo serve para as duas mãos. Feito uma vez só:
+## o rig não mexe nesses ossos, que seguem a mão.
+func _fechar_maos() -> void:
+	const DOBRA := [1.05, 1.35, 0.9]
+	const POLEGAR := [0.25, 0.45, 0.4]
+	for i in range(R_TOE + 1, skel.get_bone_count()):
+		var nm := skel.get_bone_name(i)
+		if not nm.contains("Hand"):
+			continue
+		var seg := int(nm.right(1))
+		if seg < 1 or seg > 3 or i + 1 >= skel.get_bone_count():
+			continue
+		var dir := _off[i + 1]
+		if dir.length() < 0.001:
+			continue
+		var eixo := dir.normalized().cross(Vector3.DOWN)
+		if eixo.length() < 0.01:
+			continue
+		var ang: float = (POLEGAR if nm.contains("Thumb") else DOBRA)[seg - 1]
+		skel.set_bone_pose_rotation(i, Quaternion(eixo.normalized(), ang))
 
 static func _material(bot: bool, cor: Color, padrao: bool) -> ShaderMaterial:
 	var chave := "%s|%s|%s" % [bot, cor.to_html(), padrao]
@@ -341,14 +365,16 @@ func atualizar(dt: float) -> void:
 			pe_d = Vector3(lerpf(-0.13, -0.36, enc), 0.135 + 0.4 * enc, 0.05 * enc - 0.08 * pouso)
 			polo_perna = Vector3(-0.5 * enc, 0.3, 1.0)
 	elif sliding:
-		# deslize: perna da frente esticada, a de trás dobrada por baixo, tronco para trás
-		hp = Vector3(0, 0.36, -0.05)
-		hrot = Vector3(-0.3, 0.25, 0.05)
-		col = Vector3(-0.1, -0.3, 0.08)
-		pe_e = Vector3(0.1, 0.12, 0.66)
-		pe_d = Vector3(-0.24, 0.07, 0.12)
-		polo_perna = Vector3(-0.4, 1.0, 0.3)
-		cab = Vector3(0.15, 0.25, 0)
+		# deslize: sentado no chão com as DUAS pernas esticadas à frente (uma levemente
+		# dobrada), tronco reclinado para trás e cabeça olhando para a frente
+		var trem := sin(_t * 31.0) * 0.006          # vibração do atrito no chão
+		hp = Vector3(0, 0.25 + trem, -0.16)
+		hrot = Vector3(-0.42, 0.12, 0.04)
+		col = Vector3(-0.05, -0.12, 0.05)
+		pe_e = Vector3(0.12, 0.07, 0.72)
+		pe_d = Vector3(-0.15, 0.09 + trem, 0.58)
+		polo_perna = Vector3(0, 1.0, 0.25)
+		cab = Vector3(0.38, 0.12, 0)
 	elif stance == Actor.Stance.PRONE:
 		deit = 1.0
 		hp = Vector3(0, 0.95, 0)

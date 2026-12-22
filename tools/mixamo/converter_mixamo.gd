@@ -22,21 +22,22 @@ const CLIPES := {
 	"correr": ["Fast Run.fbx", 1, true],
 	"correr_tras": ["Running Backward.fbx", 0, true],
 	"agachado": ["Idle Crouching.fbx", 0, true],
-	"agachado_esq": ["Crouched Sneaking Left.fbx", 0, true],
-	"agachado_dir": ["Crouched Sneaking Right.fbx", 0, true],
+	# os clipes "sneaking" vêm com o corpo virado ~160°: "alinhar" tira o giro do quadril
+	"agachado_esq": ["Crouched Sneaking Left.fbx", 0, true, {"alinhar": true}],
+	"agachado_dir": ["Crouched Sneaking Right.fbx", 0, true, {"alinhar": true}],
 	"agachado_frente": ["Walk Crouching Forward.fbx", 2, true],
 	"correr_rapido": ["Sprint Forward.fbx", 2, true],
 	"deitado": ["Prone Idle.fbx", 2, true],
 	"deitado_frente": ["Prone Forward.fbx", 2, true],
-	"queda": ["Falling Idle.fbx", 2, true],
+	"queda": ["Falling Idle.fbx", 2, true, {"tronco": 0.14, "cabeca": 0.85}],
 	"morte": ["Dying (1).fbx", 2, false],
 	"morte_tras": ["Falling Back Death.fbx", 2, false],
 	"granada": ["Throw Grenade.fbx", 0, false],
 	"atingido": ["Hit Reaction.fbx", 0, false],
 	"levantar": ["Getting Up.fbx", 0, false],
 	"correr_picareta": ["Run With Sword.fbx", 1, true],
-	"pulo": ["Jump.fbx", 1, false],
-	"pulo_correndo": ["Jump run.fbx", 1, false],
+	"pulo": ["Jump.fbx", 1, false, {"tronco": 0.14, "cabeca": 0.7}],
+	"pulo_correndo": ["Jump run.fbx", 1, false, {"tronco": 0.2, "cabeca": 0.7}],
 	"golpe": ["Great Sword Slash.fbx", 1, false],
 	"pouso": ["Hard Landing.fbx", 0, false],
 	"aplaudir": ["Clapping.fbx", 0, true],
@@ -64,11 +65,68 @@ func _init() -> void:
 		if clipe == null:
 			print("FALHOU ", nome, " ", caminho)
 			continue
+		var opc: Dictionary = c[3] if c.size() > 3 else {}
+		if opc.get("alinhar", false):
+			_alinhar(clipe)
+		if opc.has("tronco"):
+			_tronco_reto(clipe, float(opc.tronco))
+		if opc.has("cabeca"):
+			_cabeca_reta(clipe, float(opc.cabeca))
 		var err := ResourceSaver.save(clipe, "res://assets/ghost/mixamo/%s.res" % nome)
 		print("CLIPE %s quadros=%d dur=%.2f vel=%s err=%d" % [nome, clipe.quadros, clipe.duracao(), clipe.vel, err])
 	ghost.free()
 	print("CONVERSAO_FIM")
 	quit()
+
+func _q(c: ClipeMixamo, q: int, k: int) -> Quaternion:
+	var o := (q * 22 + k) * 4
+	return Quaternion(c.rot[o], c.rot[o + 1], c.rot[o + 2], c.rot[o + 3])
+
+func _pq(c: ClipeMixamo, q: int, k: int, v: Quaternion) -> void:
+	var o := (q * 22 + k) * 4
+	c.rot[o] = v.x
+	c.rot[o + 1] = v.y
+	c.rot[o + 2] = v.z
+	c.rot[o + 3] = v.w
+
+## Tira o giro médio do quadril (em torno de Y): o corpo fica de frente para +Z, como os
+## outros clipes. Gira tudo junto (ossos, quadril e velocidade), então a direção do
+## deslocamento também gira: o print mostra para onde o clipe anda depois.
+func _alinhar(c: ClipeMixamo) -> void:
+	var soma := Vector2.ZERO
+	for q in c.quadros:
+		var f := Basis(_q(c, q, 0)) * Vector3(0, 0, 1)
+		soma += Vector2(f.x, f.z).normalized()
+	var giro := atan2(soma.x, soma.y)
+	var corr := Quaternion(Vector3.UP, -giro)
+	for q in c.quadros:
+		for k in 22:
+			_pq(c, q, k, (corr * _q(c, q, k)).normalized())
+		c.quadril[q] = corr * c.quadril[q]
+	c.vel = corr * c.vel
+	print("  alinhado: giro %.0f°, agora anda para %s" % [rad_to_deg(giro), "a esquerda (+X)" if c.vel.x > 0 else "a direita (-X)"])
+
+## Pescoço e cabeça seguem o peito (peso w): sem olhar para o chão no pulo e na queda.
+## Tronco quase em pé: gira juntos coluna, cabeça e braços (globais 1..13) para que a
+## direção MÉDIA do peito fique vertical, com "incl" rad de inclinação para a frente.
+## O movimento do clipe continua; as pernas não mudam.
+func _tronco_reto(c: ClipeMixamo, incl: float) -> void:
+	var media := Vector3.ZERO
+	for q in c.quadros:
+		media += _q(c, q, 3) * Vector3.UP
+	media = media.normalized()
+	var alvo := Vector3(0, cos(incl), sin(incl))
+	var giro := Quaternion(media, alvo)
+	print("  tronco: inclinação média %.0f° -> %.0f°" % [rad_to_deg(media.angle_to(Vector3.UP)), rad_to_deg(incl)])
+	for q in c.quadros:
+		for k in range(1, 14):
+			_pq(c, q, k, (giro * _q(c, q, k)).normalized())
+
+func _cabeca_reta(c: ClipeMixamo, w: float) -> void:
+	for q in c.quadros:
+		var peito := _q(c, q, 3)
+		for k in [4, 5]:
+			_pq(c, q, k, _q(c, q, k).slerp(peito, w).normalized())
 
 func _converter(caminho: String, off: Array[Vector3], laco: bool) -> ClipeMixamo:
 	var doc := FBXDocument.new()
