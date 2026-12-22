@@ -30,6 +30,10 @@ const CARGAS_SIMULTANEAS := 2
 var _carregando := {}
 var _pend := {}      # caminho -> Vector2i
 var _ultima_camera := Vector3.INF
+## Colisão das partes visuais sem caixa (pisos, telhados, bases, postes): forma côncava
+## por ladrilho, carregada junto com a versão completa (tools/yamato/gerar_colisao_visual.gd).
+var _col_pend := {}  # caminho -> Vector2i
+var _col := {}       # Vector2i -> StaticBody3D
 var _em_altura := false
 
 func setup(p_dir: String, p_quality: int) -> void:
@@ -140,10 +144,14 @@ func update_streaming(cam: Vector3, high: bool) -> void:
 		elif not quer and _near.has(t) and (high or d > perto + 60.0):
 			_near[t].queue_free()
 			_near.erase(t)
+			if _col.has(t):
+				_col[t].queue_free()
+				_col.erase(t)
 			if _far.has(t):
 				_far[t].visible = true
 
 func _poll(limite := 32) -> void:
+	_poll_colisao()
 	for caminho in _pend.keys():
 		# Limitar também a descompressão em paralelo na descida sobre Kyoto.
 		if not _carregando.has(caminho):
@@ -171,6 +179,7 @@ func _poll(limite := 32) -> void:
 		mi.mesh = MK.aplicar(recurso)
 		add_child(mi)
 		_near[t] = mi
+		_pedir_colisao(t)
 		# Rever inclusive as cargas concluídas após um salto de câmera.
 		_ultima_camera = Vector3.INF
 		if _far.has(t):
@@ -180,4 +189,34 @@ func _poll(limite := 32) -> void:
 			break
 
 func pending() -> bool:
-	return not _pend.is_empty()
+	return not _pend.is_empty() or not _col_pend.is_empty()
+
+func _pedir_colisao(t: Vector2i) -> void:
+	var caminho := dir + "colisao/s_%02d_%02d.res" % [t.x, t.y]
+	if _col.has(t) or not ResourceLoader.exists(caminho):
+		return
+	if ResourceLoader.load_threaded_request(caminho, "", false) == OK:
+		_col_pend[caminho] = t
+
+func _poll_colisao() -> void:
+	for caminho in _col_pend.keys():
+		var st := ResourceLoader.load_threaded_get_status(caminho)
+		if st == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			continue
+		var t: Vector2i = _col_pend[caminho]
+		_col_pend.erase(caminho)
+		if st != ResourceLoader.THREAD_LOAD_LOADED:
+			continue
+		var forma: Shape3D = ResourceLoader.load_threaded_get(caminho)
+		if not _near.has(t) or _col.has(t):
+			continue
+		var corpo := StaticBody3D.new()
+		corpo.name = "ColisaoVisual_%d_%d" % [t.x, t.y]
+		corpo.collision_layer = 1
+		corpo.collision_mask = 0
+		var cs := CollisionShape3D.new()
+		cs.shape = forma
+		corpo.add_child(cs)
+		add_child(corpo)
+		_col[t] = corpo
+		break

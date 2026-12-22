@@ -2,6 +2,7 @@ extends SceneTree
 ## Gerador offline do mapa Yamatō. Salva tudo em res://maps/yamato/ (o jogo só carrega).
 ## Uso: godot_console --headless --path . --script res://tools/yamato/gerar_yamato.gd -- <etapas>
 ## Etapas: relevo, vegetacao, construcoes, locais, nav, tudo
+## Depois de "construcoes" ou "relevo", rode também (com janela) tools/yamato/gerar_colisao_visual.gd.
 const L := preload("res://scripts/yamato/yamato_layout.gd")
 const Relevo := preload("res://tools/yamato/gerar_relevo.gd")
 const DIR := "res://maps/yamato/"

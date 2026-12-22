@@ -23,6 +23,9 @@ var _malha_longe := {}
 var _longe := {}             # Vector2i(area) -> {especie: MultiMesh}
 var _cel := {}               # Vector2i(célula) -> [[especie, área, índice_no_mm, Transform3D, tom], ...]
 var _ativas := {}            # Vector2i(célula) -> Node3D
+## Formas convexas das partes rígidas por espécie (tools/yamato/gerar_colisao_visual.gd):
+## tronco em faixas de altura, pedras em blocos. Seguem a malha visual de perto.
+var _col_formas := {}        # especie -> Array[Shape3D]
 ## Árvores/pedras destruídas (chave "cx_cz_i") e vida das atingidas.
 var _quebradas := {}
 var _vida := {}
@@ -49,6 +52,13 @@ func setup(dir: String, p_quality: int, extra := {}) -> void:
 	mat.shader = preload("res://scripts/yamato/vegetacao.gdshader")
 	mat.set_shader_parameter("vento", 0.0 if quality == 0 else 1.0)
 	for e in Veg.ESPECIES:
+		var lista: Array[Shape3D] = []
+		for k in 8:
+			var caminho := dir + "veg/col_%s_%d.res" % [e, k]
+			if not ResourceLoader.exists(caminho):
+				break
+			lista.append(load(caminho))
+		_col_formas[e] = lista
 		_malha_perto[e] = load(dir + "veg/%s_perto.res" % e)
 		_malha_longe[e] = load(dir + "veg/%s_longe.res" % e)
 		for m: Mesh in [_malha_perto[e], _malha_longe[e]]:
@@ -168,7 +178,15 @@ func _ativar(c: Vector2i) -> void:
 		onde[idx] = [e, por_esp[e].size()]
 		por_esp[e].append(item)
 		var col := Veg.colisao(e)
-		if col.x > 0.0:
+		var convexas: Array = _col_formas.get(e, [])
+		if col.x > 0.0 and not convexas.is_empty():
+			for forma_c: Shape3D in convexas:
+				formas.append(idx)
+				var csc := CollisionShape3D.new()
+				csc.shape = forma_c
+				csc.transform = item[3]
+				corpo.add_child(csc)
+		elif col.x > 0.0:
 			formas.append(idx)
 			var xf: Transform3D = item[3]
 			var esc := xf.basis.get_scale().x
@@ -273,7 +291,10 @@ func golpear(collider: Object, forma: int, dano: float) -> Dictionary:
 		if onde.has(idx):
 			var mm: MultiMesh = mms[onde[idx][0]]
 			mm.set_instance_transform(onde[idx][1], Transform3D(Basis().scaled(Vector3.ZERO), xf.origin))
-		var cs := collider.get_child(forma) as CollisionShape3D
-		if cs:
-			cs.set_deferred("disabled", true)
+		# a árvore/pedra pode ter várias formas (faixas): desligar todas
+		for i in formas.size():
+			if formas[i] == idx:
+				var cs := collider.get_child(i) as CollisionShape3D
+				if cs:
+					cs.set_deferred("disabled", true)
 	return res

@@ -550,12 +550,24 @@ func atualizar(dt: float) -> void:
 	if arma >= 0 and arma_vis and arma != WeaponData.Kind.PISTOL and arma != WeaponData.Kind.MELEE and not uma_mao and not deitado and state == Actor.State.GROUND and alive:
 		torcao = -0.42 * (1.0 - _lado * 0.7)
 	var g_tor: float = golpe[2]
+	# Com arma na mão o peito fica sempre de frente para a mira: os clipes de andar de lado
+	# giram o tronco ~45° (o quadril até 84°) e a arma apontava para o lado enquanto a bala
+	# saía para a frente. As pernas continuam de lado; a coluna desfaz o giro.
+	var trava_peito := arma >= 0 and arma_vis and state == Actor.State.GROUND and alive and not deitado and _w_mx > 0.001
 	_fk_mx(SPINE, Basis.from_euler(Vector3(c.x * 0.35 + aim_pitch * 0.33 + resp2, c.y * 0.3 + g_tor * 0.3, c.z * 0.35)),
 		Basis.from_euler(Vector3(aim_pitch * 0.33 + (golpe[3] as float) * 0.35, g_tor * 0.3, 0)))
 	_fk_mx(SPINE1, Basis.from_euler(Vector3(c.x * 0.35 + aim_pitch * 0.33, c.y * 0.35 + g_tor * 0.35, c.z * 0.35)),
 		Basis.from_euler(Vector3(aim_pitch * 0.33 + (golpe[3] as float) * 0.35, g_tor * 0.35, 0)))
 	_fk_mx(SPINE2, Basis.from_euler(Vector3(c.x * 0.3 + aim_pitch * 0.34 - _recuo * 0.04, c.y * 0.35 + torcao + g_tor * 0.35, c.z * 0.3)),
 		Basis.from_euler(Vector3(aim_pitch * 0.34 - _recuo * 0.04 + (golpe[3] as float) * 0.3, torcao + g_tor * 0.35, 0)))
+	# giro do peito que vem do clipe (some com a trava), repartido pela coluna
+	var giro_clipe := 0.0
+	if trava_peito:
+		var zc := Basis(_mx[SPINE2] as Quaternion).z
+		giro_clipe = atan2(zc.x, zc.z) * _w_mx
+		_girar_coluna(SPINE, -giro_clipe * 0.35)
+		_girar_coluna(SPINE1, -giro_clipe * 0.7)
+		_girar_coluna(SPINE2, -giro_clipe)
 	var cabeca := _cabeca
 	if deitado and alive:
 		cabeca = Vector3(-0.55 * _corpo_rot - pitch * 0.3, 0, 0)
@@ -563,6 +575,9 @@ func atualizar(dt: float) -> void:
 		Basis.from_euler(Vector3(-pitch * 0.12, -(torcao + g_tor) * 0.5, 0)))
 	_fk_mx(HEAD, Basis.from_euler(Vector3(cabeca.x * 0.6, cabeca.y * 0.6 - (torcao + g_tor) * 0.5, cabeca.z * 0.6)),
 		Basis.from_euler(Vector3(-pitch * 0.18, -(torcao + g_tor) * 0.5, 0)))
+	if trava_peito:
+		_girar_coluna(NECK, -giro_clipe)
+		_girar_coluna(HEAD, -giro_clipe)
 
 	# --- arma e alvos das mãos -------------------------------------------
 	var alvo_e := Vector3.ZERO
@@ -1198,6 +1213,14 @@ func _pose_emote(hp: Vector3, col: Vector3, cab: Vector3) -> Array:
 	return []
 
 # ---------------------------------------------------------------- utilitários do esqueleto
+## Gira um osso da coluna em volta do eixo vertical do personagem (rotação global).
+func _girar_coluna(i: int, ang: float) -> void:
+	if absf(ang) < 0.0005:
+		return
+	var p := G[_pai[i]]
+	G[i] = Transform3D(Basis(Vector3.UP, ang) * G[i].basis, p * _off[i])
+	_pose(i, G[i].basis)
+
 func _pose(i: int, global_b: Basis) -> void:
 	var local := global_b if _pai[i] < 0 else G[_pai[i]].basis.inverse() * global_b
 	skel.set_bone_pose_rotation(i, local.get_rotation_quaternion())

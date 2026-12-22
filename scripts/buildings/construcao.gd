@@ -88,6 +88,11 @@ func construir() -> void:
 		var dono := corpo.create_shape_owner(corpo)
 		corpo.shape_owner_set_transform(dono,par[0])
 		corpo.shape_owner_add_shape(dono,par[1])
+	# Pisos, degraus, telhados e peças visuais sem caixa (tools/yamato/gerar_colisao_visual.gd).
+	var visual := "res://maps/yamato/colisao/local_%s.res" % tipo
+	if ResourceLoader.exists(visual):
+		var dono_v := corpo.create_shape_owner(corpo)
+		corpo.shape_owner_add_shape(dono_v, load(visual))
 	for ponto in loot:
 		var marcador := Marker3D.new()
 		marcador.position = ponto

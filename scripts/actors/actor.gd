@@ -16,6 +16,9 @@ enum Stance { STAND, CROUCH, PRONE }
 
 const LAYER_WORLD := 1
 const LAYER_ACTORS := 2
+## Parte de cima dos veículos (gaiola, para-brisa): bloqueia só personagens, não tiros.
+const LAYER_VEICULO := 4
+const MASCARA_CORPO := LAYER_WORLD | LAYER_VEICULO
 
 var movement: MovementConfig
 var rules: MatchConfig
@@ -75,7 +78,7 @@ func setup(p_movement: MovementConfig, p_rules: MatchConfig, p_arena: Node, p_na
 	inventory = Inventory.new(melee)
 	_rng.randomize()
 	collision_layer = LAYER_ACTORS
-	collision_mask = LAYER_WORLD
+	collision_mask = MASCARA_CORPO
 	floor_max_angle = deg_to_rad(movement.max_slope_deg)
 	floor_snap_length = 0.35
 	_capsule = CapsuleShape3D.new()
@@ -112,8 +115,15 @@ func _physics_process(delta: float) -> void:
 		if _morto_t > 3.5 and is_on_floor():
 			set_physics_process(false)
 			return
-		velocity.x = 0.0
-		velocity.z = 0.0
+		if _arremesso_t > 0.0:
+			# atropelado: o corpo voa e rola até parar
+			_fim_arremesso(delta)
+			if is_on_floor():
+				velocity.x *= 0.86
+				velocity.z *= 0.86
+		else:
+			velocity.x = 0.0
+			velocity.z = 0.0
 		velocity.y -= movement.gravity * delta
 		_slide()
 		visual.vel_local = Vector3.ZERO
@@ -344,10 +354,45 @@ func _wish_dir() -> Vector3:
 	var m := input.move.limit_length(1.0)
 	return Vector3(m.x, 0.0, -m.y).rotated(Vector3.UP, yaw)
 
+## Arremesso (atropelamento): perde o controle por "tempo" segundos e ignora a colisão com
+## quem arremessou (o carro passa por baixo em vez de empurrar o corpo para o teto).
+var _arremesso_t := 0.0
+var _arremesso_de: PhysicsBody3D = null
+
+func arremessar(v: Vector3, de: PhysicsBody3D = null, tempo := 0.9) -> void:
+	if veiculo or state != State.GROUND:
+		return
+	if _vault_t >= 0.0:
+		_vault_t = -1.0
+		visual.vault = -1.0
+		collision_mask = MASCARA_CORPO
+	_slide_t = 0.0
+	_jump_hold = 0.0
+	velocity = v
+	_arremesso_t = tempo
+	if is_instance_valid(_arremesso_de):
+		remove_collision_exception_with(_arremesso_de)
+	_arremesso_de = de
+	if de:
+		add_collision_exception_with(de)
+	if v.y > 0.0:
+		global_position.y += 0.06
+		_peak_y = global_position.y
+	if alive:
+		set_physics_process(true)
+
+func _fim_arremesso(delta: float) -> void:
+	_arremesso_t -= delta
+	if _arremesso_t <= 0.0 and is_instance_valid(_arremesso_de):
+		remove_collision_exception_with(_arremesso_de)
+		_arremesso_de = null
+
 func _ground_move(delta: float) -> void:
 	if _vault_t >= 0.0:
 		_pular_obstaculo(delta)
 		return
+	if _arremesso_t > 0.0:
+		_fim_arremesso(delta)
 	var on_floor := is_on_floor()
 	# pular perto de um obstáculo baixo/janela: apoia a mão e passa por cima
 	if input.jump_pressed and on_floor and _slide_t <= 0.0 and stance != Stance.PRONE and _tentar_pular_obstaculo():
@@ -405,6 +450,10 @@ func _ground_move(delta: float) -> void:
 		accel = movement.ground_accel if tv.length() >= hv.length() else movement.ground_decel
 		if _piso == 1:   # gelo: escorrega
 			accel = movement.ice_accel if tv.length() >= hv.length() else movement.ice_decel
+	if _arremesso_t > 0.0:
+		# no ar sem controle; no chão rola e perde velocidade
+		accel = movement.ground_decel * 0.3 if on_floor else 0.0
+		tv = Vector2.ZERO
 	hv = hv.move_toward(tv, accel * delta)
 	velocity.x = hv.x
 	velocity.z = hv.y
@@ -631,7 +680,7 @@ func _tentar_pular_obstaculo(so_testar := false, cintura_auto := 0.0) -> bool:
 	# 1) Prioriza o peitoril, não a borda do piso elevado que avança para fora.
 	var cintura := cintura_auto if automatico else VAULT_CINTURA_BAIXA
 	var origem := pe + Vector3.UP * cintura
-	var raio := PhysicsRayQueryParameters3D.create(origem, origem + f * alcance, LAYER_WORLD, ex)
+	var raio := PhysicsRayQueryParameters3D.create(origem, origem + f * alcance, MASCARA_CORPO, ex)
 	var parede := space.intersect_ray(raio)
 	if parede.is_empty() or absf(parede.normal.y) >= 0.5:
 		# No automático, só o peito (peitoril cuja borda cai entre as duas sondagens).
@@ -778,7 +827,7 @@ func _livre(base: Vector3, altura: float, raio: float) -> bool:
 	var q := PhysicsShapeQueryParameters3D.new()
 	q.shape = cap
 	q.transform = Transform3D(Basis(), base + Vector3(0, cap.height * 0.5 + 0.03, 0))
-	q.collision_mask = LAYER_WORLD
+	q.collision_mask = MASCARA_CORPO
 	q.exclude = [get_rid()]
 	return get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()
 
@@ -795,7 +844,7 @@ func _pular_obstaculo(delta: float) -> void:
 	if u >= 1.0:
 		_vault_t = -1.0
 		visual.vault = -1.0
-		collision_mask = LAYER_WORLD
+		collision_mask = MASCARA_CORPO
 		var volta := Stance.STAND if _cabe_em_pe() else Stance.CROUCH
 		stance = Stance.PRONE
 		_set_stance(volta)
@@ -816,7 +865,7 @@ func _cabe_em_pe() -> bool:
 	var q := PhysicsShapeQueryParameters3D.new()
 	q.shape = cap
 	q.transform = Transform3D(Basis(), global_position + Vector3(0, movement.stand_height * 0.5 + 0.05, 0))
-	q.collision_mask = LAYER_WORLD
+	q.collision_mask = MASCARA_CORPO
 	q.exclude = [get_rid()]
 	return get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()
 

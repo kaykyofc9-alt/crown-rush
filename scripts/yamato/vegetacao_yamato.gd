@@ -140,31 +140,55 @@ class Construtor:
 				superficie.add_vertex(v[0])
 
 	## Cilindro afunilado entre a e b (tronco/galho), com leve curvatura.
+	## Os anéis são compartilhados entre os segmentos e orientados por transporte paralelo
+	## (cada anel herda a orientação do anterior): antes cada segmento girava o próprio anel
+	## e abria frestas na emenda ("cortes" no tronco). As duas pontas são tampadas.
 	func galho(a: Vector3, b: Vector3, ra: float, rb: float, lados: int, cor_a: Color, cor_b: Color, curva := Vector3.ZERO, segs := 3) -> void:
 		var pts: Array[Vector3] = []
 		for s in segs + 1:
 			var t := float(s) / segs
 			pts.append(a.lerp(b, t) + curva * sin(t * PI))
+		# tangente em cada ponto (média dos segmentos vizinhos) e quadro transportado
+		var tang: Array[Vector3] = []
+		for s in segs + 1:
+			var d := pts[mini(s + 1, segs)] - pts[maxi(s - 1, 0)]
+			tang.append(d.normalized() if d.length_squared() > 1e-8 else Vector3.UP)
+		var x := tang[0].cross(Vector3.FORWARD if absf(tang[0].y) > 0.9 else Vector3.UP).normalized()
+		var aneis: Array = []
+		for s in segs + 1:
+			if s > 0:
+				x = (x - tang[s] * x.dot(tang[s])).normalized()
+			var z := x.cross(tang[s]).normalized()
+			var r := lerpf(ra, rb, float(s) / segs)
+			var anel: Array = []
+			for i in lados:
+				var ang := TAU * i / lados
+				var nrm := x * cos(ang) + z * sin(ang)
+				anel.append([pts[s] + nrm * r, nrm])
+			aneis.append(anel)
 		for s in segs:
-			var p0 := pts[s]
-			var p1 := pts[s + 1]
-			var r0 := lerpf(ra, rb, float(s) / segs)
-			var r1 := lerpf(ra, rb, float(s + 1) / segs)
-			var eixo := (p1 - p0).normalized()
-			var x := eixo.cross(Vector3.FORWARD if absf(eixo.y) > 0.9 else Vector3.UP).normalized()
-			var z := x.cross(eixo).normalized()
 			var c0 := cor_a.lerp(cor_b, float(s) / segs)
 			var c1 := cor_a.lerp(cor_b, float(s + 1) / segs)
 			for i in lados:
-				var a0 := TAU * i / lados
-				var a1 := TAU * (i + 1) / lados
-				var n0 := x * cos(a0) + z * sin(a0)
-				var n1 := x * cos(a1) + z * sin(a1)
-				var q := [[p0 + n0 * r0, n0, c0], [p0 + n1 * r0, n1, c0], [p1 + n0 * r1, n0, c1], [p1 + n1 * r1, n1, c1]]
+				var j := (i + 1) % lados
+				var q := [[aneis[s][i][0], aneis[s][i][1], c0], [aneis[s][j][0], aneis[s][j][1], c0],
+					[aneis[s + 1][i][0], aneis[s + 1][i][1], c1], [aneis[s + 1][j][0], aneis[s + 1][j][1], c1]]
 				for k in [0, 2, 1, 1, 2, 3]:
 					superficie.set_normal(q[k][1])
 					superficie.set_color(Color(q[k][2], 0.0))
 					superficie.add_vertex(q[k][0])
+		# tampas: ponta de cima (galho saindo da copa) e base
+		for ponta in [[segs, tang[segs], cor_b], [0, -tang[0], cor_a]]:
+			var anel: Array = aneis[ponta[0]]
+			var centro: Vector3 = pts[ponta[0]] + (ponta[1] as Vector3) * lerpf(ra, rb, float(ponta[0]) / segs) * 0.35
+			var cor_t: Color = (ponta[2] as Color).darkened(0.08)
+			for i in lados:
+				var j := (i + 1) % lados
+				var tri := [centro, anel[i][0], anel[j][0]] if ponta[0] == 0 else [centro, anel[j][0], anel[i][0]]
+				for v in tri:
+					superficie.set_normal(((v as Vector3) - pts[ponta[0]]).normalized().lerp(ponta[1], 0.5).normalized())
+					superficie.set_color(Color(cor_t, 0.0))
+					superficie.add_vertex(v)
 
 	## Cone de conífera (saia) com borda caída; normais "infladas" para fora.
 	func cone(base_y: float, topo_y: float, raio: float, lados: int, eixo_c: Vector3, cor_b: Color, cor_t: Color) -> void:
@@ -209,8 +233,8 @@ class Construtor:
 			bolha(copa_c + Vector3(-1.2 * largura, 1.3, -1.0), Vector3(1.4, 1.1, 1.4), 0, copa_c, base, topo, escuro, faixa, 1.0)
 			return
 		# tronco com base alargada, um pouco torto
-		galho(Vector3.ZERO, Vector3(0.05, 0.9, 0.02), 0.5, 0.36, 7, casca_a, casca_a, Vector3.ZERO, 1)
-		galho(Vector3(0.05, 0.9, 0.02), Vector3(0.3, altura + 0.4, 0.12), 0.36, 0.2, 7, casca_a, casca_b, Vector3(0.3, 0, 0.12), 3)
+		# uma peça só (duas peças empilhadas deixavam um degrau na emenda)
+		galho(Vector3.ZERO, Vector3(0.3, altura + 0.4, 0.12), 0.48, 0.2, 7, casca_a, casca_b, Vector3(0.3, 0, 0.12), 5)
 		for i in 4:
 			var a := TAU * i / 4.0 + 0.4
 			galho(Vector3(0, 0.55, 0), Vector3(cos(a) * 0.85, -0.05, sin(a) * 0.85), 0.18, 0.05, 4, casca_a, casca_a, Vector3(0, 0.1, 0), 1)

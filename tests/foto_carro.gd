@@ -72,14 +72,31 @@ func _ready() -> void:
 			bot = a
 			break
 	bot.state = Actor.State.GROUND
-	bot.process_mode = Node.PROCESS_MODE_DISABLED
 	bot.global_position = v.global_transform * Vector3(0, 0.3, -9.0)
 	var vida0 := bot.health + bot.shield
+	var y_bot0 := bot.global_position.y
+	var y_max := y_bot0
+	var vel_antes := v.velocidade
+	var vel_min := 99.0
 	t = 0.0
+	var foto_voo := false
 	while t < 1.4:
 		p.input.move = Vector2(0, 1)
+		bot.input.move = Vector2.ZERO
 		await get_tree().physics_frame
 		t += get_physics_process_delta_time()
+		y_max = maxf(y_max, bot.global_position.y)
+		vel_min = minf(vel_min, v.velocidade)
+		if not foto_voo and bot.global_position.y - y_bot0 > 1.2:
+			foto_voo = true
+			cam.current = true
+			_cam(cam, v, Vector3(-5.0, 2.0, -6.0))
+			await _foto("6_atropelo_voando")
+			cam.current = false
+			m.rig.camera.current = true
+	print("CARRO arremesso: subiu %.2f m, carro %.1f -> min %.1f m/s" % [y_max - y_bot0, vel_antes, vel_min])
+	_checar(y_max - y_bot0 > 1.0, "atropelado voa")
+	_checar(vel_min > vel_antes * 0.75, "carro atravessa sem parar")
 	print("CARRO atropelo: vida %.0f -> %.0f (vivo=%s)" % [vida0, bot.health + bot.shield, bot.alive])
 	_checar(bot.health + bot.shield < vida0 or not bot.alive, "atropelo dá dano")
 	var vida_c := v.vida
@@ -100,8 +117,39 @@ func _ready() -> void:
 	await _esperar(0.6)
 	print("CARRO saiu: veiculo=%s dist=%.2f no_chao=%s" % [p.veiculo, p.global_position.distance_to(v.global_position), p.is_on_floor()])
 	_checar(p.veiculo == null and p.global_position.distance_to(v.global_position) < 4.0, "sai ao lado")
+	_checar(_dentro_do_carro(p, v) == false, "saiu sem ficar dentro do carro")
+	# andar contra o buggy (lateral, na altura da gaiola) não atravessa
+	for lado in [-1.0, 1.0]:
+		p.global_position = v.global_transform * Vector3(2.0 * lado, 0.2, -0.6)
+		p.velocity = Vector3.ZERO
+		var alvo := v.global_position
+		t = 0.0
+		while t < 1.2:
+			var d := (alvo - p.global_position)
+			p.yaw = atan2(-d.x, -d.z)
+			p.input.move = Vector2(0, 1)
+			await get_tree().physics_frame
+			t += get_physics_process_delta_time()
+		p.input.move = Vector2.ZERO
+		var l := v.global_transform.affine_inverse() * p.global_position
+		print("CARRO empurrando lado %+.0f: x local %.2f y %.2f" % [lado, l.x, l.y])
+		_checar(absf(l.x) > 1.2 or l.y > 1.0, "não atravessa a lateral do buggy")
+		_checar(_dentro_do_carro(p, v) == false, "corpo fora do buggy")
 	print("CARRO_FIM falhas=%d fps=%d" % [falhas, Engine.get_frames_per_second()])
 	get_tree().quit()
+
+func _dentro_do_carro(a: Actor, v: Veiculo) -> bool:
+	var cap := CapsuleShape3D.new()
+	cap.radius = a.movement.capsule_radius * 0.9
+	cap.height = a.movement.stand_height * 0.9
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = cap
+	q.collision_mask = Actor.MASCARA_CORPO
+	q.transform = Transform3D(Basis(), a.global_position + Vector3.UP * a.movement.stand_height * 0.5)
+	for r in get_viewport().world_3d.direct_space_state.intersect_shape(q, 8):
+		if r.collider == v or r.collider == v._gaiola:
+			return true
+	return false
 
 func _cam(cam: Camera3D, v: Veiculo, off: Vector3) -> void:
 	cam.global_position = v.global_transform * off

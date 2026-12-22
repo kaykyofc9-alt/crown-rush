@@ -19,6 +19,9 @@ const CONFIG := {
 const ASSENTO := Vector3(-0.34, 0.1, 0.25)   # motorista (lado esquerdo)
 const SAIDA := Vector3(-1.6, 0.0, 0.3)
 const META := ["Roda0", "Roda1", "Roda2", "Roda3"]
+## Caixas da parte de cima (centro, tamanho) medidas na malha: arco/para-brisa na frente
+## e santantônio atrás do banco.
+const GAIOLA := [[Vector3(0, 1.33, -0.8), Vector3(1.5, 0.56, 2.3)], [Vector3(0, 1.3, 1.1), Vector3(1.7, 0.5, 0.5)]]
 
 var arena: Node
 var motorista: Actor
@@ -41,6 +44,7 @@ var _som: AudioStreamPlayer3D
 var _atropelo := {}            # Actor -> tempo da última pancada
 var _t := 0.0
 var _batida_t := 0.0
+var _gaiola: StaticBody3D
 
 func _ready() -> void:
 	collision_layer = Actor.LAYER_WORLD
@@ -53,6 +57,21 @@ func _ready() -> void:
 	cs.shape = caixa
 	cs.position = Vector3(0, 0.715, 0)
 	add_child(cs)
+	# Gaiola e para-brisa (1,05–1,62 m): só personagens colidem (camada própria), para
+	# ninguém atravessar a parte de cima do buggy. Tiros continuam acertando o motorista.
+	_gaiola = StaticBody3D.new()
+	_gaiola.name = "Gaiola"
+	_gaiola.collision_layer = Actor.LAYER_VEICULO
+	_gaiola.collision_mask = 0
+	for forma in GAIOLA:
+		var g := CollisionShape3D.new()
+		var bx := BoxShape3D.new()
+		bx.size = forma[1]
+		g.shape = bx
+		g.position = forma[0]
+		_gaiola.add_child(g)
+	add_child(_gaiola)
+	add_collision_exception_with(_gaiola)
 	_visual = Node3D.new()
 	_visual.name = "Visual"
 	_visual.top_level = true      # transform próprio por tick (interpolado entre ticks)
@@ -101,17 +120,41 @@ func sair(a: Actor) -> void:
 		return
 	motorista = null
 	a.veiculo = null
-	var p := global_transform * SAIDA
-	# sai pelo lado livre (esquerdo; se bloqueado, pelo direito)
-	var space := get_world_3d().direct_space_state
-	var q := PhysicsRayQueryParameters3D.create(global_position + Vector3.UP, p + Vector3.UP, Actor.LAYER_WORLD, [get_rid()])
-	if space.intersect_ray(q):
-		p = global_transform * Vector3(-SAIDA.x, SAIDA.y, SAIDA.z)
-	a.global_position = p + Vector3.UP * 0.3
+	# Sai pelo primeiro lugar em que a cápsula inteira cabe sem tocar no buggy nem no
+	# cenário: esquerda, direita, trás, frente; em último caso, em cima do carro.
+	var p := _ponto_saida(a)
+	a.global_position = p
 	a.velocity = velocity * 0.4
 	a.global_rotation = Vector3(0, a.yaw, 0)
+	a.reset_physics_interpolation()
 	_acel_in = 0.0
 	_ester_in = 0.0
+
+func _ponto_saida(a: Actor) -> Vector3:
+	var space := get_world_3d().direct_space_state
+	var cap := CapsuleShape3D.new()
+	cap.radius = a.movement.capsule_radius + 0.05
+	cap.height = a.movement.stand_height
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = cap
+	q.collision_mask = Actor.MASCARA_CORPO
+	q.exclude = [a.get_rid()]
+	for local in [SAIDA, Vector3(-SAIDA.x, SAIDA.y, SAIDA.z), Vector3(0, 0, 2.75), Vector3(0, 0, -2.75),
+			Vector3(-2.2, 0, 1.6), Vector3(2.2, 0, 1.6), Vector3(-2.2, 0, -1.4), Vector3(2.2, 0, -1.4)]:
+		var p: Vector3 = global_transform * local
+		# assenta no chão do ponto (rampa, meio-fio)
+		var r := space.intersect_ray(PhysicsRayQueryParameters3D.create(p + Vector3.UP * 1.5, p + Vector3.DOWN * 2.0, Actor.LAYER_WORLD, [get_rid()]))
+		if not r.is_empty():
+			p.y = r.position.y
+		q.transform = Transform3D(Basis(), p + Vector3(0, cap.height * 0.5 + 0.08, 0))
+		if not space.intersect_shape(q, 1).is_empty():
+			continue
+		# e há caminho livre do banco até lá (não sai atravessando parede)
+		var de := global_transform * Vector3(0, 1.2, 0)
+		if not space.intersect_ray(PhysicsRayQueryParameters3D.create(de, p + Vector3.UP * 1.2, Actor.LAYER_WORLD, [get_rid()])).is_empty():
+			continue
+		return p + Vector3.UP * 0.05
+	return global_transform * Vector3(0, 1.75, 0)
 
 func assento() -> Transform3D:
 	return _visual.global_transform * Transform3D(Basis(), ASSENTO)
@@ -274,21 +317,36 @@ func _atropelar() -> void:
 	for a: Actor in arena.actors:
 		if a == motorista or not is_instance_valid(a) or not a.alive or a.veiculo != null:
 			continue
-		if a.global_position.distance_squared_to(global_position) > 12.0:
+		if a.global_position.distance_squared_to(global_position) > 25.0:
 			continue
 		var l := inv * a.global_position
-		if absf(l.x) > 1.25 or absf(l.z) > 2.3 or l.y < -0.6 or l.y > 1.4:
+		# caixa do carro + a faixa logo à frente/atrás do para-choque (quem está de pé é
+		# empurrado pela colisão até a frente do carro antes de ser "atropelado")
+		# (a faixa cresce com a velocidade: a 15 m/s o carro anda 0,25 m por quadro)
+		var frente_z := 2.7 + v * 0.06 if signf(l.z) == -signf(velocidade) else 2.4
+		if absf(l.x) > 1.45 or absf(l.z) > frente_z or l.y < -0.6 or l.y > 1.5:
 			continue
 		var lado := signf(l.x) if absf(l.x) > 0.05 else 1.0
 		var emp := global_basis.x * lado
 		if v > 4.0 and _t - float(_atropelo.get(a, -9.0)) > 0.7:
 			_atropelo[a] = _t
+			var frente := -global_basis.z * signf(velocidade)
 			var dano := clampf((v - 4.0) * 6.5, 10.0, 140.0)
 			a.take_damage(dano, motorista, false, "Buggy")
-			a.velocity = -global_basis.z * signf(velocidade) * v * 0.6 + emp * 3.0 + Vector3.UP * minf(v * 0.35, 7.0)
+			# voa para a frente e para o lado do para-choque; o carro passa sem frear muito
+			var lanc := frente * (v * 0.75 + 1.5) + emp * (2.0 + v * 0.12) + Vector3.UP * clampf(3.0 + v * 0.38, 4.0, 10.0)
+			if is_instance_valid(a):
+				a.arremessar(lanc, self, clampf(0.5 + v * 0.03, 0.6, 1.3))
+				if is_instance_valid(_gaiola):
+					a.add_collision_exception_with(_gaiola)
+					get_tree().create_timer(1.3).timeout.connect(func():
+						if is_instance_valid(a) and is_instance_valid(_gaiola):
+							a.remove_collision_exception_with(_gaiola))
 			Sfx.play_at("golpe_metal", a.global_position, -4.0)
-			velocidade *= 0.85
-		else:
+			velocidade *= 0.93
+			if motorista and motorista.is_player:
+				Settings.vibrar(40)
+		elif v <= 4.0:
 			# devagar: só empurra para o lado (ninguém fica preso dentro do carro)
 			a.velocity.x = emp.x * 3.0
 			a.velocity.z = emp.z * 3.0

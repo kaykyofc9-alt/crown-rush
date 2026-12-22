@@ -10,6 +10,10 @@ const POSES := [
 	["agachado_anda", {"speed": 2.5, "arma": "faisca_ar", "stance": 1, "fase": 0.3}],
 	["mirando", {"arma": "faisca_ar", "aiming": true, "pitch": 0.2}],
 	["pulo", {"on_floor": false, "vel_y": 6.0}],
+	["lado_esq_arma", {"speed": 3.0, "vx": 1.0, "arma": "faisca_ar", "fase": 0.3}],
+	["lado_dir_arma", {"speed": 3.0, "vx": -1.0, "arma": "faisca_ar", "fase": 0.3}],
+	["lado_esq_agach", {"speed": 2.5, "vx": 1.0, "arma": "faisca_ar", "stance": 1, "fase": 0.3}],
+	["diag_corre_arma", {"speed": 6.0, "vx": 0.7, "arma": "faisca_ar", "fase": 0.3}],
 ]
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -48,13 +52,18 @@ func _ready() -> void:
 		for passo in 70:
 			for cv in vis:
 				var sp: float = p.get("speed", 0.0)
-				cv.vel_local = Vector3(0, 0, sp)
+				var vx: float = p.get("vx", 0.0)
+				cv.vel_local = Vector3(vx, 0, sqrt(maxf(1.0 - vx * vx, 0.0))) * sp
 				cv.vel_y = p.get("vel_y", 0.0)
 				if cv.rig and p.has("fase"):
 					cv.rig._fase = p.fase - 0.01
 					cv.rig._mx_fase = p.fase
 				cv.update_pose(1.0 / 60.0, sp, p.get("on_floor", true), 3, p.get("stance", 0), p.get("pitch", 0.0), p.get("aiming", false), p.has("arma"), true)
 			await get_tree().process_frame
+		if vis[0].rig:
+			var zf: Vector3 = vis[0].rig.G[3].basis.z
+			var zq: Vector3 = vis[0].rig.G[0].basis.z
+			print("GIRO %s peito=%.0f quadril=%.0f" % [pose[0], rad_to_deg(atan2(zf.x, zf.z)), rad_to_deg(atan2(zq.x, zq.z))])
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("%s/%s.png" % [pasta, pose[0]])
 	var limite := Time.get_ticks_msec() + 5000

@@ -16,6 +16,19 @@ func _ready() -> void:
 		map._content.construcoes.queue_free()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 3
+	var perto: Array = []
+	if modo == "kyoto":
+		# 50 cápsulas dentro/ao redor das quadras de Kyoto, com o detalhe e a colisão visual carregados
+		var c0: Vector3 = map.village_info.filter(func(v): return v.id == "kyoto")[0].pos
+		map.preload_around(c0)
+		map._content.update_streaming(c0, false)
+		for k in 10:
+			map.update_streaming(c0)
+			await get_tree().process_frame
+		map.preload_around(c0)
+		for p0 in map.loot_points:
+			if Vector2(p0.x - c0.x, p0.z - c0.z).length() < 120.0:
+				perto.append(p0)
 	for i in 50:
 		var c := CharacterBody3D.new()
 		c.collision_layer = 2
@@ -29,11 +42,15 @@ func _ready() -> void:
 		c.add_child(cs)
 		add_child(c)
 		var p: Vector3 = map.loot_points[rng.randi() % map.loot_points.size()] if modo != "campo" else map.random_land_point(rng, 1500.0)
+		if not perto.is_empty():
+			p = perto[rng.randi() % perto.size()]
 		c.global_position = p + Vector3.UP * 0.5
 		c.velocity = Vector3(rng.randf_range(-1, 1), 0, rng.randf_range(-1, 1)).normalized() * 5.0
 		corpos.append(c)
 
 func _physics_process(delta: float) -> void:
+	if corpos.size() < 50:
+		return
 	var t0 := Time.get_ticks_usec()
 	for c in corpos:
 		c.velocity.y -= 30.0 * delta
