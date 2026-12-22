@@ -76,7 +76,16 @@ func load_settings() -> void:
 	force_touch = bool(cfg.get_value("controls", "force_touch", force_touch))
 	master_volume = float(cfg.get_value("audio", "master_volume", master_volume))
 	for k in _EXTRAS:
-		set(k, cfg.get_value("extra", k, get(k)))
+		var v = cfg.get_value("extra", k, get(k))
+		# arquivo de versão antiga/editado: ignora valor de tipo diferente do esperado
+		if typeof(v) == typeof(get(k)) or (typeof(v) in [TYPE_INT, TYPE_FLOAT] and typeof(get(k)) in [TYPE_INT, TYPE_FLOAT]):
+			set(k, v)
+	# vários sistemas indexam tabelas [Baixo, Médio, Alto, Ultra] pela qualidade
+	quality = clampi(quality, 0, 3)
+	vegetacao = clampi(vegetacao, -1, 3)
+	render_scale = clampf(render_scale, 0.5, 1.0)
+	if fps_limit != 0:
+		fps_limit = clampi(fps_limit, 30, 240)
 
 const _EXTRAS := ["mira_assistida", "curva_mira", "giroscopio", "sens_giro", "giro_quando", "vibracao", "exibir_dano", "efeitos_abate", "notificacoes",
 	"sens_ponto", "sens_2x", "sens_4x", "sens_sniper", "sens_livre", "sombras", "antialias",

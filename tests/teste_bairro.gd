@@ -18,6 +18,9 @@ func _ready() -> void:
 	m = load("res://scenes/match.tscn").instantiate()
 	add_child(m)
 	await _esperar(1.0)
+	# o teste leva vários minutos: a contagem da sala de espera não pode acabar no meio
+	# (o jogador iria para a aeronave)
+	m.espera_restante = 99999.0
 	p = m.player
 	p.state = Actor.State.GROUND
 	p.visible = true

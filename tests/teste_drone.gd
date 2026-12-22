@@ -107,7 +107,9 @@ func _ready() -> void:
 		var lp := p as LootPickup
 		var d := Vector2(lp.global_position.x - BASE.x, lp.global_position.z - BASE.z).length()
 		dist_ok = dist_ok and d > 0.2 and d < 2.8
-		pousou = pousou and not lp.em_voo() and absf(lp.global_position.y - BASE.y) < 0.2
+		# o chão do teste é uma caixa; onde o relevo fica acima dela, o loot pousa no relevo
+		var piso := maxf(BASE.y, m.island.height_at(lp.global_position.x, lp.global_position.z))
+		pousou = pousou and not lp.em_voo() and absf(lp.global_position.y - piso) < 0.2
 		atravessou = atravessou or lp.global_position.x - BASE.x > 1.05
 	_ok(dist_ok, "loot espalhado em volta (0,2–2,8 m)")
 	_ok(pousou, "loot assentou no chão e pode ser pego")

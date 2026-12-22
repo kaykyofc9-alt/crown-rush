@@ -746,6 +746,17 @@ func _button(box: VBoxContainer, text: String, cb: Callable) -> void:
 func toggle_pause() -> void:
 	_toggle_pause()
 
+## Celular: o app foi para segundo plano (ligação, notificação, botão início) com a partida
+## rolando: abre a pausa, para o jogador não voltar já morto. Só no celular: no PC, perder
+## o foco da janela não pausa.
+func _notification(what: int) -> void:
+	if what != NOTIFICATION_APPLICATION_PAUSED and what != NOTIFICATION_APPLICATION_FOCUS_OUT:
+		return
+	if not OS.has_feature("mobile") or arena == null or arena.finished:
+		return
+	if _pause_panel == null and _end_panel == null:
+		_toggle_pause()
+
 func _toggle_pause() -> void:
 	Sfx.play("ui")
 	if _pause_panel != null:
@@ -755,7 +766,9 @@ func _toggle_pause() -> void:
 		if not Settings.is_touch():
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		return
-	if _end_panel != null:
+	# partida encerrada (inclusive durante a faixa "eliminado", antes do resultado):
+	# não abre a pausa por cima da tela de resultado
+	if _end_panel != null or arena.finished:
 		return
 	var pb := _panel("Pausado")
 	_pause_panel = pb[0]

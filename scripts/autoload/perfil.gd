@@ -52,8 +52,21 @@ func carregar() -> void:
 	passe_xp = int(cfg.get_value("passe", "xp", passe_xp))
 	passe_elite = bool(cfg.get_value("passe", "elite", passe_elite))
 	passe_resgatado = cfg.get_value("passe", "resgatado", passe_resgatado)
-	missoes = cfg.get_value("passe", "missoes", missoes)
-	stats = cfg.get_value("p", "stats", stats)
+	missoes = _dic(cfg.get_value("passe", "missoes", missoes))
+	# perfil de versão antiga: completa as estatísticas que faltarem (senão o fim de
+	# partida quebrava ao ler stats.melhor/vitorias)
+	var lidas := _dic(cfg.get_value("p", "stats", stats))
+	for k in stats:
+		if not lidas.has(k):
+			lidas[k] = stats[k]
+	stats = lidas
+	possui = _dic(possui)
+	equipado = _dic(equipado)
+	passe_resgatado = _dic(passe_resgatado)
+
+## Arquivo editado/corrompido: um campo que deveria ser dicionário vira dicionário vazio.
+static func _dic(v) -> Dictionary:
+	return v if v is Dictionary else {}
 
 func salvar() -> void:
 	var cfg := ConfigFile.new()

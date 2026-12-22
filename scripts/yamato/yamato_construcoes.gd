@@ -110,6 +110,7 @@ func _colisoes(cols: Dictionary) -> void:
 		_corpos.append(corpo)
 
 func _exit_tree() -> void:
+	_exit_tree_colisao()
 	for c in _corpos:
 		PhysicsServer3D.free_rid(c)
 	_corpos.clear()
@@ -191,7 +192,7 @@ func _poll(limite := 32) -> void:
 			break
 
 func pending() -> bool:
-	return not _pend.is_empty() or not _col_pend.is_empty()
+	return not _pend.is_empty() or not _col_pend.is_empty() or not _col_fila.is_empty() or not _col_tarefas.is_empty()
 
 func _pedir_colisao(t: Vector2i) -> void:
 	var caminho := dir + "colisao/s_%02d_%02d.res" % [t.x, t.y]
@@ -200,7 +201,45 @@ func _pedir_colisao(t: Vector2i) -> void:
 	if ResourceLoader.load_threaded_request(caminho, "", false) == OK:
 		_col_pend[caminho] = t
 
+## A colisão fiel ao visual de um ladrilho tem até ~48 mil triângulos. Montar a forma do
+## Jolt de uma vez travava 30–80 ms um quadro (o tranco ao chegar perto da cidade). Agora
+## uma thread separa: (1) tudo que é pisável (chão, calçada, telhado: normal quase vertical)
+## fica numa forma só, sem emendas: emendas entre corpos fazem a cápsula tropeçar ao correr;
+## (2) paredes e detalhes vão em blocos de 25 m (no máx. FACES_POR_BLOCO). Cada quadro monta
+## UMA forma. As caixas de colisão das construções existem desde o início; isto só completa
+## os detalhes, bem antes de alguém chegar (o ladrilho carrega a 160–240 m).
+const FACES_POR_BLOCO := 3000
+const BLOCO_COL := 25.0
+var _col_fila: Array = []        # [contêiner, Array[PackedVector3Array], índice, backface]
+var _col_tarefas := {}           # id da tarefa -> [contêiner, resultado (Array), backface]
+
 func _poll_colisao() -> void:
+	# 1) tarefas de separação prontas viram fila de montagem (uma por quadro)
+	var montou := false
+	for id in _col_tarefas.keys():
+		if not WorkerThreadPool.is_task_completed(id):
+			continue
+		WorkerThreadPool.wait_for_task_completion(id)
+		var dados: Array = _col_tarefas[id]
+		_col_tarefas.erase(id)
+		if is_instance_valid(dados[0]) and not (dados[1] as Array).is_empty():
+			# o pisável (bloco 0: chão, calçada, telhado) entra já: é onde se pousa e anda;
+			# paredes e detalhes seguem um por quadro
+			_montar_bloco(dados[0], dados[1][0], dados[2])
+			_col_fila.append([dados[0], dados[1], 1, dados[2]])
+			montou = true
+		break
+	# 2) monta um bloco por quadro
+	while not montou and not _col_fila.is_empty():
+		var e: Array = _col_fila[0]
+		var blocos: Array = e[1]
+		if not is_instance_valid(e[0]) or int(e[2]) >= blocos.size():
+			_col_fila.pop_front()
+			continue
+		_montar_bloco(e[0], blocos[e[2]], e[3])
+		e[2] = int(e[2]) + 1
+		break
+	# 3) recursos carregados: separação em blocos numa thread
 	for caminho in _col_pend.keys():
 		var st := ResourceLoader.load_threaded_get_status(caminho)
 		if st == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
@@ -212,13 +251,72 @@ func _poll_colisao() -> void:
 		var forma: Shape3D = ResourceLoader.load_threaded_get(caminho)
 		if not _near.has(t) or _col.has(t):
 			continue
-		var corpo := StaticBody3D.new()
-		corpo.name = "ColisaoVisual_%d_%d" % [t.x, t.y]
-		corpo.collision_layer = 1
-		corpo.collision_mask = 0
-		var cs := CollisionShape3D.new()
-		cs.shape = forma
-		corpo.add_child(cs)
-		add_child(corpo)
-		_col[t] = corpo
+		var cont := Node3D.new()
+		cont.name = "ColisaoVisual_%d_%d" % [t.x, t.y]
+		add_child(cont)
+		_col[t] = cont
+		if not (forma is ConcavePolygonShape3D):
+			var corpo := StaticBody3D.new()
+			corpo.collision_layer = 1
+			corpo.collision_mask = 0
+			var cs := CollisionShape3D.new()
+			cs.shape = forma
+			corpo.add_child(cs)
+			cont.add_child(corpo)
+			break
+		var cp := forma as ConcavePolygonShape3D
+		var saida: Array = []
+		var faces := cp.get_faces()
+		var id := WorkerThreadPool.add_task(_separar_blocos.bind(faces, saida), false, "colisao")
+		_col_tarefas[id] = [cont, saida, cp.backface_collision]
 		break
+
+func _montar_bloco(cont: Node3D, faces: PackedVector3Array, backface: bool) -> void:
+	var forma := ConcavePolygonShape3D.new()
+	forma.backface_collision = backface
+	forma.set_faces(faces)
+	var corpo := StaticBody3D.new()
+	corpo.collision_layer = 1
+	corpo.collision_mask = 0
+	var cs := CollisionShape3D.new()
+	cs.shape = forma
+	corpo.add_child(cs)
+	cont.add_child(corpo)
+
+## (thread) Separa o pisável (uma forma) e agrupa o resto pelo bloco do centro.
+static func _separar_blocos(faces: PackedVector3Array, saida: Array) -> void:
+	var piso: Array = []
+	var grupos := {}   # bloco -> Array[int] (início de cada triângulo); Array é referência
+	for i in range(0, faces.size() - 2, 3):
+		var n := (faces[i + 1] - faces[i]).cross(faces[i + 2] - faces[i])
+		if n.length_squared() > 0.0 and absf(n.normalized().y) > 0.6:
+			piso.append(i)
+			continue
+		var c := (faces[i] + faces[i + 1] + faces[i + 2]) / 3.0
+		var k := Vector2i(floori(c.x / BLOCO_COL), floori(c.z / BLOCO_COL))
+		if not grupos.has(k):
+			grupos[k] = []
+		(grupos[k] as Array).append(i)
+	if not piso.is_empty():
+		saida.append(_montar(faces, piso, 0, piso.size()))
+	for k in grupos:
+		var lista: Array = grupos[k]
+		for ini in range(0, lista.size(), FACES_POR_BLOCO):
+			saida.append(_montar(faces, lista, ini, mini(ini + FACES_POR_BLOCO, lista.size())))
+
+static func _montar(faces: PackedVector3Array, lista: Array, ini: int, fim: int) -> PackedVector3Array:
+	var bloco := PackedVector3Array()
+	bloco.resize((fim - ini) * 3)
+	var j := 0
+	for n in range(ini, fim):
+		var i: int = lista[n]
+		bloco[j] = faces[i]
+		bloco[j + 1] = faces[i + 1]
+		bloco[j + 2] = faces[i + 2]
+		j += 3
+	return bloco
+
+func _exit_tree_colisao() -> void:
+	for id in _col_tarefas:
+		WorkerThreadPool.wait_for_task_completion(id)
+	_col_tarefas.clear()

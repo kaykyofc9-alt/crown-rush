@@ -34,6 +34,14 @@ func _ready() -> void:
 		atual = nome
 		var cena: Node3D = load("res://scenes/buildings/%s.tscn" % nome).instantiate()
 		add_child(cena)
+		# As medidas de planta (vãos, rampas, pé-direito) valem para a colisão de caixas.
+		# A colisão fiel ao visual (degraus reais, acabamento do piso ~3 cm acima da soleira)
+		# fica de fora aqui: andar de verdade por portas e escadas com ela é conferido em
+		# teste_construcoes_mapa (bots sobem aos andares e saem de todas as construções).
+		var corpo: StaticBody3D = cena.get_node("Construcao/Fisica")
+		if ResourceLoader.exists("res://maps/yamato/colisao/local_%s.res" % nome):
+			var donos := corpo.get_shape_owners()
+			corpo.remove_shape_owner(donos[donos.size() - 1])
 		await get_tree().physics_frame
 		await get_tree().physics_frame
 		_validar(cena)

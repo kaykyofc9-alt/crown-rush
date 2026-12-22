@@ -48,6 +48,15 @@ func _segurar(pos: Vector3, frames := 40) -> void:
 		p.velocity = Vector3.ZERO
 		p.reset_physics_interpolation()
 		await get_tree().process_frame
+	# espera a colisão detalhada das construções terminar de montar (é feita aos poucos,
+	# uma parte por quadro); senão o "campo livre" é escolhido com peças ainda faltando
+	var cc = m.island.get("_content").construcoes if m.island.get("_content") else null
+	var limite := Time.get_ticks_msec() + 15000
+	while cc and cc.pending() and Time.get_ticks_msec() < limite:
+		m.island.update_streaming(pos)
+		p.global_position = pos + Vector3.UP * 0.3
+		p.velocity = Vector3.ZERO
+		await get_tree().process_frame
 
 ## Campo aberto e plano (12 m sem nada sólido em volta).
 func _achar_plano(perto: Vector3) -> Vector3:

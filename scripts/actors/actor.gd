@@ -90,6 +90,10 @@ func setup(p_movement: MovementConfig, p_rules: MatchConfig, p_arena: Node, p_na
 	add_child(_shape)
 	visual = CharacterVisual.new()
 	visual.rotation.y = PI   # o modelo olha para +Z; o Actor olha para -Z
+	if is_player:
+		visual.top_level = true
+		visual.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+		visual.seguir = self
 	add_child(visual)
 	if is_player:
 		hoodie = Catalogo.cor_item(Perfil.equipado_em("skins"))
@@ -172,6 +176,7 @@ func _process(delta: float) -> void:
 	if not is_player:
 		set_process(false)
 		return
+	visual.seguir_corpo()
 	if not is_physics_processing() or state == State.IN_SHIP or not alive or veiculo:
 		return
 	_pose_acc += delta

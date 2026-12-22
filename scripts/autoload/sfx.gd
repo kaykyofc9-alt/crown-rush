@@ -22,12 +22,21 @@ const TIRO := {
 }
 const RATE_TIRO := 24000
 
+var _tarefa := -1
+
+## Fechar o jogo durante a síntese: espera a thread terminar antes de liberar este nó
+## (senão ela chamava _make num objeto já liberado).
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE and _tarefa >= 0:
+		WorkerThreadPool.wait_for_task_completion(_tarefa)
+		_tarefa = -1
+
 func _ready() -> void:
 	# Sons leves (UI) já na hora; o resto é sintetizado numa thread para não travar a
 	# abertura do jogo no celular. Até ficar pronto, o som pedido só não toca.
 	_streams["ui"] = _tone(1000.0, 0.04, 0.3)
 	_streams["contagem"] = _tone(880.0, 0.08, 0.35)
-	WorkerThreadPool.add_task(_sintetizar_tudo, false, "sfx")
+	_tarefa = WorkerThreadPool.add_task(_sintetizar_tudo, false, "sfx")
 	Settings._garantir_barramentos()
 	for i in 10:
 		var p := AudioStreamPlayer.new()

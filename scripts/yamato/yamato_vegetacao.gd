@@ -162,7 +162,6 @@ func _ativar(c: Vector2i) -> void:
 	var por_esp := {}
 	var corpo := StaticBody3D.new()
 	corpo.collision_layer = 1
-	no.add_child(corpo)
 	var formas: Array[int] = []      # índice da forma -> índice do item na célula
 	var onde := {}                   # índice do item -> [espécie, índice no MultiMesh perto]
 	var lista_cel: Array = _cel[c]
@@ -203,6 +202,9 @@ func _ativar(c: Vector2i) -> void:
 				cs.shape = cyl
 				cs.position = xf.origin + Vector3(0, col.z * 0.5 * esc, 0)
 			corpo.add_child(cs)
+	# entra na árvore só com todas as formas: adicionar dezenas de formas a um corpo já
+	# na física refazia a forma composta a cada uma (tranco ao chegar no chão)
+	no.add_child(corpo)
 	corpo.set_meta("cel", c)
 	corpo.set_meta("formas", formas)
 	no.set_meta("onde", onde)

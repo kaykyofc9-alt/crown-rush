@@ -288,8 +288,10 @@ func _far_blocks() -> void:
 			_apply_materials(mi)
 			add_child(mi)
 			_far.append(mi)
+			mi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF   # terreno parado
 			var near := Node3D.new()
 			near.name = "Perto_%d_%d" % [bx, bz]
+			near.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 			near.visible = false
 			add_child(near)
 			_near_nodes.append(near)
