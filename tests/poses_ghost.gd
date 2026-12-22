@@ -69,6 +69,18 @@ const POSES := [
 	["pulo andando topo", {"on_floor": false, "vel_y": 0.5, "speed": 3.5}],
 	["pulo sprint topo", {"on_floor": false, "vel_y": 0.5, "speed": 7.8}],
 	["pulo sprint cai", {"on_floor": false, "vel_y": -7.0, "speed": 7.8}],
+	["tiro em pé", {"arma": "faisca_ar", "fogo": true}],
+	["tiro agachado", {"arma": "faisca_ar", "stance": 1, "fogo": true}],
+	["agachado parado", {"arma": "faisca_ar", "stance": 1}],
+	["mirando", {"arma": "faisca_ar", "aiming": true, "pitch": 0.05}],
+	["mirando agachado", {"arma": "faisca_ar", "aiming": true, "stance": 1, "pitch": 0.05}],
+	["mira smg", {"arma": "vespa_smg", "aiming": true, "pitch": -0.1}],
+	["pulo arma sobe", {"arma": "faisca_ar", "on_floor": false, "vel_y": 8.0, "speed": 5.0}],
+	["pulo arma topo", {"arma": "faisca_ar", "on_floor": false, "vel_y": 0.5, "speed": 5.0}],
+	["pulo arma cai", {"arma": "faisca_ar", "on_floor": false, "vel_y": -7.0, "speed": 5.0}],
+	["pulo smg sprint", {"arma": "vespa_smg", "on_floor": false, "vel_y": 0.5, "speed": 7.8}],
+	["pulo picareta", {"arma": "martelo", "on_floor": false, "vel_y": 0.5, "speed": 7.8}],
+	["pulo arma parado", {"arma": "faisca_ar", "on_floor": false, "vel_y": 0.5}],
 ]
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -138,12 +150,23 @@ func _ready() -> void:
 				cv.rig.nm_forcar["queda"] = p.ar_clipe
 			if cv.rig and p.has("sprint_clipe"):
 				cv.rig.nm_forcar["correr_rapido"] = p.sprint_clipe
+			if cv.rig and p.get("fogo", false):
+				cv.rig._fogo = 0.6
+				cv.rig._recuo = 0.5 + 0.5 * sin(passo * 1.7)
 			if cv.rig and p.has("golpe"):
 				cv.rig._golpe = p.golpe + 2.4 / 60.0
 			if cv.rig and p.has("t"):
 				cv.rig._t = p.t
 			cv.update_pose(1.0 / 60.0, sp, p.get("on_floor", true), p.get("state", 3), p.get("stance", 0), p.get("pitch", 0.0), p.get("aiming", false), p.has("arma"), p.get("alive", true))
 		await get_tree().process_frame
+	for i in vis.size():
+		var r: GhostRig = vis[i].rig
+		if r:
+			var hz: Vector3 = r.G[GhostRig.HEAD].basis.z
+			var hy: Vector3 = r.G[GhostRig.HEAD].basis.y
+			var cz: Vector3 = r.G[GhostRig.SPINE2].basis.z
+			var az: Vector3 = r.arma_global.basis.z
+			print("YAW %s cabeça=%.0f (incl %.0f) peito=%.0f arma=%.0f (incl %.0f)" % [poses[i][0], rad_to_deg(atan2(hz.x, hz.z)), rad_to_deg(asin(clampf(hz.y, -1, 1))), rad_to_deg(atan2(cz.x, cz.z)), rad_to_deg(atan2(az.x, az.z)), rad_to_deg(asin(clampf(az.normalized().y, -1, 1)))])
 	var cam := Camera3D.new()
 	if parte < 0:
 		cam.position = Vector3(5.6, 2.2, 7.2)

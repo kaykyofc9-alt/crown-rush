@@ -115,8 +115,6 @@ var arma_global := Transform3D.IDENTITY   # para o CharacterVisual posicionar a 
 const MIXAMO_ATIVO := true
 const JUMP_V := 8.0               # velocidade do pulo (MovementConfig.jump_speed), guia o clipe no ar
 # picareta presa na mão direita (porte numa mão): cabo pelo punho fechado, ao longo do polegar
-const PICARETA_GIRO_SPRINT := -1.1  # no sprint a picareta gira na mão: cabeça atrás do ombro
-const PICARETA_MAO := Transform3D(Basis(Vector3(0, 1, 0), Vector3(-1, 0, 0), Vector3(0, 0, 1)), Vector3(-0.08, -0.01, 0.0))
 const PASTA_MIXAMO := "res://assets/ghost/mixamo/"
 static var _clipes := {}
 var _w_mx := 0.0                  # peso da camada Mixamo (0..1, suavizado)
@@ -130,12 +128,10 @@ var _mx_fase_d := 0.0             # fase do rastejar (deitado)
 var _mx_morte_t := 0.0            # tempo desde a morte (clipe de morte toca uma vez)
 var _mx_morte_nome := "morte"
 var _w_pulo_frente := 0.0         # pulo de passada (andando/correndo) x pulo parado
-var _w_sprint_mx := 0.0           # peso do clipe de sprint (gira a picareta na mão)
 var _mx_ar := 0.0                 # peso do clipe de queda (no ar)
 # Porte da arma pelo clipe Mixamo (rifle/pistola): a arma fica presa na mão direita do clipe
 # e a esquerda vai à empunhadura. Some ao mirar, atirar ou recarregar (volta a pose de tiro).
 var _w_porte := 0.0
-var _w_picareta := 0.0            # picareta numa mão, braços do clipe (sem golpe)
 static var _calib := {}           # personagem+tipo de arma -> arma relativa à mão direita
 static var _nomes := {}           # prefixo -> {nome base -> clipe usado}
 var _calib_tipo := -99            # cache por instância (sem montar a chave a cada quadro)
@@ -563,7 +559,9 @@ func atualizar(dt: float) -> void:
 		var rast := sin(_fase * TAU * 0.5) * clampf(speed / 1.2, 0.0, 1.0)
 		c = Vector3(-0.26 if arma >= 0 else -0.2, rast * 0.12, rast * 0.05)
 	var aim_pitch := 0.0
-	if arma >= 0 and arma_vis and state == Actor.State.GROUND and alive and not deitado and not uma_mao and arma != WeaponData.Kind.MELEE:
+	# o tronco só acompanha o olhar para cima/baixo mirando (ADS); atirando do quadril o
+	# corpo fica na pose do clipe (em pé ou agachado), sem envergar
+	if arma >= 0 and arma_vis and state == Actor.State.GROUND and alive and not deitado and not uma_mao and arma != WeaponData.Kind.MELEE and aiming:
 		aim_pitch = -pitch * 0.75
 	elif uma_mao and aiming and alive and not deitado:
 		aim_pitch = -pitch * 0.6
@@ -600,6 +598,13 @@ func atualizar(dt: float) -> void:
 	if trava_peito:
 		_girar_coluna(NECK, -giro_clipe)
 		_girar_coluna(HEAD, -giro_clipe)
+	# com arma: cabeça reta, olhando para a frente (para onde a arma aponta), sem virar o
+	# pescoço para o lado; o que sobra do giro do peito/clipe é desfeito no pescoço e na cabeça
+	if arma >= 0 and arma_vis and alive and state == Actor.State.GROUND and not deitado and vault < 0.0 and _golpe <= 0.0:
+		var hz := G[HEAD].basis.z
+		var err := atan2(hz.x, hz.z) - deg_to_rad(8.0)   # leve giro natural para a esquerda
+		_girar_coluna(NECK, -err * 0.5)
+		_girar_coluna(HEAD, -err)
 
 	# --- arma e alvos das mãos -------------------------------------------
 	var alvo_e := Vector3.ZERO
@@ -617,8 +622,10 @@ func atualizar(dt: float) -> void:
 	if not alive or state != Actor.State.GROUND or vault >= 0.0:
 		item = ""
 	arma_visivel = arma_vis and item == ""
-	var porte_ok := arma >= 0 and arma_vis and arma != WeaponData.Kind.MELEE and item == "" and alive \
-		and state == Actor.State.GROUND and not aiming and _fogo <= 0.0 and recarga < 0.0 and not deitado \
+	# picareta fora do golpe: segura como um fuzil, nas duas mãos (cabo no lugar do cano)
+	var porte_ok := arma >= 0 and arma_vis and (arma != WeaponData.Kind.MELEE or _golpe <= 0.0) and item == "" and alive \
+		and state == Actor.State.GROUND and not aiming and recarga < 0.0 and not deitado \
+		and (_fogo <= 0.0 or arma != WeaponData.Kind.PISTOL) \
 		and not sliding and vault < 0.0 and emote_maos.is_empty() and (on_floor or arma != WeaponData.Kind.PISTOL)
 	_w_porte = move_toward(_w_porte, _w_mx if porte_ok else 0.0, dt * (4.0 if porte_ok else 14.0))
 	var solto := _bracos_soltos(lp, rp, md, mov, ombro_e, ombro_d)
@@ -695,12 +702,26 @@ func atualizar(dt: float) -> void:
 		polo_d = G[SPINE2] * Vector3(-0.6, -0.1, 0.35)
 	elif arma >= 0 and arma_vis:
 		var alto := smoothstep(6.0, 7.5, speed) if uma_mao and not aiming and _fogo <= 0.0 and recarga < 0.0 and not sliding and not deitado else 0.0
-		var ax := _arma_pose(mira, deitado, golpe, alto)
+		var mira_arma := mira
+		if aiming and not deitado and arma != WeaponData.Kind.MELEE and arma != WeaponData.Kind.PISTOL:
+			# mirando: a arma aponta para onde a câmera olha (direção do personagem + pitch),
+			# não para a inclinação do peito do clipe (agachado o peito vai para a frente e a
+			# arma apontava para o chão)
+			var fz := mira.basis.z
+			mira_arma = Transform3D(Basis(Vector3.UP, atan2(fz.x, fz.z)) * Basis(Vector3.RIGHT, -pitch), mira.origin)
+		var ax := _arma_pose(mira_arma, deitado, golpe, alto)
 		var braco_mx := []
 		if _w_porte > 0.001:
 			# arma presa na mão direita do clipe (rifle/pistola do Mixamo)
 			braco_mx = _mx_bracos()
-			ax = ax.interpolate_with((braco_mx[3] as Transform3D) * _calib_arma(), _w_porte)
+			var no_clipe := (braco_mx[3] as Transform3D) * _calib_arma()
+			if _recuo > 0.0 or _fogo > 0.0:
+				# atirando na pose do clipe: só o coice e uma tremidinha na arma e nos braços
+				var tre := clampf(_fogo / 0.8, 0.0, 1.0)
+				var j := Vector3(sin(_t * 61.0), sin(_t * 47.0 + 1.3), 0.0) * 0.006 * tre
+				no_clipe = no_clipe * Transform3D(Basis(Vector3.RIGHT, -0.09 * _recuo) * Basis(Vector3.UP, j.x * 1.5),
+					Vector3(j.x, 0.012 * _recuo + j.y, -0.045 * _recuo))
+			ax = ax.interpolate_with(no_clipe, _w_porte)
 		_arma_xf = ax if arma == WeaponData.Kind.MELEE or _arma_xf == Transform3D.IDENTITY else _arma_xf.interpolate_with(ax, kp)
 		var fg := _empunhadura_frontal()
 		livre_d = false
@@ -820,22 +841,13 @@ func atualizar(dt: float) -> void:
 	_w_mx_bracos = move_toward(_w_mx_bracos, _w_mx if maos_livres else 0.0, dt * 8.0)
 	if (_emote == "emote_vitoria" or not alive) and _w_mx > 0.0:
 		_w_mx_bracos = _w_mx
-	# picareta numa mão: braços do clipe (andar/correr natural); no golpe volta a pose de ataque
-	var picareta_ok := item == "" and emote_maos.is_empty() and arma == WeaponData.Kind.MELEE and arma_vis \
-		and alive and state == Actor.State.GROUND and _golpe <= 0.0 and vault < 0.0 and not deitado and not sliding
-	_w_picareta = move_toward(_w_picareta, _w_mx if picareta_ok else 0.0, dt * (5.0 if picareta_ok else 16.0))
 	# no vault os braços vêm do clipe; com a mão plantada no topo, metade fica no ponto real
 	var w_vault_br := _w_mx * (1.0 - _vault_apoio * (0.92 if vault_escalada else 0.5)) if vault >= 0.0 else 0.0
 	# (no vault/escalada o peso dos braços é o do vault: com a mão no apoio, o IK manda)
-	var w_br := w_vault_br if vault >= 0.0 else maxf(_w_mx_bracos, _w_picareta)
+	var w_br := w_vault_br if vault >= 0.0 else _w_mx_bracos
 	_mx_cadeia([L_SH, L_ARM, L_FORE, L_HAND, R_SH, R_ARM, R_FORE, R_HAND], w_br)
 	_mx_sobrepor(dt)
 	arma_global = _arma_xf
-	if _w_picareta > 0.001:
-		var na_mao := PICARETA_MAO
-		if _w_sprint_mx > 0.001:
-			na_mao = PICARETA_MAO * Transform3D(Basis(Vector3.UP, PICARETA_GIRO_SPRINT * _w_sprint_mx), Vector3.ZERO)
-		arma_global = _arma_xf.interpolate_with(G[R_HAND] * na_mao, _w_picareta)
 	_atualizar_props(item, gole)
 
 ## Braços do clipe pendurados no peito ATUAL (a coluna do jogo pode girar/inclinar o peito):
@@ -882,7 +894,8 @@ func _calib_arma() -> Transform3D:
 			var ta := Transform3D(Basis(qs[sh + 1] as Quaternion), t * _off[sh + 1])
 			var tf := Transform3D(Basis(qs[sh + 2] as Quaternion), ta * _off[sh + 2])
 			maos.append(Transform3D(Basis(qs[sh + 3] as Quaternion), tf * _off[sh + 3]))
-		var gr := Vector3(0.0, -0.06, -0.075)
+		# pulso direito: atrás/abaixo do punho da arma; na picareta, em volta do cabo
+		var gr := Vector3(0.0, -0.02, -0.07) if arma == WeaponData.Kind.MELEE else Vector3(0.0, -0.06, -0.075)
 		var v := (_empunhadura_frontal() - gr).normalized()
 		var dw := (maos[0].origin - maos[1].origin).normalized()
 		var b := _quadro(dw, t2.basis.y) * _quadro(v, Vector3.UP).transposed()
@@ -977,12 +990,10 @@ func _vault_dur_s() -> float:
 	return 1.1
 
 ## Prefixo do conjunto de clipes da arma na mão: "r_" rifle/SMG/escopeta/sniper,
-## "p_" pistola, "m_" picareta, "" mãos livres.
+## "p_" pistola, "" mãos livres (a picareta usa os de fuzil: segura nas duas mãos).
 func _mx_pref() -> String:
 	if arma < 0:
 		return ""
-	if arma == WeaponData.Kind.MELEE:
-		return "m_"
 	if arma == WeaponData.Kind.PISTOL:
 		return "p_"
 	return "r_"
@@ -1031,6 +1042,29 @@ func _nm(base: String) -> String:
 	tab[base] = nome
 	return nome
 
+var _mx_pernas := []
+## Pernas (coxa, canela, pé, dedos dos dois lados) do pulo sem arma por cima do clipe atual.
+func _mx_pernas_pulo() -> void:
+	if _clipe("pulo_correndo") == null:
+		return
+	if _mx_pernas.is_empty():
+		_mx_pernas.resize(22)
+	var s := clampf((JUMP_V - vel_y) / (2.0 * JUMP_V), 0.0, 1.0)
+	var w_frente := _w_pulo_frente if _clipe("pulo_frente") != null else 0.0
+	var fx: Vector2 = PULO_FAIXA["pulo_correndo"]
+	_clipe("pulo_correndo").amostrar(lerpf(fx.x, fx.y, s) * _clipe("pulo_correndo").duracao(), _mx_pernas)
+	if w_frente > 0.001:
+		var fy: Vector2 = PULO_FAIXA["pulo_frente"]
+		_clipe("pulo_frente").amostrar(lerpf(fy.x, fy.y, s) * _clipe("pulo_frente").duracao(), _mx_tmp)
+	for i in range(L_UP, 22):
+		var q: Quaternion = _mx_pernas[i]
+		if w_frente > 0.001:
+			var b: Quaternion = _mx_tmp[i]
+			if q.dot(b) < 0.0:
+				b = -b
+			q = q.slerp(b, w_frente)
+		_mx[i] = q
+
 ## Trecho no ar de cada clipe de pulo (fração da duração: decolagem -> pouso).
 const PULO_FAIXA := {
 	"pulo_correndo": Vector2(0.27, 0.55),
@@ -1043,7 +1077,6 @@ func _mx_amostrar(dt: float, agach: bool, md: Vector3) -> bool:
 		_mx.resize(22)
 		_mx_tmp.resize(22)
 	_mx_t += dt
-	_w_sprint_mx = 0.0
 	var acc := 0.0
 	if _emote == "emote_vitoria" and _clipe("vitoria") != null:
 		acc = _mx_somar("vitoria", _emote_t, 1.0, 0.0)
@@ -1084,6 +1117,9 @@ func _mx_amostrar(dt: float, agach: bool, md: Vector3) -> bool:
 					acc = _mx_somar(par[0], lerpf(fx.x, fx.y, s) * _clipe(par[0]).duracao(), _mx_ar * float(par[1]), acc)
 		else:
 			acc = _mx_somar(nq, _mx_t, _mx_ar, 0.0)
+			# com arma: tronco e braços do pulo com arma, pernas do pulo sem arma (passada
+			# para a frente andando/correndo, encolhido parado)
+			_mx_pernas_pulo()
 		# o clipe pula no lugar: a altura real vem da física, aqui o quadril fica fixo
 		_mx_quadril.y = lerpf(_mx_quadril.y, 0.93, _mx_ar)
 		if _mx_ar >= 0.999:
@@ -1110,7 +1146,6 @@ func _mx_amostrar(dt: float, agach: bool, md: Vector3) -> bool:
 	var ciclo_correr := 2.95   # passada mais longa = pernas mais calmas na corrida
 	var w_corre := smoothstep(2.6, 4.6, spd)
 	var w_sprint := smoothstep(5.2, 6.6, spd) if _clipe(_nm("correr_rapido")) != null else 0.0
-	_w_sprint_mx = w_sprint * (1.0 - _mx_ar)
 	var dist_ciclo := lerpf(lerpf(ciclo_andar, ciclo_correr, w_corre), 3.7, w_sprint)
 	if spd > 0.05:
 		_mx_fase = fposmod(_mx_fase + dt * spd / dist_ciclo, 1.0)
@@ -1381,8 +1416,9 @@ func _arma_pose(mira: Transform3D, deitado: bool, golpe: Array, alto: float) -> 
 				pos = Vector3(-0.22, -0.32, 0.18)
 				rot = Basis.from_euler(Vector3(0.45, 0.05, 0.1))
 			elif aiming:
+				# o quadro já vem nivelado com o olhar (mira_arma)
 				pos = Vector3(-0.07, 0.165, 0.2)
-				rot = Basis.from_euler(Vector3(-pitch * 0.25, 0, 0))
+				rot = Basis()
 	if deitado:
 		pos = Vector3(-0.08, 0.32, 0.0)
 		rot = Basis(Vector3.RIGHT, -PI * 0.5) * Basis.from_euler(Vector3(-pitch * 0.4, 0, 0))
@@ -1424,7 +1460,7 @@ func _apoio_mao_e() -> Vector3:
 		WeaponData.Kind.SNIPER:
 			return Vector3(0.012, -0.04, 0.38)
 		WeaponData.Kind.MELEE:
-			return Vector3(0.0, -0.05, -0.1)
+			return Vector3(0.0, -0.012, 0.33)   # palma no cabo, a meio caminho da cabeça
 	return Vector3(0.012, -0.03, 0.34)
 
 ## Pulso esquerdo de referência (calibra a arma no porte do clipe; ver _calib_arma).
@@ -1437,7 +1473,7 @@ func _empunhadura_frontal() -> Vector3:
 		WeaponData.Kind.SHOTGUN, WeaponData.Kind.SNIPER:
 			return Vector3(0.035, -0.07, 0.21)
 		WeaponData.Kind.MELEE:
-			return Vector3(0.0, -0.05, -0.1)
+			return Vector3(0.0, -0.02, 0.26)
 	return Vector3(0.035, -0.075, 0.17)
 
 ## Mão esquerda na recarga: vai ao carregador, puxa para baixo, volta e encaixa.

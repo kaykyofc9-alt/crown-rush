@@ -550,6 +550,7 @@ func _ground_move(delta: float) -> void:
 	# O visual fica atrás do corpo exatamente o quanto falta devolver: anda em ritmo constante.
 	var k_slide := _slide_k
 	_degrau_adiant_ant = _degrau_adiant
+	visual.degrau_ant = visual._degrau
 	if _degrau_adiant != Vector3.ZERO:
 		var passo := Vector2(velocity.x, velocity.z).length() * delta
 		if passo < 0.002 or not on_floor:

@@ -498,6 +498,13 @@ func kick() -> void:
 ## Subiu um degrau: o corpo começa um pouco abaixo e alcança a cápsula em poucos quadros
 ## (sem "teleporte" visual na escada).
 var _degrau := 0.0
+var degrau_ant := 0.0   # valor no fim do tick de física anterior (o corpo é interpolado entre os dois)
+## Desconto do degrau interpolado como o corpo: no tick do degrau o corpo interpolado só
+## mostra parte da subida; descontar o degrau inteiro afundava o visual por um quadro.
+func _degrau_i() -> float:
+	if not is_physics_interpolated_and_enabled() and seguir == null:
+		return _degrau
+	return lerpf(degrau_ant, _degrau, Engine.get_physics_interpolation_fraction())
 var _degrau_h := Vector3.ZERO
 
 ## Jogador: o visual fica solto (top_level, sem interpolação própria) e segue a posição
@@ -512,12 +519,15 @@ func seguir_corpo() -> void:
 		if seguir is Actor:
 			_degrau_h = (seguir as Actor).degrau_adiant_interp()
 		var esc := scale   # o drone coletor encolhe o corpo do eliminado: preserva a escala
-		global_transform = seguir.get_global_transform_interpolated() * Transform3D(Basis(Vector3.UP, PI), Vector3(0, -_degrau, 0))
+		global_transform = seguir.get_global_transform_interpolated() * Transform3D(Basis(Vector3.UP, PI), Vector3(0, -_degrau_i(), 0))
 		global_position -= _degrau_h
 		if esc != Vector3.ONE:
 			scale = esc
 
+var _sobe_acc := 0.0   # subida de degrau neste quadro (m)
+var _sobe_v := 0.0     # velocidade média de subida da escada (m/s)
 func degrau(h: float) -> void:
+	_sobe_acc += h
 	_degrau = clampf(_degrau + h, 0.0, 0.6)
 
 func land() -> void:
@@ -562,7 +572,12 @@ func _pose_rig(delta: float, speed: float, on_floor: bool, state: int, stance: i
 	rig.lobby = lobby
 	rig.atualizar(delta)
 	_detectar_pisadas(delta, on_floor, state, stance)
-	_degrau = move_toward(_degrau, 0.0, delta * maxf(3.0, _degrau * 9.0))
+	# degrau: o visual sobe na velocidade MÉDIA da escada (média móvel do que o corpo subiu),
+	# numa rampa contínua, em vez de um tranco por degrau — sem "pulinhos". O que sobra
+	# (início/fim da escada, degrau solto) fecha proporcional ao que falta.
+	_sobe_v = lerpf(_sobe_v, _sobe_acc / maxf(delta, 0.001), 1.0 - exp(-delta / 0.3))
+	_sobe_acc = 0.0
+	_degrau = move_toward(_degrau, 0.0, delta * (_sobe_v + _degrau * 4.0 + 0.15))
 	# avanço extra do degrau: o visual fica atrás do corpo o quanto ele ainda vai devolver,
 	# então o personagem sobe a escada na mesma velocidade em que anda no chão
 	var corpo := seguir if seguir else get_parent()
@@ -574,7 +589,7 @@ func _pose_rig(delta: float, speed: float, on_floor: bool, state: int, stance: i
 		var pai := get_parent() as Node3D
 		if _degrau_h != Vector3.ZERO and pai:
 			h_local = pai.global_basis.inverse() * _degrau_h
-		var desloc := Vector3(0.0, -_degrau, 0.0) - h_local
+		var desloc := Vector3(0.0, -_degrau_i(), 0.0) - h_local
 		position += desloc - _desloc_aplic
 		_desloc_aplic = desloc
 	else:

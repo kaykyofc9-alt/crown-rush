@@ -708,10 +708,17 @@ func _draw_topo(s: Vector2, k: float, c: Vector2, p: Actor) -> void:
 	Icones.desenhar(self, "tempestade", Vector2(ox + 16 * k, py), 12 * k, Color.WHITE)
 	var tl := int(ceil(arena.zone.time_left))
 	_text(Vector2(ox + 32 * k, py + 7 * k), "%02d:%02d" % [tl / 60, tl % 60], int(19 * k))
-	Icones.desenhar(self, "pessoa", Vector2(ox + 108 * k, py + 1 * k), 10 * k, Color.WHITE)
-	_text(Vector2(ox + 121 * k, py + 7 * k), str(arena.alive_count), int(19 * k))
-	Icones.desenhar(self, "caveira", Vector2(ox + 162 * k, py), 9 * k, Color.WHITE)
-	_text(Vector2(ox + 175 * k, py + 7 * k), str(p.kills), int(19 * k), ACENTO)
+	# placar: VIVOS e ABATES em dois quadros com rótulo e número grande
+	var qy := py + 21 * k
+	var qw := (mm - 8 * k) * 0.5
+	var qh := 50 * k
+	for i in 2:
+		var q := Rect2(ox + i * (qw + 8 * k), qy, qw, qh)
+		_painel(q, Color(0.08, 0.08, 0.12, 0.72), 7.0 * k)
+		var cor := Color.WHITE if i == 0 else ACENTO
+		Icones.desenhar(self, "pessoa" if i == 0 else "caveira", q.position + Vector2(17 * k, 31 * k), 11 * k, cor)
+		_text(q.position + Vector2(qw * 0.5 + 8 * k, 15 * k), "VIVOS" if i == 0 else "ABATES", int(12 * k), Color(1, 1, 1, 0.75), true)
+		_text(q.position + Vector2(qw * 0.5 + 8 * k, 42 * k), str(arena.alive_count if i == 0 else p.kills), int(26 * k), cor, true)
 
 var _map_tex: Texture2D
 var _map_tex_checked := false
@@ -766,7 +773,7 @@ func _draw_minimap(s: Vector2, k: float) -> void:
 	draw_rect(Rect2(origin, Vector2(size, size)), Color(0, 0, 0, 0.5), false, 5.0 * k)
 	draw_rect(Rect2(origin, Vector2(size, size)), Color(1, 1, 1, 0.95), false, 2.5 * k)
 	_text(origin + Vector2(size * 0.5, 14 * k), "N", int(12 * k), ACENTO, true)
-	_text(origin + Vector2(size * 0.5, size + 58 * k), arena.island.region_name(pp), int(14 * k), Color(1, 1, 1, 0.85), true)
+	_text(origin + Vector2(size * 0.5, size + 120 * k), arena.island.region_name(pp), int(14 * k), Color(1, 1, 1, 0.85), true)
 
 ## Círculo recortado pela moldura do minimapa.
 func _clip_arc(c: Vector2, r: float, col: Color, w: float, origin: Vector2, size: float) -> void:
