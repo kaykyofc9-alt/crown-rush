@@ -959,14 +959,23 @@ var _passo_acc := 0.0
 ## Som de passo a cada passada, com o tipo de chão. Bots só fazem som perto do jogador
 ## (e avisam o HUD para desenhar os pezinhos na direção deles).
 func _passos(delta: float) -> void:
+	# personagens com esqueleto: o som sai quando o pé encosta no chão na animação
+	var eventos: Array = visual.pisadas.duplicate() if visual.rig else []
+	visual.pisadas.clear()
 	if not alive or not is_on_floor() or _slide_t > 0.0:
 		return
 	var hv := Vector2(velocity.x, velocity.z).length()
-	if hv < 0.6:
-		_passo_acc = 0.5
-		return
 	var ouvinte: Actor = arena.get("player") if arena else null
 	if not is_player and (ouvinte == null or global_position.distance_squared_to(ouvinte.global_position) > 45.0 * 45.0):
+		return
+	if visual.rig and stance != Stance.PRONE:
+		if hv < 0.4:
+			return
+		for e: Array in eventos:
+			_tocar_passo(hv, float(e[1]))
+		return
+	if hv < 0.6:
+		_passo_acc = 0.5
 		return
 	_passo_acc += hv * delta * _slide_k
 	var passada := lerpf(0.72, 1.3, clampf((hv - 2.0) / 5.0, 0.0, 1.0))
@@ -975,16 +984,28 @@ func _passos(delta: float) -> void:
 	if _passo_acc < passada:
 		return
 	_passo_acc = 0.0
+	_tocar_passo(hv, 0.3)
+
+## Um passo: força pela velocidade do corpo (andando = toque sutil, correndo = pisada
+## firme) mais um pouco pela velocidade com que o pé desceu. Volume limitado: correndo
+## soa mais forte, mas sem estourar.
+func _tocar_passo(hv: float, desce: float) -> void:
 	var sup := _superficie()
-	var vol := lerpf(-10.0, 0.0, clampf((hv - 1.5) / 5.0, 0.0, 1.0))
+	var forca := clampf((hv - 1.6) / 5.6, 0.0, 1.0) * 0.85 + desce * 0.15
 	if stance == Stance.CROUCH:
-		vol -= 10.0
+		forca *= 0.45
 	elif stance == Stance.PRONE:
-		vol -= 14.0
+		forca = 0.0
+	var nome := "passo_" + sup + ("_forte" if forca > 0.5 else "")
+	var vol := lerpf(-15.0, -6.0, forca)
+	if stance == Stance.CROUCH:
+		vol -= 6.0
+	elif stance == Stance.PRONE:
+		vol -= 8.0
 	if is_player:
-		Sfx.play("passo_" + sup, vol - 5.0, 0.08)
+		Sfx.play(nome, vol, 0.05)
 	else:
-		Sfx.play_at("passo_" + sup, global_position, vol + 4.0)
+		Sfx.play_at(nome, global_position, minf(vol + 9.0, 3.0))
 		if stance == Stance.STAND and arena.has_method("on_passo_inimigo"):
 			arena.on_passo_inimigo(self)
 

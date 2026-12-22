@@ -81,7 +81,9 @@ static func _ecos(s: PackedFloat32Array, lista: Array) -> void:
 
 # ---------------------------------------------------------------- passos
 ## Um passo: calcanhar + rolagem até a ponta do pé, com a textura do chão.
-static func passo(sup: String, semente: int) -> PackedFloat32Array:
+## forca 0 = andando (toque sutil, calcanhar rola até a ponta), 1 = correndo (pisada
+## de antepé, com peso do corpo e o equipamento chacoalhando).
+static func passo(sup: String, semente: int, forca := 0.5) -> PackedFloat32Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = semente
 	var dur := 0.26
@@ -89,7 +91,8 @@ static func passo(sup: String, semente: int) -> PackedFloat32Array:
 	var rz := _rz(n, rng)
 	var s := PackedFloat32Array()
 	s.resize(n)
-	var ponta := rng.randf_range(0.045, 0.075)    # o antepé toca depois do calcanhar
+	# o antepé toca depois do calcanhar; correndo os dois quase juntos
+	var ponta := rng.randf_range(0.055, 0.08) * lerpf(1.0, 0.35, forca)
 	var ip := int(ponta * RATE)
 	match sup:
 		"grama":
@@ -178,7 +181,33 @@ static func passo(sup: String, semente: int) -> PackedFloat32Array:
 				# "chupada" da lama quando o pé sai
 				var pop := sin(TAU * (160.0 - t * 200.0) * t) * exp(-maxf(t - 0.14, 0.0) * 50.0) * (1.0 if t > 0.14 else 0.0) * 0.35
 				s[i] = l1 * e * 2.6 + pop
-	return _normalizar(s, 0.85)
+	_intensidade(s, sup, forca, rng)
+	return _normalizar(s, lerpf(0.5, 0.86, forca))
+
+## Andando: ataque macio e sem agudos; correndo: baque grave do peso do corpo,
+## tecido da roupa e um tilintar leve do equipamento.
+static func _intensidade(s: PackedFloat32Array, sup: String, forca: float, rng: RandomNumberGenerator) -> void:
+	var n := s.size()
+	var lp := 0.0
+	var corte := lerpf(0.22, 1.0, forca)          # passa-baixa de um polo (andando abafa)
+	var macio := lerpf(0.012, 0.002, forca)       # rolar do calcanhar
+	var grave := 0.0 if sup in ["neve", "areia", "lama"] else 0.32 * forca
+	var f0 := rng.randf_range(70.0, 95.0)
+	var pano := _pf(_rz(n, rng), rng.randf_range(1500.0, 2100.0), 0.5)
+	var tl := [rng.randf_range(2900.0, 3300.0), rng.randf_range(4300.0, 4800.0)]
+	var tl_t := rng.randf_range(0.018, 0.04)
+	for i in n:
+		var t := float(i) / RATE
+		lp += (s[i] - lp) * corte
+		var v := lerpf(lp, s[i], forca * 0.6) * smoothstep(0.0, macio, t)
+		v += sin(TAU * (f0 - t * 90.0) * t) * exp(-t * 34.0) * grave
+		if forca > 0.4:
+			var k := (forca - 0.4) / 0.6
+			v += pano[i] * smoothstep(0.01, 0.05, t) * exp(-t * 18.0) * 0.12 * k
+			if t > tl_t:
+				var u := t - tl_t
+				v += (sin(TAU * tl[0] * u) + sin(TAU * tl[1] * u) * 0.6) * exp(-u * 55.0) * 0.035 * k
+		s[i] = v
 
 # ---------------------------------------------------------------- pouso
 ## Pouso: baque do corpo + botas no chão + equipamento chacoalhando + roupa.

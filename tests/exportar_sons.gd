@@ -6,7 +6,8 @@ func _init() -> void:
 	var t0 := Time.get_ticks_msec()
 	var sons := {}
 	for sup: String in SfxRealista.SUPERFICIES:
-		sons["passo_" + sup] = SfxRealista.passo(sup, 300)
+		sons["passo_" + sup + "_andando"] = SfxRealista.passo(sup, 300, 0.15)
+		sons["passo_" + sup + "_correndo"] = SfxRealista.passo(sup, 700, 1.0)
 	sons["pouso"] = SfxRealista.pouso(false, 81)
 	sons["pouso_forte"] = SfxRealista.pouso(true, 82)
 	sons["capsula"] = SfxRealista.capsula(61)

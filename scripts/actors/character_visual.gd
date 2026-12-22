@@ -32,6 +32,13 @@ var _current_weapon_id := ""
 var skin := SKIN
 var dirigindo := false
 var volante := 0.0
+## Pisadas detectadas na animação: [lado (0 esq, 1 dir), força 0..1]. O Actor consome.
+var pisadas: Array = []
+var _pe_alto := [false, false]
+var _pe_y := [0.0, 0.0]
+var _pe_desce := [0.0, 0.0]
+var _pe_ant: Array = []
+var _pe_base := []          # [tornozelo e, ponta e, tornozelo d, ponta d] no repouso
 var estilo := ""
 
 # Ghost com esqueleto (jogador e bots): animação procedural em GhostRig
@@ -533,12 +540,49 @@ func _pose_rig(delta: float, speed: float, on_floor: bool, state: int, stance: i
 	rig.recarga = recarga
 	rig.lobby = lobby
 	rig.atualizar(delta)
+	_detectar_pisadas(delta, on_floor, state, stance)
 	_degrau = move_toward(_degrau, 0.0, delta * maxf(3.0, _degrau * 9.0))
 	position.y = -_degrau
 	_weapon_holder.transform = rig.arma_global
 	_weapon_holder.visible = rig.arma_visivel
 	if _crown.visible:
 		_crown.transform = rig.G[GhostRig.HEAD] * Transform3D(Basis.from_scale(Vector3.ONE * 0.75), Vector3(0, 0.3, 0))
+
+## O pé "pisa" quando termina o balanço: vinha avançando no sentido do movimento (no
+## espaço do esqueleto o pé apoiado anda para trás junto com o chão) e passa a recuar,
+## estando perto do chão. Uma vez por passada de cada pé, em qualquer animação/direção.
+## A força vem da velocidade de descida do pé no fim do balanço.
+func _detectar_pisadas(delta: float, on_floor: bool, state: int, stance: int) -> void:
+	var v := Vector3(vel_local.x, 0.0, vel_local.z)
+	if not on_floor or state != Actor.State.GROUND or sliding or dirigindo or stance == Actor.Stance.PRONE \
+			or delta <= 0.0 or v.length() < 0.4:
+		_pe_alto = [false, false]
+		_pe_ant.clear()
+		return
+	if _pe_base.is_empty():
+		for b in [GhostRig.L_FOOT, GhostRig.L_TOE, GhostRig.R_FOOT, GhostRig.R_TOE]:
+			_pe_base.append(rig.skel.get_bone_global_rest(b).origin.y)
+	var d := (rig.skel.global_basis.inverse() * (global_basis * v)).normalized()
+	var vel := v.length()
+	for lado in 2:
+		var f: Transform3D = rig.G[GhostRig.L_FOOT if lado == 0 else GhostRig.R_FOOT]
+		var t: Transform3D = rig.G[GhostRig.L_TOE if lado == 0 else GhostRig.R_TOE]
+		var h := minf(f.origin.y - float(_pe_base[lado * 2]), t.origin.y - float(_pe_base[lado * 2 + 1]))
+		var p := f.origin
+		if _pe_ant.size() < 2:
+			_pe_ant.append(p)
+			_pe_y[lado] = h
+			continue
+		var u := (p - (_pe_ant[lado] as Vector3)).dot(d) / delta
+		var desce := (float(_pe_y[lado]) - h) / delta
+		_pe_ant[lado] = p
+		_pe_y[lado] = h
+		if u > vel * 0.3:
+			_pe_alto[lado] = true            # balançando para a frente
+			_pe_desce[lado] = maxf(desce, 0.0)
+		elif _pe_alto[lado] and u < 0.0 and h < 0.1:
+			_pe_alto[lado] = false
+			pisadas.append([lado, clampf(maxf(float(_pe_desce[lado]), desce) / 2.0, 0.0, 1.0)])
 
 ## Pose procedural. state/stance usam os enums do Actor.
 func update_pose(delta: float, speed: float, on_floor: bool, state: int, stance: int, pitch: float, aiming: bool, has_gun: bool, alive: bool) -> void:

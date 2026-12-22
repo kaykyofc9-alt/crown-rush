@@ -91,10 +91,14 @@ func _sintetizar_tudo() -> void:
 	# passos por superfície (3 variantes cada), pouso, cápsula, ferrolho
 	for sup: String in SfxRealista.SUPERFICIES:
 		var vs := []
-		for v in 3:
-			vs.append(_make(SfxRealista.passo(sup, 300 + v * 17 + sup.hash() % 97)))
+		var fs := []
+		for v in 4:
+			vs.append(_make(SfxRealista.passo(sup, 300 + v * 17 + sup.hash() % 97, 0.15)))
+			fs.append(_make(SfxRealista.passo(sup, 700 + v * 23 + sup.hash() % 89, 1.0)))
 		va["passo_" + sup] = vs
 		st["passo_" + sup] = vs[0]
+		va["passo_" + sup + "_forte"] = fs
+		st["passo_" + sup + "_forte"] = fs[0]
 	va["capsula"] = [_make(SfxRealista.capsula(61)), _make(SfxRealista.capsula(62)), _make(SfxRealista.capsula(63))]
 	st["capsula"] = va["capsula"][0]
 	st["ferrolho"] = _make(SfxRealista.ferrolho(71))
@@ -149,7 +153,8 @@ func stream(name: String) -> AudioStream:
 func _escolher(name: String) -> AudioStream:
 	if _variantes.has(name):
 		var lista: Array = _variantes[name]
-		var i: int = (_vez.get(name, 0) + 1) % lista.size()
+		# variante aleatória, nunca a mesma duas vezes seguidas
+		var i: int = (int(_vez.get(name, 0)) + 1 + (randi() % (lista.size() - 1) if lista.size() > 1 else 0)) % lista.size()
 		_vez[name] = i
 		return lista[i]
 	return _streams[name]
