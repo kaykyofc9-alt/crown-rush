@@ -2,6 +2,10 @@ class_name DestruicaoDados
 ## Balanceamento da destruição (vida das peças, dano de picareta/balas, ponto fraco).
 ## Todos os números do sistema de destruição ficam aqui.
 
+## Construção (paredes/rampas/pisos) desligada por enquanto: some botões, tecla B, HUD de
+## materiais e os bots param de construir e de coletar material. true religa tudo.
+const CONSTRUCAO_ATIVA := false
+
 ## Vida base por material (DestructiblePiece.MaterialType: MADEIRA, PEDRA, METAL).
 const HP_MATERIAL := [150.0, 300.0, 450.0]
 ## Multiplicador de vida por forma (BLOCO, PAREDE, PISO, RAMPA, PILAR).

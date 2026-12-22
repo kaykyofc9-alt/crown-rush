@@ -112,6 +112,9 @@ var arma_global := Transform3D.IDENTITY   # para o CharacterVisual posicionar a 
 ## queda livre, planador, deitado e morte continuam procedurais.
 ## Backup da versão só procedural: tag git "animacoes-procedurais".
 const MIXAMO_ATIVO := true
+const JUMP_V := 8.0               # velocidade do pulo (MovementConfig.jump_speed), guia o clipe no ar
+# picareta presa na mão direita (porte numa mão): cabo pelo punho fechado, ao longo do polegar
+const PICARETA_MAO := Transform3D(Basis(Vector3(0, 1, 0), Vector3(-1, 0, 0), Vector3(0, 0, 1)), Vector3(-0.08, -0.01, 0.0))
 const PASTA_MIXAMO := "res://assets/ghost/mixamo/"
 static var _clipes := {}
 var _w_mx := 0.0                  # peso da camada Mixamo (0..1, suavizado)
@@ -125,6 +128,16 @@ var _mx_fase_d := 0.0             # fase do rastejar (deitado)
 var _mx_morte_t := 0.0            # tempo desde a morte (clipe de morte toca uma vez)
 var _mx_morte_nome := "morte"
 var _mx_ar := 0.0                 # peso do clipe de queda (no ar)
+# Porte da arma pelo clipe Mixamo (rifle/pistola): a arma fica presa na mão direita do clipe
+# e a esquerda vai à empunhadura. Some ao mirar, atirar ou recarregar (volta a pose de tiro).
+var _w_porte := 0.0
+var _w_picareta := 0.0            # picareta numa mão, braços do clipe (sem golpe)
+static var _calib := {}           # personagem+tipo de arma -> arma relativa à mão direita
+static var _nomes := {}           # prefixo -> {nome base -> clipe usado}
+var _calib_tipo := -99            # cache por instância (sem montar a chave a cada quadro)
+var _calib_xf := Transform3D.IDENTITY
+var _nm_tipo := -99
+var _nm_tab := {}
 var _reacao := 0.0                # tempo desde o último tiro levado (reação no tronco)
 var _arremesso := -1.0            # tempo do arremesso de granada (<0 = parado)
 var arma_visivel := true
@@ -475,14 +488,14 @@ func atualizar(dt: float) -> void:
 		_arremesso += dt
 		if _arremesso > 1.3:
 			_arremesso = -1.0
-	var no_ar_mx := state == Actor.State.GROUND and not on_floor and _ar > 0.3
-	_mx_ar = move_toward(_mx_ar, 1.0 if no_ar_mx else 0.0, dt * 4.0)
+	var no_ar_mx := state == Actor.State.GROUND and not on_floor and _ar > 0.06
+	_mx_ar = move_toward(_mx_ar, 1.0 if no_ar_mx else 0.0, dt * (7.0 if no_ar_mx else 5.0))
 	var quer_mx := MIXAMO_ATIVO and ((not alive and state != Actor.State.SKYDIVE and state != Actor.State.PARACHUTE)
 		or (alive and state == Actor.State.GROUND and (on_floor or _ar < 0.12 or _mx_ar > 0.0) \
-		and not sliding and not dirigindo and vault < 0.0 and (_emote == "" or _emote == "emote_vitoria")))
+		and not sliding and not dirigindo and (_emote == "" or _emote == "emote_vitoria")))
 	if quer_mx:
 		quer_mx = _mx_amostrar(dt, agach_mx, md)
-	_w_mx = move_toward(_w_mx, 1.0 if quer_mx else 0.0, dt * (5.0 if quer_mx else 9.0))
+	_w_mx = move_toward(_w_mx, 1.0 if quer_mx else 0.0, dt * ((14.0 if vault >= 0.0 else 5.0) if quer_mx else 9.0))
 
 	# lobby: emotes
 	var emote_maos := []
@@ -548,12 +561,12 @@ func atualizar(dt: float) -> void:
 		aim_pitch = -pitch * 0.6
 	var torcao := 0.0
 	if arma >= 0 and arma_vis and arma != WeaponData.Kind.PISTOL and arma != WeaponData.Kind.MELEE and not uma_mao and not deitado and state == Actor.State.GROUND and alive:
-		torcao = -0.42 * (1.0 - _lado * 0.7)
+		torcao = -0.42 * (1.0 - _lado * 0.7) * (1.0 - _w_porte)
 	var g_tor: float = golpe[2]
 	# Com arma na mão o peito fica sempre de frente para a mira: os clipes de andar de lado
 	# giram o tronco ~45° (o quadril até 84°) e a arma apontava para o lado enquanto a bala
 	# saía para a frente. As pernas continuam de lado; a coluna desfaz o giro.
-	var trava_peito := arma >= 0 and arma_vis and state == Actor.State.GROUND and alive and not deitado and _w_mx > 0.001
+	var trava_peito := arma >= 0 and arma_vis and state == Actor.State.GROUND and alive and not deitado and _w_mx > 0.001 and vault < 0.0
 	_fk_mx(SPINE, Basis.from_euler(Vector3(c.x * 0.35 + aim_pitch * 0.33 + resp2, c.y * 0.3 + g_tor * 0.3, c.z * 0.35)),
 		Basis.from_euler(Vector3(aim_pitch * 0.33 + (golpe[3] as float) * 0.35, g_tor * 0.3, 0)))
 	_fk_mx(SPINE1, Basis.from_euler(Vector3(c.x * 0.35 + aim_pitch * 0.33, c.y * 0.35 + g_tor * 0.35, c.z * 0.35)),
@@ -564,7 +577,8 @@ func atualizar(dt: float) -> void:
 	var giro_clipe := 0.0
 	if trava_peito:
 		var zc := Basis(_mx[SPINE2] as Quaternion).z
-		giro_clipe = atan2(zc.x, zc.z) * _w_mx
+		# no porte do clipe o peito fica girado como no Mixamo (a arma aponta à frente a partir dele)
+		giro_clipe = atan2(zc.x, zc.z) * _w_mx * (1.0 - _w_porte)
 		_girar_coluna(SPINE, -giro_clipe * 0.35)
 		_girar_coluna(SPINE1, -giro_clipe * 0.7)
 		_girar_coluna(SPINE2, -giro_clipe)
@@ -595,6 +609,10 @@ func atualizar(dt: float) -> void:
 	if not alive or state != Actor.State.GROUND or vault >= 0.0:
 		item = ""
 	arma_visivel = arma_vis and item == ""
+	var porte_ok := arma >= 0 and arma_vis and arma != WeaponData.Kind.MELEE and item == "" and alive \
+		and state == Actor.State.GROUND and not aiming and _fogo <= 0.0 and recarga < 0.0 and not deitado \
+		and not sliding and vault < 0.0 and emote_maos.is_empty() and (on_floor or arma != WeaponData.Kind.PISTOL)
+	_w_porte = move_toward(_w_porte, _w_mx if porte_ok else 0.0, dt * (4.0 if porte_ok else 14.0))
 	var solto := _bracos_soltos(lp, rp, md, mov, ombro_e, ombro_d)
 	if emote_maos.size() == 4:
 		alvo_e = emote_maos[0]
@@ -670,6 +688,11 @@ func atualizar(dt: float) -> void:
 	elif arma >= 0 and arma_vis:
 		var alto := smoothstep(6.0, 7.5, speed) if uma_mao and not aiming and _fogo <= 0.0 and recarga < 0.0 and not sliding and not deitado else 0.0
 		var ax := _arma_pose(mira, deitado, golpe, alto)
+		var braco_mx := []
+		if _w_porte > 0.001:
+			# arma presa na mão direita do clipe (rifle/pistola do Mixamo)
+			braco_mx = _mx_bracos()
+			ax = ax.interpolate_with((braco_mx[3] as Transform3D) * _calib_arma(), _w_porte)
 		_arma_xf = ax if arma == WeaponData.Kind.MELEE or _arma_xf == Transform3D.IDENTITY else _arma_xf.interpolate_with(ax, kp)
 		var fg := _empunhadura_frontal()
 		livre_d = false
@@ -703,6 +726,18 @@ func atualizar(dt: float) -> void:
 			polo_e = ombro_e + G[SPINE2].basis * Vector3(0.25, -0.5, 0.0)
 			if deitado:
 				polo_e = ombro_e + G[SPINE2].basis * Vector3(0.3, 0.0, 0.5)
+		if not braco_mx.is_empty():
+			# cotovelos como no clipe; a mão esquerda vai à empunhadura quando o clipe a leva
+			# perto da arma (rifle, pistola nas duas mãos) e segue o clipe quando solta (corrida)
+			var w := _w_porte
+			polo_d = polo_d.lerp(_polo_de(braco_mx[5], braco_mx[4], (braco_mx[3] as Transform3D).origin), w)
+			var dois := _arma_xf * fg
+			var me_c: Vector3 = (braco_mx[0] as Transform3D).origin
+			var pega := 1.0 - smoothstep(0.14, 0.32, me_c.distance_to(dois))
+			alvo_e = alvo_e.lerp(me_c.lerp(dois, pega), w)
+			polo_e = polo_e.lerp(_polo_de(braco_mx[2], braco_mx[1], me_c), w)
+			if w > 0.5:
+				livre_e = false
 	else:
 		alvo_e = solto[0]
 		alvo_d = solto[1]
@@ -773,10 +808,71 @@ func atualizar(dt: float) -> void:
 	_w_mx_bracos = move_toward(_w_mx_bracos, _w_mx if maos_livres else 0.0, dt * 8.0)
 	if (_emote == "emote_vitoria" or not alive) and _w_mx > 0.0:
 		_w_mx_bracos = _w_mx
-	_mx_cadeia([L_SH, L_ARM, L_FORE, L_HAND, R_SH, R_ARM, R_FORE, R_HAND], _w_mx_bracos)
+	# picareta numa mão: braços do clipe (andar/correr natural); no golpe volta a pose de ataque
+	var picareta_ok := item == "" and emote_maos.is_empty() and arma == WeaponData.Kind.MELEE and arma_vis \
+		and alive and state == Actor.State.GROUND and _golpe <= 0.0 and vault < 0.0 and not deitado and not sliding
+	_w_picareta = move_toward(_w_picareta, _w_mx if picareta_ok else 0.0, dt * (5.0 if picareta_ok else 16.0))
+	# no vault os braços vêm do clipe; com a mão plantada no topo, metade fica no ponto real
+	var w_vault_br := _w_mx * (1.0 - _vault_apoio * 0.5) if vault >= 0.0 else 0.0
+	_mx_cadeia([L_SH, L_ARM, L_FORE, L_HAND, R_SH, R_ARM, R_FORE, R_HAND], maxf(maxf(_w_mx_bracos, _w_picareta), w_vault_br))
 	_mx_sobrepor(dt)
 	arma_global = _arma_xf
+	if _w_picareta > 0.001:
+		arma_global = _arma_xf.interpolate_with(G[R_HAND] * PICARETA_MAO, _w_picareta)
 	_atualizar_props(item, gole)
+
+## Braços do clipe pendurados no peito ATUAL (a coluna do jogo pode girar/inclinar o peito):
+## [mão e, cotovelo e, ombro e, mão d, cotovelo d, ombro d] (mãos como Transform3D).
+func _mx_bracos() -> Array:
+	var d := G[SPINE2].basis * Basis(_mx[SPINE2] as Quaternion).inverse()
+	var out := []
+	for sh: int in [L_SH, R_SH]:
+		var t := Transform3D(d * Basis(_mx[sh] as Quaternion), G[SPINE2] * _off[sh])
+		var ta := Transform3D(d * Basis(_mx[sh + 1] as Quaternion), t * _off[sh + 1])
+		var tf := Transform3D(d * Basis(_mx[sh + 2] as Quaternion), ta * _off[sh + 2])
+		out.append(Transform3D(d * Basis(_mx[sh + 3] as Quaternion), tf * _off[sh + 3]))
+		out.append(tf.origin)
+		out.append(ta.origin)
+	return out
+
+## Polo do IK do braço: além do cotovelo, longe da linha ombro-pulso.
+static func _polo_de(ombro: Vector3, cotovelo: Vector3, pulso: Vector3) -> Vector3:
+	var fora := cotovelo - (ombro + pulso) * 0.5
+	if fora.length() < 0.01:
+		return cotovelo
+	return cotovelo + fora.normalized() * 0.3
+
+## Arma relativa à mão direita do clipe, medida no idle do pacote (duas mãos na arma):
+## pulso direito na empunhadura e a linha pulso->pulso igual a empunhadura->guarda-mão.
+func _calib_arma() -> Transform3D:
+	if _calib_tipo == arma:
+		return _calib_xf
+	_calib_tipo = arma
+	var chave := personagem + ":" + str(arma)
+	if _calib.has(chave):
+		_calib_xf = _calib[chave]
+		return _calib_xf
+	var c := _clipe("p_parado" if arma == WeaponData.Kind.PISTOL else "r_parado")
+	var res := Transform3D.IDENTITY
+	if c != null:
+		var qs := []
+		qs.resize(22)
+		c.amostrar(0.0, qs)
+		var t2 := Transform3D(Basis(qs[SPINE2] as Quaternion), Vector3.ZERO)
+		var maos: Array[Transform3D] = []
+		for sh: int in [L_SH, R_SH]:
+			var t := Transform3D(Basis(qs[sh] as Quaternion), t2 * _off[sh])
+			var ta := Transform3D(Basis(qs[sh + 1] as Quaternion), t * _off[sh + 1])
+			var tf := Transform3D(Basis(qs[sh + 2] as Quaternion), ta * _off[sh + 2])
+			maos.append(Transform3D(Basis(qs[sh + 3] as Quaternion), tf * _off[sh + 3]))
+		var gr := Vector3(0.0, -0.06, -0.075)
+		var v := (_empunhadura_frontal() - gr).normalized()
+		var dw := (maos[0].origin - maos[1].origin).normalized()
+		var b := _quadro(dw, t2.basis.y) * _quadro(v, Vector3.UP).transposed()
+		res = maos[1].affine_inverse() * Transform3D(b, maos[1].origin - b * gr)
+	_calib[chave] = res
+	_calib_xf = res
+	return res
 
 static func _clipe(nome: String) -> ClipeMixamo:
 	if not _clipes.has(nome):
@@ -810,6 +906,86 @@ func _mx_somar(nome: String, t: float, w: float, acc: float) -> float:
 		_mx_quadril = _mx_quadril.lerp(hq, u)
 	return total
 
+## Pulo de obstáculo com clipes do Mixamo, guiados pela fase da trajetória (vault 0..1):
+## passar por cima = "Vault Over Box" (impulso, mão no topo, corpo de lado, pouso);
+## subir em cima = "Climbing Up Wall" (puxa o corpo) e termina na recuperação do vault.
+func _mx_vault() -> bool:
+	var u := clampf(vault, 0.0, 1.0)
+	var acc := 0.0
+	var cv := _clipe("vault")
+	var ce := _clipe("escalar")
+	if vault_subir and ce != null:
+		var w2 := smoothstep(0.5, 0.72, u) if cv != null else 0.0
+		acc = _mx_somar("escalar", lerpf(0.45, 0.95, minf(u / 0.6, 1.0)) * ce.duracao(), 1.0 - w2, 0.0)
+		if cv != null:
+			acc = _mx_somar("vault", lerpf(0.6, 0.85, smoothstep(0.5, 1.0, u)) * cv.duracao(), w2, acc)
+	elif cv != null:
+		# fases da trajetória (Actor.vault_curva): 0–0,25 até a borda, 0,25–0,55 por cima,
+		# 0,55–1 descida e pouso; no clipe: 0,13 impulso, 0,21 mão no topo, 0,36 passou, 0,5 em pé
+		var t := 0.0
+		if u < 0.25:
+			t = lerpf(0.13, 0.21, u / 0.25)
+		elif u < 0.55:
+			t = lerpf(0.21, 0.36, (u - 0.25) / 0.3)
+		else:
+			t = lerpf(0.36, 0.5, (u - 0.55) / 0.45)
+		acc = _mx_somar("vault", t * cv.duracao(), 1.0, 0.0)
+	# posição vem da trajetória (Actor.vault_curva): o quadril do clipe não anda nem sobe por
+	# conta própria (o clipe tem o avanço concentrado no salto e deixaria o corpo adiantado)
+	_mx_quadril = Vector3(0.0, minf(_mx_quadril.y, 0.85), 0.0)
+	return acc > 0.0
+
+## Prefixo do conjunto de clipes da arma na mão: "r_" rifle/SMG/escopeta/sniper,
+## "p_" pistola, "m_" picareta, "" mãos livres.
+func _mx_pref() -> String:
+	if arma < 0:
+		return ""
+	if arma == WeaponData.Kind.MELEE:
+		return "m_"
+	if arma == WeaponData.Kind.PISTOL:
+		return "p_"
+	return "r_"
+
+## Clipe usado para a ação "base" com a arma atual (cai no mais próximo que existir).
+func _nm(base: String) -> String:
+	if _nm_tipo == arma and _nm_tab.has(base):
+		return _nm_tab[base]
+	var p := _mx_pref()
+	if not _nomes.has(p):
+		_nomes[p] = {}
+	var tab: Dictionary = _nomes[p]
+	_nm_tipo = arma
+	_nm_tab = tab
+	if tab.has(base):
+		return tab[base]
+	var nome := base
+	if p == "m_":
+		# picareta numa mão: corrida com arma na mão direita, o resto com as mãos livres
+		if base == "correr" or base == "correr_rapido":
+			nome = "correr_picareta"
+		elif base == "queda":
+			nome = "pulo_correndo"
+	elif p == "":
+		if base == "queda":
+			nome = "pulo_correndo"
+	else:
+		var cands := [p + base]
+		if p == "r_" and base == "correr_rapido":
+			# o "Sprint Forward" do pacote leva o rifle atravessado, saindo do corpo pela esquerda;
+			# no sprint fica o "Rifle Run" (cano à frente, baixo)
+			cands = ["r_correr"]
+		if p == "p_":
+			cands.append("p_" + base.replace("_rapido", ""))
+		cands.append("r_" + base)
+		for c: String in cands:
+			if _clipe(c) != null:
+				nome = c
+				break
+		if nome == base and base == "queda":
+			nome = "pulo_correndo"
+	tab[base] = nome
+	return nome
+
 ## Monta a pose Mixamo do quadro conforme velocidade e direção. Devolve false se não há clipe.
 func _mx_amostrar(dt: float, agach: bool, md: Vector3) -> bool:
 	if _mx.is_empty():
@@ -826,6 +1002,8 @@ func _mx_amostrar(dt: float, agach: bool, md: Vector3) -> bool:
 			return false
 		acc = _mx_somar(_mx_morte_nome, minf(_mx_morte_t * 1.15, cm.duracao() - 0.02), 1.0, 0.0)
 		return acc > 0.0
+	if vault >= 0.0:
+		return _mx_vault()
 	if stance == Actor.Stance.PRONE:
 		var cd := _clipe("deitado_frente")
 		if cd != null and speed > 0.05:
@@ -836,15 +1014,25 @@ func _mx_amostrar(dt: float, agach: bool, md: Vector3) -> bool:
 		if cd != null:
 			acc = _mx_somar("deitado_frente", _mx_fase_d * cd.duracao(), wd, acc)
 		return acc > 0.0
-	if _mx_ar > 0.0 and _clipe("queda") != null:
-		acc = _mx_somar("queda", _mx_t, _mx_ar, 0.0)
+	var nq := _nm("queda")
+	if _mx_ar > 0.0 and _clipe(nq) != null:
+		if nq == "pulo_correndo":
+			# "Jump run" do Mixamo guiado pela velocidade vertical: subida com o joelho à frente,
+			# topo encolhido e pernas abrindo para o pouso. Tronco reto, sem envergar para trás.
+			var cq := _clipe(nq)
+			var s := clampf((JUMP_V - vel_y) / (2.0 * JUMP_V), 0.0, 1.0)
+			acc = _mx_somar(nq, lerpf(0.27, 0.55, s) * cq.duracao(), _mx_ar, 0.0)
+		else:
+			acc = _mx_somar(nq, _mx_t, _mx_ar, 0.0)
+		# o clipe pula no lugar: a altura real vem da física, aqui o quadril fica fixo
+		_mx_quadril.y = lerpf(_mx_quadril.y, 0.93, _mx_ar)
 		if _mx_ar >= 0.999:
 			return true
 	if agach:
 		var wa := smoothstep(0.1, 0.6, speed)
-		acc = _mx_somar("agachado", _mx_t, (1.0 - wa) * (1.0 - _mx_ar), acc)
+		acc = _mx_somar(_nm("agachado"), _mx_t, (1.0 - wa) * (1.0 - _mx_ar), acc)
 		if wa > 0.001:
-			var ca := _clipe("agachado_frente")
+			var ca := _clipe(_nm("agachado_frente"))
 			if ca != null:
 				_mx_fase = fposmod(_mx_fase + dt * speed / (1.92 * ca.duracao()), 1.0)
 			var dd := md if md.length() > 0.1 else Vector3.BACK
@@ -852,7 +1040,7 @@ func _mx_amostrar(dt: float, agach: bool, md: Vector3) -> bool:
 			var wr := maxf(-dd.x, 0.0)
 			var wf := absf(dd.z)
 			var sm := maxf(wf + wl + wr, 0.001)
-			for par: Array in [["agachado_frente", wf], ["agachado_esq", wl], ["agachado_dir", wr]]:
+			for par: Array in [[_nm("agachado_frente"), wf], [_nm("agachado_esq"), wl], [_nm("agachado_dir"), wr]]:
 				var c2 := _clipe(par[0])
 				if c2 != null:
 					acc = _mx_somar(par[0], _mx_fase * c2.duracao(), wa * (1.0 - _mx_ar) * float(par[1]) / sm, acc)
@@ -861,12 +1049,12 @@ func _mx_amostrar(dt: float, agach: bool, md: Vector3) -> bool:
 	var ciclo_andar := 1.63
 	var ciclo_correr := 2.95   # passada mais longa = pernas mais calmas na corrida
 	var w_corre := smoothstep(2.6, 4.6, spd)
-	var w_sprint := smoothstep(5.2, 6.6, spd) if _clipe("correr_rapido") != null else 0.0
+	var w_sprint := smoothstep(5.2, 6.6, spd) if _clipe(_nm("correr_rapido")) != null else 0.0
 	var dist_ciclo := lerpf(lerpf(ciclo_andar, ciclo_correr, w_corre), 3.7, w_sprint)
 	if spd > 0.05:
 		_mx_fase = fposmod(_mx_fase + dt * spd / dist_ciclo, 1.0)
 	var w_parado := 1.0 - smoothstep(0.15, 0.9, spd)
-	acc = _mx_somar("parado", _mx_t, w_parado, acc)
+	acc = _mx_somar(_nm("parado"), _mx_t, w_parado, acc)
 	var w_mov := 1.0 - w_parado
 	w_parado *= 1.0 - _mx_ar
 	w_mov *= 1.0 - _mx_ar
@@ -878,10 +1066,10 @@ func _mx_amostrar(dt: float, agach: bool, md: Vector3) -> bool:
 		var wr := maxf(-d.x, 0.0)
 		var soma := maxf(wf + wb + wl + wr, 0.001)
 		var lista := [
-			["andar", wf * (1.0 - w_corre)], ["correr", wf * w_corre * (1.0 - w_sprint)],
-			["correr_rapido", wf * w_corre * w_sprint],
-			["andar_tras", wb * (1.0 - w_corre)], ["correr_tras", wb * w_corre],
-			["andar_esq", wl], ["andar_dir", wr]]
+			[_nm("andar"), wf * (1.0 - w_corre)], [_nm("correr"), wf * w_corre * (1.0 - w_sprint)],
+			[_nm("correr_rapido"), wf * w_corre * w_sprint],
+			[_nm("andar_tras"), wb * (1.0 - w_corre)], [_nm("correr_tras"), wb * w_corre],
+			[_nm("andar_esq"), wl], [_nm("andar_dir"), wr]]
 		for par: Array in lista:
 			var nome: String = par[0]
 			var c := _clipe(nome)

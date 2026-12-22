@@ -101,9 +101,14 @@ func _ready() -> void:
 	print("BOTS dano=%.0f deslizes=%d construidas=%d granadas=%d material_coletor=%d vivos=%d" % [dano_bots, deslizes, construidas, granadas, int(mats[0]) + int(mats[1]) + int(mats[2]), lutadores.filter(func(a): return a.alive).size()])
 	_ok(dano_bots > 100.0, "bots se ferem entre si")
 	_ok(deslizes > 0, "bots deslizam no combate")
-	_ok(construidas > 0, "bots constroem ao tomar dano")
+	# construção desligada (DestruicaoDados.CONSTRUCAO_ATIVA): bots não constroem nem coletam material
+	if DestruicaoDados.CONSTRUCAO_ATIVA:
+		_ok(construidas > 0, "bots constroem ao tomar dano")
+	else:
+		_ok(construidas == 0, "construção desligada: bots não constroem")
 	_ok(granadas > 0, "bots jogam granada")
-	_ok(int(mats[0]) + int(mats[1]) + int(mats[2]) > 0, "bot sem material vai quebrar árvore/objeto")
+	if DestruicaoDados.CONSTRUCAO_ATIVA:
+		_ok(int(mats[0]) + int(mats[1]) + int(mats[2]) > 0, "bot sem material vai quebrar árvore/objeto")
 	print("BOTS_FIM falhas=%d" % falhas)
 	get_tree().quit(1 if falhas > 0 else 0)
 

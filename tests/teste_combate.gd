@@ -106,11 +106,13 @@ func _teste_granada() -> void:
 	parede.look_at(parede.global_position + Vector3(1, 0, -1), Vector3.UP)
 	await _esperar(0.3)
 	var hp_par := parede.hp
+	print("ANTES_GRANADA escondido vida=%.0f vivo=%s pos=%s" % [escondido.health, escondido.alive, escondido.global_position])
 	# granada cai entre o alvo e a parede
 	var g := Granada.lancar(m, p, base + Vector3(1.0, 1.0, -5.5), Vector3(0, -1, 0))
 	g.vel = Vector3.ZERO
 	await _esperar(0.4)
 	await _foto("granada_antes")
+	print("PRE_EXPLOSAO escondido vida=%.0f pos=%s" % [escondido.health, escondido.global_position])
 	await _esperar(Granada.PAVIO)
 	await _foto("granada_explosao")
 	_ok(alvo.health < alvo.max_health, "granada fere alvo exposto (vida %.0f)" % alvo.health)

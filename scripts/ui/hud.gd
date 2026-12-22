@@ -517,7 +517,8 @@ func _draw_status(s: Vector2, k: float, c: Vector2, p: Actor) -> void:
 	_barra_valor(Vector2(x0, y0 + 29 * k), 300 * k, 19 * k, p.health, p.max_health, cor, k)
 
 func _draw_armas(s: Vector2, k: float, p: Actor) -> void:
-	_draw_materiais(s, k, p)
+	if DestruicaoDados.CONSTRUCAO_ATIVA:
+		_draw_materiais(s, k, p)
 	var inv := p.inventory
 	var held := inv.held()
 	var raridade := [Color(0.5, 0.5, 0.52), Color(0.25, 0.6, 0.2), Color(0.15, 0.45, 0.85), Color(0.5, 0.2, 0.75), Color(0.85, 0.55, 0.1)]

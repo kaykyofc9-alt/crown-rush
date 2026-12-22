@@ -104,6 +104,9 @@ func _is_visible(name: String) -> bool:
 		return false
 	if name == "swap":
 		return context_swap != ""
+	if name == "construir" or name.begins_with("b_"):
+		if not DestruicaoDados.CONSTRUCAO_ATIVA:
+			return false
 	if name.begins_with("b_"):
 		return construindo
 	return true

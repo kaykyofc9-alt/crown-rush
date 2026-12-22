@@ -29,7 +29,7 @@ const CLIPES := {
 	"correr_rapido": ["Sprint Forward.fbx", 2, true],
 	"deitado": ["Prone Idle.fbx", 2, true],
 	"deitado_frente": ["Prone Forward.fbx", 2, true],
-	"queda": ["Falling Idle.fbx", 2, true, {"tronco": 0.14, "cabeca": 0.85}],
+	"queda": ["Falling Idle.fbx", 2, true, {"tronco": 0.38, "cabeca": 0.85}],
 	"morte": ["Dying (1).fbx", 2, false],
 	"morte_tras": ["Falling Back Death.fbx", 2, false],
 	"granada": ["Throw Grenade.fbx", 0, false],
@@ -44,6 +44,32 @@ const CLIPES := {
 	"rir": ["Laughing.fbx", 0, true],
 	"provocar": ["Taunt.fbx", 0, true],
 	"vitoria": ["Victory.fbx", 0, false],
+	# --- com rifle/fuzil/SMG/escopeta/sniper (pacote Pro Rifle) ---
+	"r_parado": ["pacotes/pro_rifle/idle.fbx", 2, true],
+	"r_andar": ["pacotes/pro_rifle/walk forward.fbx", 2, true],
+	"r_andar_tras": ["pacotes/pro_rifle/walk backward.fbx", 2, true],
+	"r_andar_esq": ["pacotes/pro_rifle/walk left.fbx", 2, true],
+	"r_andar_dir": ["pacotes/pro_rifle/walk right.fbx", 2, true],
+	"r_correr": ["pacotes/pro_rifle/run forward.fbx", 2, true],
+	"r_correr_tras": ["pacotes/pro_rifle/run backward.fbx", 2, true],
+	"r_correr_esq": ["pacotes/pro_rifle/run left.fbx", 2, true],
+	"r_correr_dir": ["pacotes/pro_rifle/run right.fbx", 2, true],
+	"r_correr_rapido": ["pacotes/pro_rifle/sprint forward.fbx", 2, true],
+	"r_agachado": ["pacotes/pro_rifle/idle crouching.fbx", 2, true],
+	"r_agachado_frente": ["pacotes/pro_rifle/walk crouching forward.fbx", 2, true],
+	"r_agachado_esq": ["pacotes/pro_rifle/walk crouching left.fbx", 2, true],
+	"r_agachado_dir": ["pacotes/pro_rifle/walk crouching right.fbx", 2, true],
+	"r_queda": ["pacotes/pro_rifle/jump loop.fbx", 2, true],
+	# --- com pistola ---
+	"p_parado": ["pacotes/pistola/pistol idle.fbx", 2, true],
+	"p_andar": ["pacotes/pistola/pistol walk.fbx", 2, true],
+	"p_andar_tras": ["pacotes/pistola/pistol walk backward.fbx", 2, true],
+	"p_correr": ["pacotes/pistola/pistol run.fbx", 2, true],
+	"p_correr_tras": ["pacotes/pistola/pistol run backward.fbx", 2, true],
+	# --- obstáculos ---
+	"vault": ["Vault Over Box.fbx", 0, false],
+	"vault_obstaculo": ["mx6/Jump Over Obstacle.fbx", 2, false],
+	"escalar": ["mx6/Climbing Up Wall.fbx", 2, false],
 }
 
 func _init() -> void:
@@ -221,6 +247,14 @@ func _converter(caminho: String, off: Array[Vector3], laco: bool) -> ClipeMixamo
 			clipe.rot[o + 2] = qt.z
 			clipe.rot[o + 3] = qt.w
 		quad_bruto[q] = glob[idx[0]].origin * escala
+	# Alguns pacotes (mixamo_fonte/pacotes, mx6) gravam a trilha do quadril numa unidade
+	# ~14,3x maior que o repouso do esqueleto: o quadril parado ficava a 13,6 m. A razão foi
+	# medida no idle do pacote Pro Rifle (13,58 m para 0,95 m) e vale para a família toda.
+	if quad_bruto[0].y > off[0].y * 3.0:
+		var k := 0.95 / 13.58
+		for q in n:
+			quad_bruto[q] *= k
+		print("  quadril em outra unidade: reescalado x%.4f" % k)
 	# tira o deslocamento do clipe (o jogo move o personagem): fica só a oscilação do quadril
 	var ini := quad_bruto[0]
 	var fim := quad_bruto[n - 1]

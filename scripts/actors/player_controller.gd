@@ -27,7 +27,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventKey and event.pressed and not event.echo and actor != null:
 		# modo construir: B liga/desliga; dentro dele 1/2/3 escolhem a peça
-		if event.keycode == KEY_B:
+		if event.keycode == KEY_B and DestruicaoDados.CONSTRUCAO_ATIVA:
 			actor.modo_construir = not actor.modo_construir
 			Sfx.play("ui", -6.0)
 			return
@@ -135,7 +135,7 @@ func _process(delta: float) -> void:
 			inp.reload_pressed = true
 		if touch.pressed("swap"):
 			actor.swap_with_nearest()
-		if touch.pressed("construir"):
+		if touch.pressed("construir") and DestruicaoDados.CONSTRUCAO_ATIVA:
 			actor.modo_construir = not actor.modo_construir
 		if actor.modo_construir:
 			for k in 3:

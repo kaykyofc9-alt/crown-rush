@@ -76,7 +76,7 @@ func _on_damaged(_amount: float, _head: bool, attacker: Actor) -> void:
 	if _cover_cd <= 0.0 and actor.state == Actor.State.GROUND:
 		_cover_cd = COVER_CD * lerpf(1.4, 0.7, skill)
 		var mat := Construcao.material_para(actor.inventory, 0)
-		if mat >= 0 and _rng.randf() < 0.45 + skill * 0.45:
+		if DestruicaoDados.CONSTRUCAO_ATIVA and mat >= 0 and _rng.randf() < 0.45 + skill * 0.45:
 			_quer_construir = true
 		elif actor.health < actor.max_health * 0.75 and attacker != null:
 			_cover_pos = _achar_cobertura(attacker)
@@ -184,7 +184,7 @@ func _decide() -> void:
 		return
 	# sem material: quebra a árvore/objeto mais perto (quem já tem arma, ou sem loot à vista)
 	var mats: Array = inv.materiais
-	if _farm_cd <= 0.0 and int(mats[0]) + int(mats[1]) + int(mats[2]) < FARM_MIN_MATERIAL:
+	if DestruicaoDados.CONSTRUCAO_ATIVA and _farm_cd <= 0.0 and int(mats[0]) + int(mats[1]) + int(mats[2]) < FARM_MIN_MATERIAL:
 		_farm_cd = FARM_INTERVALO * _rng.randf_range(0.7, 1.3)
 		if has_gun or arena.nearest_pickup(pos, 30.0, actor) == null:
 			_farm_alvo = _achar_coleta()

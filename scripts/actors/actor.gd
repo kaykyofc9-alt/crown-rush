@@ -162,7 +162,13 @@ func _physics_process(delta: float) -> void:
 	if passo > 0.0 and _pose_acc >= passo:
 		var hs := Vector2(velocity.x, velocity.z).length()
 		var held := inventory.held()
-		visual.vel_local = visual.global_basis.inverse() * Vector3(velocity.x, 0.0, velocity.z)
+		var v_anim := Vector3(velocity.x, 0.0, velocity.z)
+		# encostado na parede com o controle empurrando: continua a animação de corrida
+		# (corre no lugar), em vez de cair para "parado" e voltar a cada contato
+		if state == State.GROUND and _empurrando_parede and _intencao.length() > hs:
+			v_anim = _intencao
+			hs = _intencao.length()
+		visual.vel_local = visual.global_basis.inverse() * v_anim
 		visual.vel_y = velocity.y
 		visual.sliding = _slide_t > 0.0
 		visual.segurando = inventory.held_item()
@@ -445,6 +451,19 @@ func _ground_move(delta: float) -> void:
 	var target := _wish_dir() * speed * (1.0 if amount > 0.05 else 0.0)
 	var hv := Vector2(velocity.x, velocity.z)
 	var tv := Vector2(target.x, target.z)
+	_intencao = Vector3(tv.x, 0.0, tv.y)
+	_empurrando_parede = false
+	if on_floor and (is_on_wall() or _parede_t > 0.0) and tv.length() > 0.5:
+		# raspando a parede em ângulo: segue rente a ela com a velocidade cheia
+		# (só projetar perdia até 30% da corrida e dava a sensação de travar); a
+		# memória curta da parede evita alternar encosta/solta a cada quadro
+		var wn := get_wall_normal() if is_on_wall() else _parede_n
+		var n2 := Vector2(wn.x, wn.z).normalized()
+		if absf(wn.y) < 0.3 and tv.dot(n2) < 0.0:
+			_empurrando_parede = true
+			var tg := tv - n2 * tv.dot(n2)
+			if tg.length() > tv.length() * 0.4:
+				tv = tg.normalized() * tv.length()
 	var accel := movement.air_accel
 	if on_floor:
 		accel = movement.ground_accel if tv.length() >= hv.length() else movement.ground_decel
@@ -483,8 +502,24 @@ func _ground_move(delta: float) -> void:
 	var antes := global_position
 	var queria := Vector3(velocity.x, 0.0, velocity.z)
 	_slide()
+	if is_on_wall() and _intencao.length() > 0.5:
+		var wn2 := get_wall_normal()
+		if absf(wn2.y) < 0.3 and Vector2(_intencao.x, _intencao.z).dot(Vector2(wn2.x, wn2.z)) < 0.0:
+			_empurrando_parede = true
+	# lembra a última parede encostada (um meio-fio na quina com ela não pode travar)
+	_parede_t -= delta
+	for i in get_slide_collision_count():
+		var nrm := get_slide_collision(i).get_normal()
+		if absf(nrm.y) <= 0.3:
+			_parede_n = Vector3(nrm.x, 0.0, nrm.z).normalized()
+			_parede_t = 0.12
 	if on_floor and velocity.y <= 0.5:
+		var y0 := global_position.y
 		_subir_degrau(antes, queria * delta * _slide_k)
+		if global_position.y > y0 + 0.02:
+			# subiu o degrau: segue no mesmo ritmo (a batida na quina zerava a velocidade)
+			velocity.x = queria.x
+			velocity.z = queria.z
 
 	# Dano de queda.
 	var now_floor := is_on_floor()
@@ -507,6 +542,10 @@ func _ground_move(delta: float) -> void:
 	if global_position.y < -1.5:
 		velocity.y = 4.0
 
+var _parede_n := Vector3.ZERO
+var _intencao := Vector3.ZERO
+var _empurrando_parede := false
+var _parede_t := 0.0
 var _slide_t := 0.0
 var _poeira_t := 0.0
 var _slide_cd := 0.0
@@ -576,15 +615,33 @@ func _subir_degrau(antes: Vector3, queria: Vector3) -> void:
 	var falta := queria - feito
 	if queria.length() < 0.004 or falta.length() < queria.length() * 0.35:
 		return
-	var dir := queria.normalized()
-	# avança o suficiente para a base arredondada da cápsula passar da quina
-	var mov := dir * maxf(falta.length(), movement.capsule_radius * 0.7)
 	var xf := global_transform
 	var alt := movement.step_height
 	if test_move(xf, Vector3.UP * alt):
 		return
 	var cima := xf.translated(Vector3.UP * alt)
-	if test_move(cima, mov):
+	# Direção do controle e, encostado numa parede, a direção em que o corpo desliza por ela
+	# (sem isso, um meio-fio junto da parede trava a corrida: o teste para a frente bate na parede).
+	var dirs: Array[Vector3] = [queria.normalized()]
+	var normais: Array[Vector3] = []
+	for i in get_slide_collision_count():
+		var nrm := get_slide_collision(i).get_normal()
+		if absf(nrm.y) <= 0.3:
+			normais.append(Vector3(nrm.x, 0.0, nrm.z).normalized())
+	if _parede_t > 0.0:
+		normais.append(_parede_n)
+	for nrm in normais:
+		var tang := queria - nrm * queria.dot(nrm)
+		if tang.length() > queria.length() * 0.3:
+			dirs.append(tang.normalized())
+	var mov := Vector3.ZERO
+	for dir in dirs:
+		# avança o suficiente para a base arredondada da cápsula passar da quina
+		var tenta: Vector3 = dir * maxf(falta.length(), movement.capsule_radius * 0.7)
+		if not test_move(cima, tenta):
+			mov = tenta
+			break
+	if mov == Vector3.ZERO:
 		return
 	var frente := cima.translated(mov)
 	var col := KinematicCollision3D.new()
