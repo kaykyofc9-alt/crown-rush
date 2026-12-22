@@ -83,6 +83,7 @@ var recarga := -1.0               # 0..1 durante a recarga
 var lobby := false                # pose relaxada do lobby
 
 var _recuo := 0.0
+var _giro_porte := 0.0   # giro do tronco do clipe no porte, passado para as mãos/arma
 var _golpe := 0.0                 # corpo a corpo (0..1)
 var _queda := 0.0                 # agachamento de aterrissagem
 var _fase := 0.0
@@ -572,6 +573,7 @@ func atualizar(dt: float) -> void:
 	# Com arma na mão o peito fica sempre de frente para a mira: os clipes de andar de lado
 	# giram o tronco ~45° (o quadril até 84°) e a arma apontava para o lado enquanto a bala
 	# saía para a frente. As pernas continuam de lado; a coluna desfaz o giro.
+	_giro_porte = 0.0
 	var trava_peito := arma >= 0 and arma_vis and state == Actor.State.GROUND and alive and not deitado and _w_mx > 0.001 and vault < 0.0
 	_fk_mx(SPINE, Basis.from_euler(Vector3(c.x * 0.35 + aim_pitch * 0.33 + resp2, c.y * 0.3 + g_tor * 0.3, c.z * 0.35)),
 		Basis.from_euler(Vector3(aim_pitch * 0.33 + (golpe[3] as float) * 0.35, g_tor * 0.3, 0)))
@@ -583,8 +585,11 @@ func atualizar(dt: float) -> void:
 	var giro_clipe := 0.0
 	if trava_peito:
 		var zc := Basis(_mx[SPINE2] as Quaternion).z
-		# no porte do clipe o peito fica girado como no Mixamo (a arma aponta à frente a partir dele)
-		giro_clipe = atan2(zc.x, zc.z) * _w_mx * (1.0 - _w_porte)
+		# peito sempre de frente (de costas para a câmera), também no porte do clipe: o giro
+		# que o Mixamo dá ao tronco no porte é devolvido às mãos/arma (_giro_porte), não ao peito
+		var giro_total := atan2(zc.x, zc.z) * _w_mx
+		_giro_porte = giro_total * _w_porte
+		giro_clipe = giro_total
 		_girar_coluna(SPINE, -giro_clipe * 0.35)
 		_girar_coluna(SPINE1, -giro_clipe * 0.7)
 		_girar_coluna(SPINE2, -giro_clipe)
@@ -714,6 +719,13 @@ func atualizar(dt: float) -> void:
 		if _w_porte > 0.001:
 			# arma presa na mão direita do clipe (rifle/pistola do Mixamo)
 			braco_mx = _mx_bracos()
+			if absf(_giro_porte) > 0.001:
+				# peito desfez o giro do clipe: mãos e arma giram de volta em torno do peito,
+				# para a arma continuar apontando para a frente
+				var piv := G[SPINE2].origin
+				var rg := Transform3D(Basis(Vector3.UP, _giro_porte), piv - Basis(Vector3.UP, _giro_porte) * piv)
+				for k in braco_mx.size():
+					braco_mx[k] = rg * braco_mx[k]
 			var no_clipe := (braco_mx[3] as Transform3D) * _calib_arma()
 			if _recuo > 0.0 or _fogo > 0.0:
 				# atirando na pose do clipe: só o coice e uma tremidinha na arma e nos braços
@@ -1146,7 +1158,11 @@ func _mx_amostrar(dt: float, agach: bool, md: Vector3) -> bool:
 	var ciclo_correr := 2.95   # passada mais longa = pernas mais calmas na corrida
 	var w_corre := smoothstep(2.6, 4.6, spd)
 	var w_sprint := smoothstep(5.2, 6.6, spd) if _clipe(_nm("correr_rapido")) != null else 0.0
+	# com arma (e com a picareta) a corrida para a frente é a corrida rápida, só mais lenta
+	var armado := _mx_pref() != "" and _clipe(_nm("correr_rapido")) != null
 	var dist_ciclo := lerpf(lerpf(ciclo_andar, ciclo_correr, w_corre), 3.7, w_sprint)
+	if armado:
+		dist_ciclo = lerpf(ciclo_andar, 3.7, w_corre)
 	if spd > 0.05:
 		_mx_fase = fposmod(_mx_fase + dt * spd / dist_ciclo, 1.0)
 	var w_parado := 1.0 - smoothstep(0.15, 0.9, spd)
@@ -1161,9 +1177,10 @@ func _mx_amostrar(dt: float, agach: bool, md: Vector3) -> bool:
 		var wl := maxf(d.x, 0.0)
 		var wr := maxf(-d.x, 0.0)
 		var soma := maxf(wf + wb + wl + wr, 0.001)
+		var w_rap := 1.0 if armado else w_sprint
 		var lista := [
-			[_nm("andar"), wf * (1.0 - w_corre)], [_nm("correr"), wf * w_corre * (1.0 - w_sprint)],
-			[_nm("correr_rapido"), wf * w_corre * w_sprint],
+			[_nm("andar"), wf * (1.0 - w_corre)], [_nm("correr"), wf * w_corre * (1.0 - w_rap)],
+			[_nm("correr_rapido"), wf * w_corre * w_rap],
 			[_nm("andar_tras"), wb * (1.0 - w_corre)], [_nm("correr_tras"), wb * w_corre],
 			[_nm("andar_esq"), wl], [_nm("andar_dir"), wr]]
 		for par: Array in lista:
@@ -1171,7 +1188,32 @@ func _mx_amostrar(dt: float, agach: bool, md: Vector3) -> bool:
 			var c := _clipe(nome)
 			if c != null:
 				acc = _mx_somar(nome, _mx_fase * c.duracao(), w_mov * float(par[1]) / soma, acc)
+		if armado and wl + wr > 0.001:
+			# de lado com arma: tronco e braços do clipe com arma, pernas do andar de lado sem arma
+			_mx_pernas_lado(wl, wr, w_mov * (wl + wr) / soma)
 	return acc > 0.0
+
+## Pernas do andar de lado sem arma por cima da pose atual (peso w).
+func _mx_pernas_lado(wl: float, wr: float, w: float) -> void:
+	if _mx_pernas.is_empty():
+		_mx_pernas.resize(22)
+	var ce := _clipe("andar_esq")
+	var cd := _clipe("andar_dir")
+	if ce == null or cd == null:
+		return
+	var u := wr / maxf(wl + wr, 0.001)
+	ce.amostrar(_mx_fase * ce.duracao(), _mx_pernas)
+	cd.amostrar(_mx_fase * cd.duracao(), _mx_tmp)
+	for i in range(L_UP, 22):
+		var q: Quaternion = _mx_pernas[i]
+		var b: Quaternion = _mx_tmp[i]
+		if q.dot(b) < 0.0:
+			b = -b
+		q = q.slerp(b, u)
+		var a: Quaternion = _mx[i]
+		if a.dot(q) < 0.0:
+			q = -q
+		_mx[i] = a.slerp(q, w)
 
 ## FK com a camada Mixamo: mistura a rotação local procedural com a do clipe (+ ajuste "extra").
 func _fk_mx(i: int, local_proc: Basis, extra: Basis) -> void:

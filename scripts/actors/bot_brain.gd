@@ -65,8 +65,13 @@ const FARM_INTERVALO := 9.0
 const ESPACO_MIN := 4.0
 const ESPACO_MIN_ESCOPETA := 2.4
 ## Recuo: dano levado em ~2 s (fração da vida) e vida+escudo baixos que fazem o bot recuar.
-const RECUO_DANO := 0.28
-const RECUO_VIDA := 0.38
+const RECUO_DANO := 0.15
+const RECUO_VIDA := 0.6
+const MELEE_PAUSA := Vector2(0.7, 1.3)   # depois de cada golpe da picareta, se afasta um pouco
+var _melee_pausa := 0.0
+var _melee_atacou := false
+var _evitar: Actor = null                # quem atirou nele quando só tinha a picareta
+var _evitar_t := 0.0
 const RECUO_TEMPO := Vector2(1.2, 2.4)
 const FUGA_TEMPO := Vector2(4.0, 7.0)
 
@@ -88,14 +93,23 @@ func _on_damaged(_amount: float, _head: bool, attacker: Actor) -> void:
 		var maximo := actor.max_health + actor.max_shield
 		var arma_dele := attacker.inventory.held()
 		var tem_arma := actor.inventory.best_slot() >= 0
-		if not tem_arma and arma_dele != null and not arma_dele.is_melee():
+		var levou_tiro := arma_dele != null and not arma_dele.is_melee()
+		var na_mao := actor.inventory.held()
+		if levou_tiro and na_mao != null and na_mao.is_melee() and tem_arma:
+			# estava de picareta e levou tiro: saca a arma e recua para trocar tiro
+			actor.input.switch_to = actor.inventory.best_slot()
+			_recuo_t = maxf(_recuo_t, _rng.randf_range(RECUO_TEMPO.x, RECUO_TEMPO.y))
+		if not tem_arma and levou_tiro:
 			# só com a picareta contra uma arma: foge (e procura arma), não corre para cima
+			_evitar = attacker
+			_evitar_t = 15.0
 			if _fuga_t <= 0.0:
 				_fuga_t = _rng.randf_range(FUGA_TEMPO.x, FUGA_TEMPO.y)
+				_cover_pos = Vector3.INF
 		elif _recuo_t <= 0.0 and (_dano_rec > actor.max_health * RECUO_DANO or actor.health + actor.shield < maximo * RECUO_VIDA):
 			# apanhando muito: recua atirando e trocando de lado; os melhores procuram cobertura
 			_recuo_t = _rng.randf_range(RECUO_TEMPO.x, RECUO_TEMPO.y) * lerpf(1.3, 0.9, skill)
-			if _cover_pos == Vector3.INF and _rng.randf() < 0.35 + skill * 0.5:
+			if _cover_pos == Vector3.INF and _rng.randf() < 0.55 + skill * 0.4:
 				_cover_pos = _achar_cobertura(attacker)
 	# reação ao dano: construir (se tiver material) ou procurar cobertura
 	if _cover_cd <= 0.0 and actor.state == Actor.State.GROUND:
@@ -103,7 +117,7 @@ func _on_damaged(_amount: float, _head: bool, attacker: Actor) -> void:
 		var mat := Construcao.material_para(actor.inventory, 0)
 		if DestruicaoDados.CONSTRUCAO_ATIVA and mat >= 0 and _rng.randf() < 0.45 + skill * 0.45:
 			_quer_construir = true
-		elif actor.health < actor.max_health * 0.75 and attacker != null:
+		elif attacker != null and (actor.health < actor.max_health * 0.9 or _rng.randf() < 0.5):
 			_cover_pos = _achar_cobertura(attacker)
 
 func update(delta: float) -> void:
@@ -146,6 +160,8 @@ func update(delta: float) -> void:
 				inp.move = Vector2(0, comando)
 			return
 	_cover_cd -= delta
+	_evitar_t -= delta
+	_melee_pausa -= delta
 	_granada_cd -= delta
 	_slide_cd -= delta
 	_farm_cd -= delta
@@ -194,6 +210,16 @@ func _decide() -> void:
 	if actor.health < actor.max_health * 0.4 and inv.heal_count() > 0 and (enemy == null or pos.distance_to(enemy.global_position) > 30.0) and not outside:
 		mode = Mode.HEAL
 		return
+	if enemy != null and not has_gun:
+		var arma_dele := enemy.inventory.held()
+		if (enemy == _evitar and _evitar_t > 0.0) or (arma_dele != null and not arma_dele.is_melee() and enemy.inventory.best_slot() >= 0):
+			# só com a picareta contra alguém armado: não vai para cima, foge e procura arma
+			if pos.distance_to(enemy.global_position) < 20.0:
+				if _fuga_t <= 0.0:
+					_fuga_t = _rng.randf_range(FUGA_TEMPO.x, FUGA_TEMPO.y)
+				mode = Mode.FIGHT
+				return
+			enemy = null
 	if enemy != null and (has_gun or pos.distance_to(enemy.global_position) < 8.0):
 		if mode != Mode.FIGHT:
 			var b := inv.best_slot()
@@ -484,9 +510,19 @@ func _fight(delta: float) -> void:
 		return
 	if w.is_melee():
 		# golpeia a ~1,5 m e contorna (não fica dentro do corpo do outro)
-		inp.move = Vector2(_strafe * 0.5, 1.0 if dist > 1.8 else (-0.6 if dist < 1.1 else 0.0))
-		inp.sprint = dist > 4.0
+		if _melee_pausa > 0.0:
+			# depois do golpe sai de perto, de lado (dá tempo de reagir, não fica colado)
+			inp.move = Vector2(_strafe * 0.7, -0.8 if dist < 3.2 else 0.0).normalized()
+			inp.fire = false
+			return
+		inp.move = Vector2(_strafe * (0.5 if dist > 5.0 else 0.2), 1.0 if dist > 1.8 else (-0.6 if dist < 1.1 else 0.0))
+		inp.sprint = dist > 4.0 and dist < 14.0
+		if _melee_atacou and w.cooldown > 0.0:
+			# o golpe saiu: agora se afasta um pouco antes do próximo
+			_melee_atacou = false
+			_melee_pausa = _rng.randf_range(MELEE_PAUSA.x, MELEE_PAUSA.y) * lerpf(1.3, 0.8, skill)
 		inp.fire = dist < 2.5
+		_melee_atacou = inp.fire
 		return
 	if w.mag <= 0 and w.reloading <= 0.0:
 		if actor.inventory.ammo.get(w.data.ammo_type, 0) <= 0:

@@ -1597,7 +1597,8 @@ func apply_hit(target: Actor, d: WeaponData, point: Vector3, dist: float) -> voi
 	if dist > d.effective_range:
 		falloff = lerpf(1.0, d.falloff_min, clampf((dist - d.effective_range) / d.effective_range, 0.0, 1.0))
 	var head := point.y - target.global_position.y > target.head_line()
-	var dmg := d.damage * falloff * (d.headshot_mult if head else 1.0)
+	var base := DestruicaoDados.DANO_PICARETA_ATOR if d.kind == WeaponData.Kind.MELEE else d.damage
+	var dmg := base * falloff * (d.headshot_mult if head else 1.0)
 	var shield_before := target.shield
 	var vida_antes := target.health
 	var done := target.take_damage(dmg, self, head, d.display_name)

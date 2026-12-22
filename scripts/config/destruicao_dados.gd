@@ -29,6 +29,8 @@ const TORRES_NO_MAPA := 8
 # ---------------------------------------------------------------- materiais e construção
 ## Material ganho por golpe de picareta (índice = MaterialType: MADEIRA, PEDRA, METAL).
 const MATERIAL_POR_GOLPE := [7, 6, 5]
+## Dano da picareta em pessoas (no cenário vale o dano da arma, 55). Vida 100: 5 golpes.
+const DANO_PICARETA_ATOR := 20.0
 ## Bônus ao derrubar o objeto inteiro.
 const MATERIAL_AO_DESTRUIR := [20, 15, 12]
 ## Máximo de cada material no inventário.

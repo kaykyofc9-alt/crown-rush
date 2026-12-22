@@ -22,6 +22,7 @@ func _ready() -> void:
 	p = m.player
 	var base := _plano(p.global_position)
 	_por(p, base)
+	_base = base
 	m.rig.follow_actor(p)
 	# só um bot ativo por vez; os outros ficam na nave
 	var br: BotBrain = null
@@ -34,6 +35,9 @@ func _ready() -> void:
 	await _cena_a(br, bot, base)
 	await _cena_b(br, bot, base)
 	await _cena_c(br, bot, base)
+	await _cena_d(br, bot, base)
+	await _cena_e(br, bot, base)
+	await _cena_f(br, bot, base)
 	print("BOTSIA_FIM falhas=%d" % falhas)
 	for f in ARQS:
 		if _guardados[f] == null:
@@ -78,7 +82,9 @@ func _plano(de: Vector3) -> Vector3:
 			return Vector3(c.x, y0, c.z)
 	return de
 
+var _base := Vector3.ZERO
 func _preparar(br: BotBrain, bot: Actor, pos: Vector3, arma: int) -> void:
+	_por(p, _base)
 	_por(bot, pos)
 	bot.alive = true
 	bot.max_health = 900.0
@@ -98,6 +104,8 @@ func _preparar(br: BotBrain, bot: Actor, pos: Vector3, arma: int) -> void:
 	br._reaction = 0.0
 	br._recuo_t = 0.0
 	br._fuga_t = 0.0
+	br._evitar_t = 0.0
+	br._melee_pausa = 0.0
 	br._dano_rec = 0.0
 	br._cover_pos = Vector3.INF
 	br._cover_t = 0.0
@@ -173,3 +181,69 @@ func _cena_c(br: BotBrain, bot: Actor, base: Vector3) -> void:
 	var d1 := bot.global_position.distance_to(p.global_position)
 	print("  C: picareta contra rifle: %.1f -> %.1f m (mais perto %.1f)" % [d0, d1, mais_perto])
 	_ok(d1 > d0 + 8.0 and mais_perto > 2.5, "bot só com a picareta foge de quem atira")
+
+## Picareta contra picareta: bate e se afasta (não fica colado matando em 2 s).
+func _cena_d(br: BotBrain, bot: Actor, base: Vector3) -> void:
+	for i in Inventory.SLOTS:
+		p.inventory.slots[i] = null
+	p.inventory.current = -1
+	await _preparar(br, bot, base + Vector3(3, 0, 0), -1)
+	p.shield = 0.0
+	_vida_jogador()
+	await get_tree().create_timer(0.3).timeout
+	var perdeu := 0.0
+	var t := 0.0
+	var colado := 0.0
+	var d_min := 99.0
+	var tiros := 0
+	while t < 6.0:
+		var antes := p.health
+		await get_tree().physics_frame
+		var dt := get_physics_process_delta_time()
+		t += dt
+		perdeu += maxf(antes - p.health, 0.0)
+		if p.health < 30.0:
+			p.health = p.max_health
+		var d := Vector2(bot.global_position.x - p.global_position.x, bot.global_position.z - p.global_position.z).length()
+		if d < 1.7:
+			colado += dt
+		d_min = minf(d_min, d)
+		if bot.input.fire:
+			tiros += 1
+		if OS.has_environment("CR_DIAG") and Engine.get_physics_frames() % 20 == 0:
+			print("    d=%.1f modo=%d pausa=%.1f fire=%s mv=%s bot=%s p=%s yaw=%.2f vel=%s st=%d" % [d, br.mode, br._melee_pausa, bot.input.fire, bot.input.move, bot.global_position, p.global_position, bot.yaw, bot.velocity, bot.state])
+	_vida_jogador()
+	print("  D: picareta x picareta: dano %.0f em 6 s, colado %.1f s, mais perto %.1f, quadros com golpe %d" % [perdeu, colado, d_min, tiros])
+	_ok(perdeu <= 120.0 and perdeu >= 20.0 and colado < 3.5, "bot de picareta bate e se afasta (dano %.0f em 6 s)" % perdeu)
+
+## De picareta na mão mas com arma no inventário: ao levar tiro saca a arma.
+func _cena_e(br: BotBrain, bot: Actor, base: Vector3) -> void:
+	await _preparar(br, bot, base + Vector3(5, 0, 0), _arma(WeaponData.Kind.RIFLE))
+	bot.inventory.equip(-1)
+	await get_tree().create_timer(0.3).timeout
+	var rifle := _arma(WeaponData.Kind.RIFLE)
+	p.inventory.slots[0] = WeaponInstance.new(m.weapons[rifle], true)
+	p.inventory.equip(0)
+	bot.take_damage(30.0, p, false, "teste")
+	await get_tree().create_timer(1.0).timeout
+	var h := bot.inventory.held()
+	print("  E: depois do tiro segura %s" % (h.data.display_name if h else "nada"))
+	_ok(h != null and not h.is_melee(), "bot de picareta na mão saca a arma ao levar tiro")
+
+## Só com a picareta e o jogador armado (sem atirar ainda): não vai para cima.
+func _cena_f(br: BotBrain, bot: Actor, base: Vector3) -> void:
+	await _preparar(br, bot, base + Vector3(6, 0, 0), -1)
+	br.mode = BotBrain.Mode.ROAM
+	br.enemy = null
+	var rifle := _arma(WeaponData.Kind.RIFLE)
+	p.inventory.slots[0] = WeaponInstance.new(m.weapons[rifle], true)
+	p.inventory.equip(0)
+	var t := 0.0
+	var mais_perto := 99.0
+	while t < 3.0:
+		_vida_jogador()
+		await get_tree().physics_frame
+		t += get_physics_process_delta_time()
+		mais_perto = minf(mais_perto, bot.global_position.distance_to(p.global_position))
+	print("  F: picareta vendo jogador armado: mais perto %.1f m" % mais_perto)
+	_ok(mais_perto > 3.0, "bot só com picareta não parte para cima de quem está armado")

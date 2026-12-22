@@ -81,6 +81,12 @@ const POSES := [
 	["pulo smg sprint", {"arma": "vespa_smg", "on_floor": false, "vel_y": 0.5, "speed": 7.8}],
 	["pulo picareta", {"arma": "martelo", "on_floor": false, "vel_y": 0.5, "speed": 7.8}],
 	["pulo arma parado", {"arma": "faisca_ar", "on_floor": false, "vel_y": 0.5}],
+	["rifle p/ esquerda", {"arma": "faisca_ar", "lado": 3.5, "fase": 0.25}],
+	["rifle p/ direita", {"arma": "faisca_ar", "lado": -3.5, "fase": 0.25}],
+	["picareta p/ esquerda", {"arma": "martelo", "lado": 3.5, "fase": 0.25}],
+	["rifle andando", {"arma": "faisca_ar", "speed": 1.5, "fase": 0.25}],
+	["rifle correndo", {"arma": "faisca_ar", "speed": 4.6, "fase": 0.25}],
+	["rifle sprint", {"arma": "faisca_ar", "speed": 7.5, "fase": 0.25}],
 ]
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -119,7 +125,7 @@ func _ready() -> void:
 		cv.lobby = poses[i][1].get("lobby", false)
 		add_child(cv)
 		cv.position = Vector3((i % 8) * 1.6, 0, -(i / 8) * 2.6) if parte < 0 else Vector3(i * 1.4, 0, 0)
-		cv.rotation.y = -PI * 0.5 if lado else 0.0
+		cv.rotation.y = -PI * 0.5 if lado else (PI if args.size() > 1 and args[1] == "costas" else 0.0)
 		var bots := args.size() > 3 and args[3] == "bots"
 		cv.build(Color.from_hsv(i * 0.13, 0.8, 0.8) if bots else Color(0.42, 0.18, 0.62), Color.WHITE, ("feminina" if OS.get_cmdline_user_args().has("feminina") else "ghost") + ("_bot" if bots else ""))
 		var p: Dictionary = poses[i][1]
@@ -137,6 +143,9 @@ func _ready() -> void:
 			var cv := vis[i]
 			var sp: float = p.get("speed", 0.0)
 			cv.vel_local = Vector3(p.get("vx", 0.0), 0, sp)
+			if p.has("lado"):
+				cv.vel_local = Vector3(p["lado"], 0, 0)
+				sp = absf(p["lado"])
 			cv.mergulho = p.get("mergulho", 0.0)
 			cv.vel_y = p.get("vel_y", 0.0)
 			cv.sliding = p.get("sliding", false)
