@@ -370,7 +370,9 @@ func arremessar(v: Vector3, de: PhysicsBody3D = null, tempo := 0.9) -> void:
 		return
 	if _vault_t >= 0.0:
 		_vault_t = -1.0
+		_vault_escalada = false
 		visual.vault = -1.0
+		visual.vault_escalada = false
 		collision_mask = MASCARA_CORPO
 	_slide_t = 0.0
 	_jump_hold = 0.0
@@ -403,6 +405,12 @@ func _ground_move(delta: float) -> void:
 	# pular perto de um obstáculo baixo/janela: apoia a mão e passa por cima
 	if input.jump_pressed and on_floor and _slide_t <= 0.0 and stance != Stance.PRONE and _tentar_pular_obstaculo():
 		return
+	# no ar, segurando pular contra uma parede: agarra a borda (escalada/vault no meio do pulo)
+	if not on_floor and (input.jump_pressed or input.jump_held) and velocity.y > -6.0 and _slide_t <= 0.0 \
+			and input.move.y > 0.3 and Engine.get_physics_frames() >= _escalada_proxima:
+		_escalada_proxima = Engine.get_physics_frames() + 3
+		if _tentar_pular_obstaculo():
+			return
 	# Deslizar: botão próprio, correndo no chão.
 	_slide_cd -= delta
 	var hs := Vector2(velocity.x, velocity.z).length()
@@ -683,6 +691,12 @@ var _vault_motivo := ""
 var _vault_apoio := Vector3.ZERO
 var _vault_proximo := 0
 var _vault_cintura_alta := false
+## Escalada: borda acima de VAULT_ALTURA_JANELA (até ESCALADA_MAX) só com o botão de pular.
+## Salta, agarra a borda, fica pendurado um instante, puxa o corpo e sobe (ou passa por cima
+## de um muro fino e desce do outro lado).
+var _vault_escalada := false
+var _escalada_proxima := 0
+const ESCALADA_MAX := 3.7
 const VAULT_CINTURA_ALTA := 0.9
 const VAULT_CINTURA_BAIXA := 0.65
 const VAULT_COS_ANGULO := 0.819152 # cos(35°)
@@ -707,6 +721,30 @@ static func vault_curva(u: float, borda: float, prof: float, total: float, topo:
 	else:
 		y = lerpf(y, fim_y, smoothstep(0.62, 1.0, u))
 	return Vector2(h, y)
+
+## Trajetória da escalada [avanço horizontal, altura relativa ao início]:
+## 0–0,2 salta e agarra (pés a 1,85 m abaixo da borda, peito a 25 cm da parede); 0,2–0,38 pendurado;
+## 0,38–0,72 puxa o corpo (pés chegam perto da borda); 0,72–1 passa por cima e fica no topo
+## ("subir") ou cruza o muro e desce do outro lado.
+static func escalada_curva(u: float, encosto: float, borda: float, total: float, topo: float, fim_y: float, subir: bool) -> Vector2:
+	var pend := maxf(topo - 1.85, 0.0)
+	var s1 := clampf(u / 0.2, 0.0, 1.0)
+	var y := lerpf(0.0, pend, 1.0 - (1.0 - s1) * (1.0 - s1))
+	var h := lerpf(0.0, maxf(encosto, 0.0), smoothstep(0.0, 0.2, u))
+	y -= sin(clampf((u - 0.2) / 0.18, 0.0, 1.0) * PI) * 0.04
+	var kp := smoothstep(0.38, 0.72, u)
+	y = lerpf(y, topo - 0.75, kp)
+	h = lerpf(h, maxf(borda - 0.2, h), kp)
+	if subir:
+		y = lerpf(y, fim_y, smoothstep(0.72, 0.9, u))
+	else:
+		y = lerpf(y, topo + 0.05, smoothstep(0.72, 0.84, u))
+		y = lerpf(y, fim_y, smoothstep(0.84, 1.0, u))
+	h = lerpf(h, total, smoothstep(0.72, 1.0, u))
+	return Vector2(h, y)
+
+func is_climbing() -> bool:
+	return _vault_t >= 0.0 and _vault_escalada
 
 func is_vaulting() -> bool:
 	return _vault_t >= 0.0
@@ -777,17 +815,34 @@ func _tentar_pular_obstaculo(so_testar := false, cintura_auto := 0.0) -> bool:
 	if th.is_empty() or (th.normal as Vector3).y < 0.7:
 		raio.from.y = pe.y + VAULT_ALTURA_JANELA + 0.08
 		th = space.intersect_ray(raio)
+	if (th.is_empty() or (th.normal as Vector3).y < 0.7) and not automatico:
+		# borda alta (muro, laje, beiral reto): só escalando
+		raio.from.y = pe.y + ESCALADA_MAX + 0.1
+		th = space.intersect_ray(raio)
 	if th.is_empty() or (th.normal as Vector3).y < 0.7:
 		_vault_motivo = "sem_topo"
 		return false
 	var topo: float = th.position.y
 	_vault_apoio = th.position
 	var alt := topo - pe.y
-	if alt < 0.45 or alt > VAULT_ALTURA_JANELA:
+	var escalada := alt > VAULT_ALTURA_JANELA
+	if alt < 0.45 or alt > ESCALADA_MAX or (escalada and automatico):
 		_vault_motivo = "degrau" if alt < 0.45 else "alto"
 		return false
+	if escalada:
+		# o corpo sobe encostado na parede: nada pode estar por cima (beiral, varanda, toldo)
+		# (rente à face da parede e na frente do corpo pendurado)
+		raio.hit_from_inside = false
+		for recuo: float in [0.06, movement.capsule_radius + 0.08]:
+			var corpo := borda - f * recuo
+			raio.from = Vector3(corpo.x, pe.y + 1.0, corpo.z)
+			raio.to = Vector3(corpo.x, topo - 0.03, corpo.z)
+			if space.intersect_ray(raio):
+				_vault_motivo = "beiral"
+				return false
+		raio.hit_from_inside = true
 	var degrau_antes := false
-	if automatico and alt <= 1.6:
+	if not escalada and automatico and alt <= 1.6:
 		# Uma escada pode interceptar a cintura vários degraus à frente.
 		# Se o primeiro espelho está mais perto, deixa o passo normal subir.
 		raio.from = pe + Vector3.UP * 0.3
@@ -798,7 +853,7 @@ func _tentar_pular_obstaculo(so_testar := false, cintura_auto := 0.0) -> bool:
 			return false
 	# Só uma janela com verga justifica um apoio mais alto ou uma
 	# segunda borda depois da laje. Uma escada comum segue a pé.
-	if alt > 1.6 or degrau_antes:
+	if (alt > 1.6 and not escalada) or degrau_antes:
 		raio.from = _vault_apoio + Vector3.UP * 0.1
 		raio.to = _vault_apoio + Vector3.UP * 3.3
 		if space.intersect_ray(raio).is_empty():
@@ -820,15 +875,21 @@ func _tentar_pular_obstaculo(so_testar := false, cintura_auto := 0.0) -> bool:
 			prof = d
 		else:
 			break
-	var subir := prof >= 1.4
+	var subir := prof >= 1.4 or (escalada and prof >= 0.85)
 	var fim: Vector3
 	if subir:
-		fim = Vector3(borda.x, topo + 0.02, borda.z) + f * (movement.capsule_radius + 0.45)
+		var ate := movement.capsule_radius + 0.45
+		if escalada:
+			ate = minf(ate, prof - 0.2)
+		fim = Vector3(borda.x, topo + 0.02, borda.z) + f * ate
 	else:
 		var alem := borda + f * (prof + movement.capsule_radius + 0.3)
 		raio.from = Vector3(alem.x, topo + 0.3, alem.z)
 		raio.to = Vector3(alem.x, pe.y - 2.5, alem.z)
 		var ch := space.intersect_ray(raio)
+		if ch.is_empty() and escalada:
+			_vault_motivo = "sem_piso_alem"
+			return false
 		if ch.is_empty():
 			# Janela alta: sai na altura do peitoril. A gravidade e o dano
 			# de queda voltam a valer assim que termina a animação.
@@ -860,11 +921,14 @@ func _tentar_pular_obstaculo(so_testar := false, cintura_auto := 0.0) -> bool:
 	_vault_ini = pe
 	_vault_fim = fim
 	_vault_topo = topo
-	_vault_mao = Vector3(borda.x, topo, borda.z) + f * 0.1
+	_vault_mao = Vector3(borda.x, topo, borda.z) + f * (0.04 if escalada else 0.1)
 	_vault_subir = subir
+	_vault_escalada = escalada
 	_vault_dir = f
 	_vault_yaw = atan2(-f.x, -f.z)
 	_vault_dur = 0.5 + alt * 0.18 + (0.12 if subir else 0.0)
+	if escalada:
+		_vault_dur = 1.05 + (alt - VAULT_ALTURA_JANELA) * 0.15 + (0.0 if subir else 0.15)
 	_vault_borda = Vector2(borda.x - pe.x, borda.z - pe.z).length()
 	_vault_prof = prof
 	_vault_vel = clampf(velocidade, movement.walk_speed, movement.sprint_speed)
@@ -893,14 +957,31 @@ func _pular_obstaculo(delta: float) -> void:
 	var u := _vault_t
 	rotation.y = _vault_yaw
 	var plano := Vector3(_vault_fim.x - _vault_ini.x, 0.0, _vault_fim.z - _vault_ini.z)
-	var c := vault_curva(u, _vault_borda, _vault_prof, plano.length(), _vault_topo - _vault_ini.y, _vault_fim.y - _vault_ini.y, _vault_subir)
+	var c: Vector2
+	if _vault_escalada:
+		c = escalada_curva(u, _vault_borda - 0.25, _vault_borda, plano.length(), _vault_topo - _vault_ini.y, _vault_fim.y - _vault_ini.y, _vault_subir)
+	else:
+		c = vault_curva(u, _vault_borda, _vault_prof, plano.length(), _vault_topo - _vault_ini.y, _vault_fim.y - _vault_ini.y, _vault_subir)
 	global_position = _vault_ini + plano.normalized() * c.x + Vector3(0, c.y, 0)
 	visual.vault = u
 	visual.vault_subir = _vault_subir
+	visual.vault_escalada = _vault_escalada
+	# sons da escalada: mãos batendo na borda e o esforço de subir (perto do jogador)
+	if _vault_escalada:
+		var antes := u - delta / _vault_dur
+		for marca: float in [0.16, 0.42]:
+			if antes < marca and u >= marca:
+				var nome := "agarrar" if marca < 0.3 else "escalar"
+				if is_player:
+					Sfx.play(nome, -4.0)
+				else:
+					Sfx.play_at(nome, global_position + Vector3.UP * 1.5, -2.0)
 	visual.vault_mao = _vault_mao + Vector3(0, 0.07, 0)   # punho um pouco acima da palma
 	if u >= 1.0:
 		_vault_t = -1.0
+		_vault_escalada = false
 		visual.vault = -1.0
+		visual.vault_escalada = false
 		collision_mask = MASCARA_CORPO
 		var volta := Stance.STAND if _cabe_em_pe() else Stance.CROUCH
 		stance = Stance.PRONE

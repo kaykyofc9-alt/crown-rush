@@ -70,6 +70,7 @@ const CLIPES := {
 	"vault": ["Vault Over Box.fbx", 0, false],
 	"vault_obstaculo": ["mx6/Jump Over Obstacle.fbx", 2, false],
 	"escalar": ["mx6/Climbing Up Wall.fbx", 2, false],
+	"pendurado": ["Hanging Idle.fbx", 2, true],
 }
 
 func _init() -> void:

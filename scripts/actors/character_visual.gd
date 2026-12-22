@@ -56,6 +56,7 @@ var sliding := false
 var vault := -1.0
 var vault_mao := Vector3.ZERO     # no mundo
 var vault_subir := false
+var vault_escalada := false
 var segurando := ""
 var usando := ""
 var recarga := -1.0
@@ -535,6 +536,7 @@ func _pose_rig(delta: float, speed: float, on_floor: bool, state: int, stance: i
 	if rig.skel and vault >= 0.0:
 		rig.vault_mao = rig.skel.global_transform.affine_inverse() * vault_mao   # mundo -> esqueleto
 	rig.vault_subir = vault_subir
+	rig.vault_escalada = vault_escalada
 	rig.segurando = segurando
 	rig.usando = usando
 	rig.recarga = recarga

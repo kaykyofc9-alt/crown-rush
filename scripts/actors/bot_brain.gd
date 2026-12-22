@@ -312,7 +312,10 @@ func _unstick(delta: float) -> void:
 	var pos := actor.global_position
 	_stuck_timer += delta
 	if _stuck_timer > 1.5:
-		if pos.distance_to(_last_pos) < 0.8 and inp.move.length() > 0.1:
+		if pos.distance_to(_last_pos) < 0.8 and inp.move.length() > 0.1 and actor.pode_pular_obstaculo():
+			# preso numa parede escalável (muro, laje): sobe em vez de dar a volta
+			inp.jump_pressed = true
+		elif pos.distance_to(_last_pos) < 0.8 and inp.move.length() > 0.1:
 			_strafe = -_strafe
 			inp.jump_pressed = true
 			inp.jump_held = true

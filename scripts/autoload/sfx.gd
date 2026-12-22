@@ -120,6 +120,10 @@ func _sintetizar_tudo() -> void:
 	st["reload"] = _recarga()
 	st["pickup"] = _coleta()
 	st["jump"] = _pulo()
+	va["agarrar"] = [_agarrar(91), _agarrar(92), _agarrar(93)]
+	st["agarrar"] = va["agarrar"][0]
+	va["escalar"] = [_escalar(95), _escalar(96)]
+	st["escalar"] = va["escalar"][0]
 	st["land"] = _make(SfxRealista.pouso(false, 81))
 	st["zone"] = _make(SfxRealista.sirene())
 	st["kill"] = _arpejo([784.0, 988.0, 1175.0, 1568.0], 0.05, 0.4)
@@ -485,6 +489,59 @@ func _pulo() -> AudioStreamWAV:
 		var k := float(i) / n
 		lp += (rz[i] - lp) * (0.04 + k * 0.2)
 		s[i] = lp * sin(k * PI) * 0.9
+	return _make(s)
+
+## Mãos agarrando a borda: duas palmadas secas quase juntas (a segunda mão chega ~45 ms
+## depois), cada uma com o estalo da pele no concreto, o baque abafado do corpo travando e
+## o roçar do tecido da manga.
+func _agarrar(semente: int) -> AudioStreamWAV:
+	var n := int(RATE * 0.3)
+	var rz := _ruido(n, semente)
+	var estalo := _passa_faixa(rz, 2300.0 + float(semente % 5) * 140.0, 1.4, RATE)
+	var pano := _passa_faixa(_ruido(n, semente + 7), 3600.0, 0.6, RATE)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var atraso := 0.038 + float(semente % 3) * 0.006
+	for i in n:
+		var t := float(i) / RATE
+		var v := 0.0
+		for k in 2:
+			var tk := t - atraso * k
+			if tk >= 0.0:
+				var g := 1.0 if k == 0 else 0.8
+				v += estalo[i] * exp(-tk * 90.0) * 1.6 * g
+				v += sin(tk * TAU * (140.0 - tk * 200.0)) * exp(-tk * 40.0) * 0.55 * g
+		v += pano[i] * 0.25 * smoothstep(0.0, 0.03, t) * exp(-t * 14.0)
+		s[i] = tanh(v * 1.2) * 0.75
+	return _make(s)
+
+## Puxar o corpo para cima: a bota raspando na parede (ruído que sobe de tom), um empurrão
+## grave do tênis no reboco e o tecido roçando na quina enquanto passa por cima.
+func _escalar(semente: int) -> AudioStreamWAV:
+	var n := int(RATE * 0.55)
+	var rz := _ruido(n, semente)
+	var rz2 := _ruido(n, semente + 11)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var lp := 0.0
+	var hp := 0.0
+	var ant := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		var k := t / 0.55
+		# raspada: passa-baixa que abre de ~500 Hz para ~2,5 kHz com aspereza granulada
+		var a := 0.06 + k * 0.32
+		lp += (rz[i] - lp) * a
+		var grao := 0.6 + 0.4 * sin(t * TAU * (38.0 + k * 25.0))
+		var rasp := lp * grao * smoothstep(0.0, 0.05, t) * (1.0 - smoothstep(0.22, 0.34, t)) * 1.1
+		# empurrão da sola: baque grave curto em 0,05 s
+		var tb := t - 0.05
+		var baque := sin(tb * TAU * (95.0 - tb * 90.0)) * exp(-tb * 30.0) * 0.6 if tb >= 0.0 else 0.0
+		# tecido na quina (passa-alta suave) no final
+		hp = 0.92 * (hp + rz2[i] - ant)
+		ant = rz2[i]
+		var pano := hp * 0.22 * smoothstep(0.28, 0.36, t) * (1.0 - smoothstep(0.42, 0.55, t))
+		s[i] = tanh((rasp + baque + pano) * 1.3) * 0.7
 	return _make(s)
 
 ## Pouso: baque grave das botas + cascalho.

@@ -75,6 +75,7 @@ var volante := 0.0                # -1..1 esterço (mãos giram o volante)
 var vault := -1.0                 # pulo de obstáculo 0..1 (negativo = não)
 var vault_mao := Vector3.ZERO     # onde as mãos apoiam (espaço do personagem)
 var vault_subir := false          # sobe em cima em vez de passar por cima
+var vault_escalada := false       # borda alta: agarra, fica pendurado e puxa o corpo
 var _vault_apoio := 0.0
 var segurando := ""               # item selecionado, sem iniciar o uso
 var usando := ""                  # cura/escudo em uso
@@ -372,7 +373,11 @@ func atualizar(dt: float) -> void:
 	elif vault >= 0.0:
 		# pulo de obstáculo: corre, planta as mãos no topo, passa encolhido de lado e pousa
 		var u := vault
-		_vault_apoio = smoothstep(0.0, 0.22, u) * (1.0 - smoothstep(0.6, 0.78, u))
+		if vault_escalada:
+			# mãos na borda do agarrão (0,14) até o corpo passar por cima (0,9)
+			_vault_apoio = smoothstep(0.1, 0.18, u) * (1.0 - smoothstep(0.84, 0.96, u))
+		else:
+			_vault_apoio = smoothstep(0.0, 0.22, u) * (1.0 - smoothstep(0.6, 0.78, u))
 		var enc := smoothstep(0.1, 0.38, u) * (1.0 - smoothstep(0.68, 0.95, u))
 		var pouso := smoothstep(0.75, 1.0, u)
 		hp = Vector3(0.0, lerpf(0.92, 0.6, enc) - pouso * (1.0 - pouso) * 0.6, 0.0)
@@ -813,8 +818,10 @@ func atualizar(dt: float) -> void:
 		and alive and state == Actor.State.GROUND and _golpe <= 0.0 and vault < 0.0 and not deitado and not sliding
 	_w_picareta = move_toward(_w_picareta, _w_mx if picareta_ok else 0.0, dt * (5.0 if picareta_ok else 16.0))
 	# no vault os braços vêm do clipe; com a mão plantada no topo, metade fica no ponto real
-	var w_vault_br := _w_mx * (1.0 - _vault_apoio * 0.5) if vault >= 0.0 else 0.0
-	_mx_cadeia([L_SH, L_ARM, L_FORE, L_HAND, R_SH, R_ARM, R_FORE, R_HAND], maxf(maxf(_w_mx_bracos, _w_picareta), w_vault_br))
+	var w_vault_br := _w_mx * (1.0 - _vault_apoio * (0.92 if vault_escalada else 0.5)) if vault >= 0.0 else 0.0
+	# (no vault/escalada o peso dos braços é o do vault: com a mão no apoio, o IK manda)
+	var w_br := w_vault_br if vault >= 0.0 else maxf(_w_mx_bracos, _w_picareta)
+	_mx_cadeia([L_SH, L_ARM, L_FORE, L_HAND, R_SH, R_ARM, R_FORE, R_HAND], w_br)
 	_mx_sobrepor(dt)
 	arma_global = _arma_xf
 	if _w_picareta > 0.001:
@@ -914,6 +921,26 @@ func _mx_vault() -> bool:
 	var acc := 0.0
 	var cv := _clipe("vault")
 	var ce := _clipe("escalar")
+	var cp := _clipe("pendurado")
+	if vault_escalada and ce != null and cp != null and cv != null:
+		# Actor.escalada_curva: 0–0,2 salta e agarra ("Climbing Up Wall" até o agarrão),
+		# 0,2–0,38 pendurado ("Hanging Idle"), 0,38–0,72 puxa (vai para o apoio do vault,
+		# mãos presas na borda pelo IK), 0,72–1 passa por cima e fica em pé (fim do vault)
+		var w_e := 1.0 - smoothstep(0.14, 0.24, u)
+		var w_v := smoothstep(0.42, 0.7, u)
+		var w_p := (1.0 - w_e) * (1.0 - w_v)
+		acc = _mx_somar("escalar", lerpf(0.0, 0.8, minf(u / 0.2, 1.0)), w_e, 0.0)
+		acc = _mx_somar("pendurado", maxf(u - 0.14, 0.0) * _vault_dur_s(), w_p, acc)
+		var tv := lerpf(0.2, 0.3, smoothstep(0.42, 0.72, u))
+		if u > 0.72:
+			tv = lerpf(0.3, 0.5, smoothstep(0.72, 1.0, u))
+		acc = _mx_somar("vault", tv * cv.duracao(), w_v, acc)
+		# pendurado o quadril fica alto (pernas esticadas); passando por cima, encolhido
+		var qy := lerpf(0.92, 1.0, smoothstep(0.1, 0.22, u))
+		qy = lerpf(qy, 0.62, smoothstep(0.5, 0.8, u))
+		qy = lerpf(qy, 0.88, smoothstep(0.88, 1.0, u))
+		_mx_quadril = Vector3(0.0, qy, 0.0)
+		return acc > 0.0
 	if vault_subir and ce != null:
 		var w2 := smoothstep(0.5, 0.72, u) if cv != null else 0.0
 		acc = _mx_somar("escalar", lerpf(0.45, 0.95, minf(u / 0.6, 1.0)) * ce.duracao(), 1.0 - w2, 0.0)
@@ -934,6 +961,10 @@ func _mx_vault() -> bool:
 	# conta própria (o clipe tem o avanço concentrado no salto e deixaria o corpo adiantado)
 	_mx_quadril = Vector3(0.0, minf(_mx_quadril.y, 0.85), 0.0)
 	return acc > 0.0
+
+## Duração aproximada da escalada (s), só para o ritmo do balanço pendurado.
+func _vault_dur_s() -> float:
+	return 1.1
 
 ## Prefixo do conjunto de clipes da arma na mão: "r_" rifle/SMG/escopeta/sniper,
 ## "p_" pistola, "m_" picareta, "" mãos livres.
