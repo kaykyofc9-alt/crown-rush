@@ -268,12 +268,14 @@ func _collision() -> void:
 	# O asfalto fica de 0,1 m até ~0,9 m acima do relevo (sobe até o canto mais alto de
 	# cada célula para o relevo não furar a estrada). Sem colisão própria o pé afundava
 	# no asfalto. Todas as estradas (~5 mil triângulos) ficam carregadas desde o início.
-	for arq in DirAccess.get_files_at(DIR + "colisao"):
-		var nome := arq.trim_suffix(".remap")
-		if nome.begins_with("e_") and nome.ends_with(".res"):
-			var ce := CollisionShape3D.new()
-			ce.shape = load(DIR + "colisao/" + nome)
-			body.add_child(ce)
+	# (caminhos fixos por setor: listar pasta dentro do APK não é confiável)
+	for cz in L.CHUNKS:
+		for cx in L.CHUNKS:
+			var caminho := DIR + "colisao/e_%02d_%02d.res" % [cx, cz]
+			if ResourceLoader.exists(caminho):
+				var ce := CollisionShape3D.new()
+				ce.shape = load(caminho)
+				body.add_child(ce)
 
 # ---------------------------------------------------------------- blocos
 func _far_blocks() -> void:
