@@ -26,8 +26,14 @@ const BRILHO_CHAO:=.86
 
 static func mat(nome: String) -> Material:
 	var chave:=nome
-	if not chave in ["fosco","madeira","telha","metal","dourado","vidro","neon","luz","papel","folhagem","chao","brilho"]:chave="fosco"
+	if not chave in ["fosco","madeira","telha","metal","dourado","vidro","neon","luz","papel","folhagem","chao","brilho","semaforo"]:chave="fosco"
 	if _mats.has(chave):return _mats[chave]
+	if chave=="semaforo":
+		# lâmpadas dos semáforos: ciclo central no shader (ver semaforo.gdshader)
+		var sm:=ShaderMaterial.new()
+		sm.shader=load("res://scripts/yamato/kit/semaforo.gdshader")
+		_mats[chave]=sm
+		return sm
 	var m:=StandardMaterial3D.new()
 	m.vertex_color_use_as_albedo=true
 	m.vertex_color_is_srgb=true

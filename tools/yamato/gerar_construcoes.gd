@@ -7,6 +7,7 @@ const L := preload("res://scripts/yamato/yamato_layout.gd")
 const Arq := preload("res://scripts/yamato/kit/arquitetura_japonesa.gd")
 const Pre := preload("res://scripts/yamato/kit/predios_modernos.gd")
 const MK := preload("res://scripts/yamato/kit/materiais_kit.gd")
+const BK := preload("res://scripts/yamato/kit/bairro_kit.gd")
 const TILE := 125.0
 const TILES := int(L.MAP_SIZE / TILE)
 
@@ -23,6 +24,7 @@ var carros := PackedFloat32Array()   # x, y, z, giro, r, g, b por carro
 var decor := {}      # especie -> PackedFloat32Array (mesmo formato do vegetacao.dat)
 var pegadas: Array[Rect2] = []   # áreas ocupadas (evita sobreposição de casas soltas)
 var stats := {}
+var bairro_info := {}   # tipo -> [[posição, giro], ...] (para os testes do Bairro Hanami)
 
 func gerar(dir: String) -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(dir + "construcoes"))
@@ -34,6 +36,7 @@ func gerar(dir: String) -> void:
 	var extra: Dictionary = FileAccess.open(dir + "estradas.dat", FileAccess.READ).get_var()
 	_castelo(); _kyoto(); _kamakura(); _templo_zen(); _porto(); _onsen(); _fazenda()
 	_base(); _fabrica(); _santuario(); _fuji(); _lago()
+	load("res://tools/yamato/gerar_bairro.gd").new().gerar(self)
 	_vilas_biomas()
 	_pontes(extra.pontes)
 	_casas_soltas(extra.estradas)
@@ -84,8 +87,12 @@ func _col(xf: Transform3D, size: Vector3) -> void:
 func _kit(tipo: String, v: int) -> Dictionary:
 	var key := "%s_%d" % [tipo, v]
 	if not _kit_cache.has(key):
-		var lib = Arq if tipo in Arq.tipos() else Pre
-		var d: Dictionary = lib.construir(tipo, v, 7 + v)
+		var d: Dictionary
+		if tipo in BK.tipos_bairro():
+			d = BK.construir_bairro(tipo, v, 7 + v)
+		else:
+			var lib = Arq if tipo in Arq.tipos() else Pre
+			d = lib.construir(tipo, v, 7 + v)
 		if not d.is_empty():
 			d.malha = _sem_indice(d.malha)
 			d.longe = _sem_indice(d.longe)
@@ -351,6 +358,8 @@ func _castelo() -> void:
 	for k in 30:
 		var a := rng.randf() * TAU
 		var p := c + Vector2(cos(a), sin(a)) * rng.randf_range(95.0, 165.0)
+		if L.no_bairro(p.x, p.y, 8.0) or (p.y > c.y + 76.0 and p.x > c.x - 45.0 and p.x < c.x + 40.0):
+			continue
 		arvore_decor("sakura" if k % 3 else "pinheiro", p.x, p.y, 1.1)
 	# casas de serviço dentro da muralha
 	peca("casa_tradicional", 1, Vector3(c.x - 50, -1000, c.y + 40), 90.0)
@@ -911,5 +920,5 @@ func _salvar(dir: String) -> void:
 	for t in _near:
 		tiles.append(t)
 	var f := FileAccess.open(dir + "construcoes.dat", FileAccess.WRITE)
-	f.store_var({"tiles": tiles, "colisoes": _cols, "loot": loot, "decor": decor, "carros": carros, "far": _far.keys()})
+	f.store_var({"tiles": tiles, "colisoes": _cols, "loot": loot, "decor": decor, "carros": carros, "far": _far.keys(), "bairro": bairro_info})
 	f.close()

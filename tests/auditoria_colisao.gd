@@ -31,6 +31,13 @@ func _ready() -> void:
 	for v in mapa.village_info:
 		if filtro == "" or String(v.name).to_lower().contains(filtro) or String(v.id).contains(filtro):
 			locais.append(v)
+	if filtro == "bairro":
+		# Bairro Hanami: grade de centros cobrindo o platô inteiro e a Rua do Castelo
+		locais.clear()
+		for x in [-110.0, -30.0, 50.0, 130.0, 220.0]:
+			for z in [-135.0, -60.0]:
+				locais.append({"name": "bairro %d,%d" % [x, z], "pos": Vector3(x, 30.0, z)})
+		locais.append({"name": "rua do castelo", "pos": Vector3(178.0, 30.0, -205.0)})
 	# trechos de estrada em ladeira (onde o asfalto sobe acima do relevo)
 	if filtro == "" or filtro == "estrada":
 		locais.append_array(_estradas_ladeira(12))

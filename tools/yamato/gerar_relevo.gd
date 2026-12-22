@@ -40,6 +40,7 @@ func gerar() -> void:
 	print("  base: %d ms" % (Time.get_ticks_msec() - t0))
 	_biomas()
 	_pois()
+	_bairro()
 	_roads()
 	_river()
 	_lake()
@@ -200,7 +201,7 @@ func sample(x: float, z: float) -> float:
 func _pois() -> void:
 	for id in L.POIS:
 		var p: Dictionary = L.POIS[id]
-		if p.r <= 0.0:
+		if p.r <= 0.0 or p.has("forma"):
 			continue
 		var c := L.px(p.px)
 		var target: float = p.h
@@ -212,6 +213,20 @@ func _pois() -> void:
 			target /= 16.0
 		_stamp_flat(c, p.r, p.blend, target)
 
+## Bairro Hanami: platô retangular (cantos arredondados) exatamente em BAIRRO_Y, com borda
+## irregular na faixa de transição (sem degrau reto para o lago e para o castelo).
+func _bairro() -> void:
+	var r := L.BAIRRO_RECT.grow(L.BAIRRO_BLEND + 4.0)
+	for iz in range(maxi(int((r.position.y + L.MAP_SIZE * 0.5) / L.CELL), 0), mini(int((r.end.y + L.MAP_SIZE * 0.5) / L.CELL) + 2, n)):
+		for ix in range(maxi(int((r.position.x + L.MAP_SIZE * 0.5) / L.CELL), 0), mini(int((r.end.x + L.MAP_SIZE * 0.5) / L.CELL) + 2, n)):
+			var x := world_of(ix)
+			var z := world_of(iz)
+			var wob := detail.get_noise_2d(x * 1.3, z * 1.3) * L.BAIRRO_BLEND * 0.3
+			var w := L.peso_bairro(x, z, L.BAIRRO_BLEND + wob)
+			if w > 0.0:
+				var k := idx(ix, iz)
+				h[k] = lerpf(h[k], L.BAIRRO_Y, w)
+
 # ---------------------------------------------------------------- estradas
 func _roads() -> void:
 	road_mask.resize(n * n)
@@ -220,6 +235,7 @@ func _roads() -> void:
 		var pts: Array = road[0]
 		var width: float = road[1]
 		var kind: String = road[2]
+		var do_bairro: bool = road.size() > 3 and road[3] == "bairro"
 		# Amostra a cada 4 m ao longo da estrada.
 		# Curvas suaves: Chaikin nos pontos de controle, depois amostra a cada 4 m
 		# com um leve serpentear (estradas de jogo não são retas).
@@ -235,7 +251,11 @@ func _roads() -> void:
 			for s in steps:
 				var p := a.lerp(b, float(s) / steps)
 				var side := (b - a).normalized().orthogonal()
-				p += side * detail.get_noise_2d(p.x * 0.35, p.y * 0.35) * 9.0
+				var amp := 9.0
+				if do_bairro:
+					# ligação do bairro: ponta reta (encaixa na rua do bairro) e serpenteio menor
+					amp = 5.0 * smoothstep(0.0, 60.0, p.distance_to(ctrl[0])) * smoothstep(0.0, 30.0, p.distance_to(ctrl[ctrl.size() - 1]))
+				p += side * detail.get_noise_2d(p.x * 0.35, p.y * 0.35) * amp
 				line.append(p)
 		line.append(ctrl[ctrl.size() - 1])
 		# Perfil: altura do terreno suavizada ao longo do caminho (±40 m).
@@ -251,6 +271,9 @@ func _roads() -> void:
 				acc += raw[j]
 				cnt += 1
 			prof[i] = maxf(acc / cnt, 1.6)
+			if do_bairro:
+				# no platô do bairro a estrada fica rente ao chão plano (sem vala na entrada)
+				prof[i] = lerpf(prof[i], L.BAIRRO_Y, L.peso_bairro(line[i].x, line[i].y, L.BAIRRO_BLEND + 25.0))
 		var pts3 := PackedVector3Array()
 		for i in line.size():
 			pts3.append(Vector3(line[i].x, prof[i], line[i].y))

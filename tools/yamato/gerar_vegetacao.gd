@@ -165,8 +165,10 @@ func _livre(x: float, z: float) -> bool:
 		return false
 	for id in L.POIS:
 		var pp: Dictionary = L.POIS[id]
-		if pp.r > 0.0 and Vector2(x, z).distance_to(L.px(pp.px)) < pp.r * 0.95:
+		if pp.r > 0.0 and not pp.has("forma") and Vector2(x, z).distance_to(L.px(pp.px)) < pp.r * 0.95:
 			return false
+	if L.no_bairro(x, z, 10.0):
+		return false
 	return true
 
 ## Regras originais (planície): florestas em manchas, cerejeiras perto das vilas.
@@ -192,10 +194,12 @@ func _escolher_planicie(x: float, z: float) -> String:
 	if neve > 0.3:
 		return ""
 	# miolo dos pontos de interesse fica livre (as construções e os enfeites vêm depois)
+	if L.no_bairro(x, z, 10.0):
+		return ""
 	var perto_vila := 0.0
 	for id in L.POIS:
 		var p: Dictionary = L.POIS[id]
-		if p.r <= 0.0:
+		if p.r <= 0.0 or p.has("forma"):
 			continue
 		var d := Vector2(x, z).distance_to(L.px(p.px))
 		if d < p.r * 0.95:

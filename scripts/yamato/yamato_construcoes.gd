@@ -44,17 +44,19 @@ func setup(p_dir: String, p_quality: int) -> void:
 	_tiles = d.tiles
 	decor = d.decor
 	carros = d.get("carros", PackedFloat32Array())
-	# Só pontos fixos do kit nas quadras. O loot solto ao ar livre é
+	# Só pontos fixos do kit nas quadras (e no bairro). O loot solto ao ar livre é
 	# adicionado depois, em YamatoMap, e conserva o alcance original.
 	var centro := L.poi_position("kyoto")
 	var quadras := Rect2(centro-Vector2(205,198),Vector2(410,396))
 	for t in _tiles:
 		var canto: Vector2 = Vector2(t)*TILE-Vector2.ONE*L.MAP_SIZE/2
-		if quadras.intersects(Rect2(canto,Vector2.ONE*TILE)):
+		# o Bairro Hanami também é denso (casas dos dois lados): mesma distância de detalhe
+		if quadras.intersects(Rect2(canto,Vector2.ONE*TILE)) or L.BAIRRO_RECT.grow(10.0).intersects(Rect2(canto,Vector2.ONE*TILE)):
 			_kyoto[t] = true
 	for p: Vector3 in d.loot:
 		loot_points.append(p)
-		if quadras.has_point(Vector2(p.x,p.z)):
+		# Kyoto e o Bairro Hanami: ruas com casas dos dois lados, o loot só aparece perto
+		if quadras.has_point(Vector2(p.x,p.z)) or L.no_bairro(p.x, p.z, 12.0):
 			loot_interno[p] = true
 	for t in d.far:
 		var mi := MeshInstance3D.new()

@@ -64,7 +64,24 @@ const POIS := {
 	"lumen":     {"name": "Vila Lúmen",        "px": Vector2(965, 345), "r": 110.0, "blend": 60.0, "h": -1.0},
 	"bosque":    {"name": "Vila do Bosque",    "px": Vector2(170, 430), "r": 110.0, "blend": 60.0, "h": -1.0},
 	"girassol":  {"name": "Sítio Girassol",    "px": Vector2(470, 500), "r": 100.0, "blend": 52.5, "h": -1.0},
+	# bairro urbano central (platô retangular próprio: ver BAIRRO_*; "forma" pula o carimbo redondo)
+	"hanami":    {"name": "Bairro Hanami",     "px": Vector2(588, 482), "r": 150.0, "blend": 30.0, "h": 30.0, "forma": "bairro"},
 }
+
+## Bairro Hanami: platô plano entre o Castelo Himeji e o lago (metros do mundo).
+const BAIRRO_RECT := Rect2(-150.0, -158.0, 420.0, 143.0)
+const BAIRRO_Y := 30.0
+const BAIRRO_BLEND := 30.0
+
+## 0..1: quanto o ponto está dentro do platô do bairro (1 = miolo, 0 = fora da faixa de transição).
+static func peso_bairro(x: float, z: float, blend := BAIRRO_BLEND) -> float:
+	var r := BAIRRO_RECT
+	var dx := maxf(maxf(r.position.x - x, x - r.end.x), 0.0)
+	var dz := maxf(maxf(r.position.y - z, z - r.end.y), 0.0)
+	return 1.0 - smoothstep(0.0, blend, sqrt(dx * dx + dz * dz))
+
+static func no_bairro(x: float, z: float, margem := 0.0) -> bool:
+	return BAIRRO_RECT.grow(margem).has_point(Vector2(x, z))
 
 ## Monte Fuji (cone nevado ao norte).
 const FUJI_PX := Vector2(640, 150)
@@ -120,6 +137,9 @@ const ROADS := [
 	[[Vector2(636, 340), Vector2(640, 236)], 9.0, "asfalto"],
 	# Castelo → anel leste (ponte sobre o rio).
 	[[Vector2(700, 400), Vector2(790, 410)], 8.0, "asfalto"],
+	# Bairro Hanami → anel oeste e → anel leste (começam na borda do platô do bairro).
+	[[Vector2(507.3, 481.0), Vector2(470, 474), Vector2(430, 470), Vector2(386, 470)], 11.0, "asfalto", "bairro"],
+	[[Vector2(668.8, 480.0), Vector2(720, 474), Vector2(760, 468), Vector2(796, 470)], 11.0, "asfalto", "bairro"],
 ]
 
 ## Ponte longa até o Santuário da Ilha (px).
@@ -217,5 +237,5 @@ static func bioma_dominante(x: float, z: float) -> int:
 const SAKURAS_COLOSSAIS := [Vector2(455, 350), Vector2(700, 520), Vector2(300, 470), Vector2(330, 650),
 	Vector2(500, 700), Vector2(880, 560), Vector2(720, 320), Vector2(420, 240), Vector2(930, 330), Vector2(340, 500)]
 const ROCHAS_COLOSSAIS := [[Vector2(690, 840), 1.2], [Vector2(850, 900), 1.0], [Vector2(585, 240), 1.1],
-	[Vector2(870, 170), 1.0], [Vector2(520, 470), 0.9], [Vector2(760, 640), 0.8], [Vector2(985, 270), 1.0],
+	[Vector2(870, 170), 1.0], [Vector2(488, 440), 0.9], [Vector2(760, 640), 0.8], [Vector2(985, 270), 1.0],
 	[Vector2(230, 330), 1.0], [Vector2(430, 905), 0.9], [Vector2(935, 600), 0.8], [Vector2(300, 660), 0.9]]
