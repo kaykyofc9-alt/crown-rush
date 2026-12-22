@@ -35,6 +35,17 @@ func _ok(cond: bool, nome: String) -> void:
 	if not cond:
 		falhas += 1
 
+## A pose do jogador (arma, kit e lata na mão) é atualizada em _process, depois do passo
+## de física: espera dois quadros desenhados para conferir o que aparece. Quem chama confere
+## logo depois e só então volta ao ritmo da física (ver _sincronizar).
+func _pose() -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+## Volta ao início de um passo de física: os pulsos de entrada dados a seguir são lidos no passo.
+func _sincronizar() -> void:
+	await get_tree().physics_frame
+
 func _esperar(s: float) -> void:
 	await get_tree().create_timer(s).timeout
 
@@ -87,12 +98,16 @@ func _teste_slots() -> void:
 	p.input.fire_pressed = true
 	await get_tree().physics_frame
 	_ok(inv.current == 1 and inv.held() == null, "slot vazio deixa as mãos vazias")
+	await _pose()
 	_ok(p.visual._weapon_model == null and not p.visual._weapon_holder.visible and not p.visual.rig.arma_visivel, "slot vazio esconde a arma")
+	await _sincronizar()
 	p.input.switch_to = Inventory.KIT
 	p.input.fire = true
 	await get_tree().physics_frame
 	_ok(p.using_item() == "" and inv.medkits == 1 and p.health == p.max_health * 0.5, "selecionar kit não cura nem com tiro já segurado")
+	await _pose()
 	_ok(p.visual.rig._kit != null and p.visual.rig._kit.visible and inv.held() == null, "kit aparece na mão")
+	await _sincronizar()
 	p.input.fire = false
 	p.input.fire_pressed = true
 	await get_tree().physics_frame
@@ -101,10 +116,14 @@ func _teste_slots() -> void:
 	_ok(p.health == p.max_health and inv.medkits == 0 and p.using_item() == "", "kit cura e consome uma unidade no fim")
 	p.input.fire_pressed = true
 	await get_tree().physics_frame
+	await _pose()
 	_ok(p.using_item() == "" and not p.visual.rig._kit.visible, "kit esgotado não usa energético")
+	await _sincronizar()
 	p.input.switch_to = Inventory.ENERGETICO
 	await get_tree().physics_frame
+	await _pose()
 	_ok(p.using_item() == "" and p.visual.rig._lata.visible, "selecionar energético só mostra a lata")
+	await _sincronizar()
 	p.input.fire_pressed = true
 	await get_tree().physics_frame
 	_ok(p.using_item() == "shield", "tiro inicia o energético")
@@ -172,7 +191,10 @@ func _teste_bau() -> void:
 		return
 	var b: Bau = m._baus[0]
 	_por(b.global_position + b.global_basis.z * 1.5 + Vector3(0, 0.3, 0), b.global_position)
+	var aberto_antes := b.aberto
 	await _esperar(0.6)
+	if m.touch.context_swap != "Abrir baú":
+		print("DBG bau aberto_antes=%s aberto=%s estado=%s dist=%.2f ctx='%s' pos=%s bau=%s" % [aberto_antes, b.aberto, p.state, p.global_position.distance_to(b.global_position), m.touch.context_swap, p.global_position, b.global_position])
 	_ok(m.touch.context_swap == "Abrir baú", "botão de contexto mostra 'Abrir baú'")
 	var n_antes := m._all_pickups.size()
 	p.swap_with_nearest()

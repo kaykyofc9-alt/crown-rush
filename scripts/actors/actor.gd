@@ -134,7 +134,7 @@ func _physics_process(delta: float) -> void:
 		return
 	# LOD de simulação: bots longe da câmera (e fora de combate) andam a 30 Hz, com passo dobrado.
 	_tick_parity = not _tick_parity
-	if not is_player and state == State.GROUND and _hurt_timer <= 0.0 and _longe_da_camera(70.0):
+	if not is_player and state == State.GROUND and _hurt_timer <= 0.0 and _longe_da_camera(45.0):
 		if _tick_parity:
 			_skipped_delta += delta
 			return
@@ -264,13 +264,22 @@ func _pose_step() -> float:
 	var rig = arena.get("rig")
 	if rig == null:
 		return 0.0001
-	var d2 := global_position.distance_squared_to(rig.camera.global_position)
-	if d2 < 35.0 * 35.0:
+	# Taxa da animação pela distância à câmera; fora da tela conta como 3x mais longe
+	# (a pose de quem está atrás da câmera não aparece, só a sombra). Na sala de espera
+	# ~30 bots ficam perto: a 60 Hz todos custavam ~11 ms por quadro no PC.
+	var cam: Camera3D = rig.camera
+	var rel := global_position - cam.global_position
+	var d2 := rel.length_squared()
+	if d2 > 4.0 and rel.dot(-cam.global_basis.z) < 0.45 * sqrt(d2):
+		d2 *= 9.0
+	if d2 < 15.0 * 15.0:
 		return 0.0001
-	if d2 < 80.0 * 80.0:
+	if d2 < 40.0 * 40.0:
 		return 1.0 / 30.0
+	if d2 < 80.0 * 80.0:
+		return 1.0 / 15.0
 	if d2 < 150.0 * 150.0:
-		return 1.0 / 12.0
+		return 1.0 / 8.0
 	return 0.0
 
 ## A abertura automática vale uma vez por salto. Depois de cruzar a marca,
@@ -635,11 +644,21 @@ func _deslizar(delta: float, on_floor: bool) -> void:
 ## Sobe degraus e ressaltos baixos: se o movimento horizontal foi barrado, tenta o mesmo
 ## passo mais alto (até step_height) e desce até o piso. Sem isso a cápsula trava em
 ## quinas de escada, soleiras e meio-fios.
+var _degrau_falhou_pos := Vector3.INF
+var _degrau_falhou_dir := Vector3.ZERO
+
 func _subir_degrau(antes: Vector3, queria: Vector3) -> void:
 	var feito := Vector3(global_position.x - antes.x, 0.0, global_position.z - antes.z)
 	var falta := queria - feito
 	if queria.length() < 0.004 or falta.length() < queria.length() * 0.35:
 		return
+	# empurrando a mesma parede sem degrau: não refaz os 3–5 testes de colisão a cada passo
+	# (bot preso numa parede gastava ~1,6 ms por quadro só aqui)
+	var dq := queria.normalized()
+	if global_position.distance_squared_to(_degrau_falhou_pos) < 0.0025 and dq.dot(_degrau_falhou_dir) > 0.97:
+		return
+	_degrau_falhou_pos = global_position
+	_degrau_falhou_dir = dq
 	var xf := global_transform
 	var alt := movement.step_height
 	if test_move(xf, Vector3.UP * alt):
@@ -685,6 +704,7 @@ func _subir_degrau(antes: Vector3, queria: Vector3) -> void:
 		return
 	global_position = final.origin
 	velocity.y = 0.0
+	_degrau_falhou_pos = Vector3.INF   # subiu: a memória só vale para tentativas que falharam
 	visual.degrau(sobe)
 
 # ------------------------------------------------------------------ pular obstáculo / janela

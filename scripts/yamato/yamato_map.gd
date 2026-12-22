@@ -371,6 +371,10 @@ func _poll_pending() -> void:
 			var mi := MeshInstance3D.new()
 			mi.mesh = mesh
 			mi.name = "B_%d_%d" % [info[1], info[2]]
+			# Baixo/Médio (celular): o relevo não projeta sombra. O terreno perto é a malha mais
+			# pesada da cena e seria desenhado de novo em cada faixa da sombra do sol.
+			if quality <= 1:
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			_apply_materials(mi)
 			_near_nodes[info[0]].add_child(mi)
 			montadas += 1
@@ -506,7 +510,10 @@ func configure_environment(env: Environment, sun: DirectionalLight3D, q: int) ->
 	sun.light_color = Color(1.0, 0.95, 0.86)
 	sun.light_energy = 1.25
 	sun.shadow_enabled = q >= 1 and Settings.sombras
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	# Baixo/Médio (celular): sombra numa faixa só. Com 2 faixas cada objeto que projeta
+	# sombra era desenhado de novo em cada uma (no Bairro Hanami a sombra era ~44% das
+	# primitivas do quadro).
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if q <= 1 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_max_distance = [0.0, 45.0, 70.0, 110.0][q]
 	sun.shadow_blur = 1.5
 	sun.shadow_normal_bias = 2.5
