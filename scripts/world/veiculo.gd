@@ -69,7 +69,7 @@ func _ready() -> void:
 		var info: Array = m.get_meta("rodas")
 		_raios.append(float(info[i].raio))
 	for mi in m.find_children("*", "MeshInstance3D", true, false):
-		(mi as MeshInstance3D).visibility_range_end = 260.0
+		(mi as MeshInstance3D).visibility_range_end = 180.0
 	_som = AudioStreamPlayer3D.new()
 	_som.stream = Sfx.stream("motor")
 	_som.bus = "SFX" if AudioServer.get_bus_index("SFX") >= 0 else "Master"
