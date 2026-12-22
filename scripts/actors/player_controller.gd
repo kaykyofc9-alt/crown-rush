@@ -210,14 +210,15 @@ func _process(delta: float) -> void:
 	# Sensibilidade (geral e na mira) + curva de aceleração.
 	var sens := Settings.sensitivity * (Settings.sens_mira(rig.zoom) if actor.aiming else (Settings.sens_livre if actor.state != Actor.State.GROUND else 1.0))
 	if actor.aiming:
-		sens /= maxf(rig.zoom, 1.0) * 0.6 + 0.4
+		# proporcional ao campo de visão da mira: o mesmo arrasto move a mira o mesmo tanto na tela
+		sens *= rig.escala_sens_mira()
 	var dx := curva(look.x) * LOOK_DEG_PER_PIXEL * sens
 	var dy := curva(look.y) * LOOK_DEG_PER_PIXEL * sens * 0.85
 	# giroscópio: inclinar o aparelho gira a câmera (valores já vêm na orientação da tela)
 	var giro_on := touch_mode and Settings.giroscopio and (Settings.giro_quando == 0 or actor.aiming)
 	if giro_on:
 		var g := Input.get_gyroscope()
-		var gs := Settings.sens_giro * (Settings.sens_mira(rig.zoom) / maxf(rig.zoom, 1.0) if actor.aiming else 1.0)
+		var gs := Settings.sens_giro * (Settings.sens_mira(rig.zoom) * rig.escala_sens_mira() if actor.aiming else 1.0)
 		dx += rad_to_deg(-g.y * delta) * gs
 		dy += rad_to_deg(-g.x * delta) * gs
 	var held := actor.inventory.held()

@@ -26,5 +26,5 @@ spread_per_shot = 0.0
 spread_max_bloom = 0.0
 recoil_pitch = 4.0
 recoil_yaw = 0.5
-zoom = 4.0
+zoom = 8.0
 scope_overlay = true

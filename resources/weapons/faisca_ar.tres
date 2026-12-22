@@ -24,4 +24,4 @@ spread_per_shot = 0.35
 spread_max_bloom = 3.0
 recoil_pitch = 0.6
 recoil_yaw = 0.2
-zoom = 1.5
+zoom = 2.0

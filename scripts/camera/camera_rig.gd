@@ -22,6 +22,21 @@ var _pivot_y := 0.0
 var _ship_mode := true
 ## Tremida (picareta, explosões): some sozinha.
 var shake := 0.0
+## Balanço de respiração na luneta (radianos), aplicado só na câmera: o tiro segue a câmera,
+## então a mira balança de verdade (cresce com o zoom).
+var _resp := Vector2.ZERO
+var _resp_t := 0.0
+
+## FOV de uma mira com ampliação "mag": 2·atan(tan(FOV_base/2)/mag). Ponto vermelho
+## (mag <= 1,05) usa o FOV de ADS por cima do ombro.
+func fov_mira(mag: float) -> float:
+	if mag <= 1.05:
+		return cfg.aim_fov
+	return rad_to_deg(2.0 * atan(tan(deg_to_rad(cfg.fov) * 0.5) / mag))
+
+## Quanto o olhar deve desacelerar mirando (proporcional ao campo de visão).
+func escala_sens_mira() -> float:
+	return tan(deg_to_rad(fov_mira(zoom)) * 0.5) / tan(deg_to_rad(cfg.fov) * 0.5)
 
 func setup(p_cfg: CameraConfig) -> void:
 	cfg = p_cfg
@@ -103,7 +118,7 @@ func _process(delta: float) -> void:
 		if target.aiming:
 			want_len = cfg.aim_arm_length
 			want_x = cfg.aim_shoulder_offset * shoulder
-			want_fov = cfg.aim_fov / maxf(zoom, 1.0)
+			want_fov = fov_mira(zoom)
 			if scoped:
 				want_len = 0.0
 				want_x = 0.0
@@ -111,8 +126,17 @@ func _process(delta: float) -> void:
 			want_fov = cfg.fov_sprint
 		target.visual.visible = not (scoped and target.aiming)
 	global_position = pivot
-	rotation = Vector3(0, yaw, 0)
-	_pitch_node.rotation.x = pitch
+	# respiração: só com luneta; amplitude angular cai com o zoom para o movimento na tela
+	# ficar parecido (~1/3 do raio da mira em 8x), lento como um peito respirando
+	var na_luneta := scoped and is_instance_valid(target) and target.aiming and target.alive
+	_resp_t += delta
+	var amp := 0.0
+	if na_luneta:
+		amp = deg_to_rad(0.35) * (1.0 if target.velocity.length() < 0.5 else 2.2) * (0.6 if target.stance != Actor.Stance.STAND else 1.0)
+	var alvo_r := Vector2(sin(_resp_t * 0.9) + sin(_resp_t * 2.3) * 0.25, sin(_resp_t * 1.3 + 1.0) * 0.6) * amp
+	_resp = _resp.lerp(alvo_r, clampf(delta * 4.0, 0.0, 1.0))
+	rotation = Vector3(0, yaw + _resp.x, 0)
+	_pitch_node.rotation.x = pitch + _resp.y
 	var k := clampf(delta * cfg.arm_lerp, 0.0, 1.0)
 	_arm_len = lerpf(_arm_len, want_len, k)
 	_shoulder_x = lerpf(_shoulder_x, want_x, k)

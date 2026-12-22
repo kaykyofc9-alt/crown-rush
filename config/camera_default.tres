@@ -5,4 +5,4 @@
 [resource]
 script = ExtResource("1")
 arm_length = 2.6
-fov = 65.0
+fov = 75.0

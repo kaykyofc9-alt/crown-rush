@@ -90,7 +90,9 @@ func setup(p_movement: MovementConfig, p_rules: MatchConfig, p_arena: Node, p_na
 	if is_player:
 		hoodie = Catalogo.cor_item(Perfil.equipado_em("skins"))
 	hoodie_color = hoodie
-	visual.build(hoodie, Color(0.2, 0.42, 0.95), "ghost" if is_player else "ghost_bot")
+	# jogador: personagem escolhido; bots: metade de cada (fixo por bot)
+	var quem := Perfil.personagem if is_player else ("feminina" if absi(hash(name)) % 2 == 1 else "ghost")
+	visual.build(hoodie, Color(0.2, 0.42, 0.95), quem if is_player else quem + "_bot")
 	visual.set_weapon(inventory.held().data)
 	Toon.set_range(visual, 140.0)
 
@@ -1098,7 +1100,13 @@ func current_spread() -> float:
 	if w == null or primeiro_tiro_pronto():
 		return 0.0
 	var hs := Vector2(velocity.x, velocity.z).length()
-	return w.current_spread(aiming, clampf(hs / movement.run_speed, 0.0, 1.0), not is_on_floor(), _sprinting)
+	var sp := w.current_spread(aiming, clampf(hs / movement.run_speed, 0.0, 1.0), not is_on_floor(), _sprinting)
+	# agachado e deitado firmam a arma
+	if stance == Stance.CROUCH:
+		sp *= 0.78
+	elif stance == Stance.PRONE:
+		sp *= 0.62
+	return sp
 
 ## Tempo mirando parado sem atirar (precisão do primeiro disparo).
 var _mira_parada := 0.0

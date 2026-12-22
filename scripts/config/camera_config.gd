@@ -12,9 +12,9 @@ extends Resource
 ## sai do centro e a mira fica livre ao lado da cabeça).
 @export var aim_shoulder_offset := 0.62
 @export var aim_drop := 0.14
-@export var fov := 65.0
-@export var fov_sprint := 70.0
-@export var aim_fov := 52.0
+@export var fov := 75.0
+@export var fov_sprint := 80.0
+@export var aim_fov := 55.0
 @export var collision_margin := 0.15
 @export var pitch_min := -70.0
 @export var pitch_max := 70.0

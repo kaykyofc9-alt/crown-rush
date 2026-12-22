@@ -219,10 +219,17 @@ func _draw() -> void:
 		var rad := clampf(tan(spread) / tan(fov * 0.5) * s.y * 0.5, 4.0 * k, 120.0 * k) + _fire_kick * 4.0 * k
 		# picareta mirando algo destrutível ao alcance: mira amarela
 		var cor_mira := Color(1.0, 0.82, 0.2) if not _alvo_info.is_empty() else Color.WHITE
-		# círculo branco fino: abre ao andar/atirar, fecha parado (dispersão real)
-		var rc := maxf(rad, 9.0 * k)
-		draw_arc(c, rc, 0, TAU, 48, Color(0, 0, 0, 0.45), 3.6 * k, true)
-		draw_arc(c, rc, 0, TAU, 48, cor_mira, 1.7 * k, true)
+		var mirando_arma := p.aiming and p.inventory.held() != null and not p.inventory.held().is_melee()
+		if mirando_arma:
+			_draw_mira_arma(c, k, arena.rig.zoom, rad)
+		else:
+			# 4 traços + ponto: a abertura mostra a dispersão real (parado/andando/correndo/
+			# pulando/agachado/atirando)
+			var gap := maxf(rad, 7.0 * k)
+			var tl := 7.0 * k
+			for d: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+				draw_line(c + d * gap, c + d * (gap + tl), Color(0, 0, 0, 0.5), 3.8 * k)
+				draw_line(c + d * (gap + 0.6 * k), c + d * (gap + tl - 0.6 * k), cor_mira, 1.9 * k)
 		if not _alvo_info.is_empty():
 			var vida: float = maxf(float(_alvo_info.vida), 0.0)
 			var tot: float = float(_alvo_info.total)
@@ -233,8 +240,9 @@ func _draw() -> void:
 			draw_rect(br.grow(1.5 * k), Color(0, 0, 0, 0.55))
 			draw_rect(Rect2(br.position, Vector2(bw * clampf(vida / maxf(tot, 1.0), 0.0, 1.0), br.size.y)), Color(1.0, 0.82, 0.2))
 		# ponto central branco (contorno escuro p/ ler em qualquer fundo)
-		draw_circle(c, 2.9 * k, Color(0, 0, 0, 0.55))
-		draw_circle(c, 1.9 * k, cor_mira)
+		if not mirando_arma:
+			draw_circle(c, 2.6 * k, Color(0, 0, 0, 0.55))
+			draw_circle(c, 1.6 * k, cor_mira)
 		if _hit_t > 0.0:
 			var hc := Color(1, 0.2, 0.2) if _hit_head else Color.WHITE
 			if _hit_kill:
@@ -423,12 +431,30 @@ var teste_luneta := false   # só para o teste de fotos
 
 ## Luneta de sniper: lente com borda escura e sombra interna, retícula duplex com
 ## mil-dots, marcas de queda da bala, ponto iluminado vermelho e reflexo na lente.
+## Mira da arma por cima do ombro (sem luneta): ponto vermelho (1x) ou holográfica 2x.
+## O ponto não abre com a dispersão; um anel fino e discreto mostra o cone real.
+func _draw_mira_arma(c: Vector2, k: float, mag: float, rad: float) -> void:
+	var verm := Color(1.0, 0.16, 0.12)
+	if mag < 1.5:
+		draw_circle(c, 4.2 * k, Color(1.0, 0.2, 0.15, 0.18))
+		draw_circle(c, 2.4 * k, verm)
+		draw_circle(c, 1.0 * k, Color(1, 0.75, 0.7))
+	else:
+		# holográfica: anel + chevron com ponta no centro + marcas de distância
+		draw_arc(c, 17.0 * k, 0, TAU, 48, Color(1.0, 0.2, 0.15, 0.85), 1.5 * k, true)
+		draw_line(c, c + Vector2(-6.5, 6.5) * k, verm, 1.8 * k, true)
+		draw_line(c, c + Vector2(6.5, 6.5) * k, verm, 1.8 * k, true)
+		for n in 2:
+			var y := (10.0 + n * 5.0) * k
+			draw_line(c + Vector2(-2.0 * k, y), c + Vector2(2.0 * k, y), verm, 1.3 * k)
+		_text(c + Vector2(28.0 * k, -16.0 * k), "%dx" % roundi(mag), int(12 * k), Color(1, 1, 1, 0.45), true)
+	if rad > 9.0 * k:
+		draw_arc(c, rad, 0, TAU, 40, Color(1, 1, 1, 0.18), 1.0 * k, true)
+
 func _draw_luneta(s: Vector2, c: Vector2, k: float) -> void:
-	var t := Time.get_ticks_msec() / 1000.0
 	var r := s.y * lerpf(0.40, 0.47, _scope_in)
-	# respiração: a imagem da lente balança de leve (a retícula acompanha)
-	var sway := Vector2(sin(t * 0.9), sin(t * 1.3 + 1.0) * 0.6) * 2.2 * k
-	var o := c + sway
+	# a respiração mexe a câmera (CameraRig), então a retícula fica no centro e o mundo balança
+	var o := c
 	# preto fora da lente
 	draw_rect(Rect2(0, 0, o.x - r + 1.0, s.y), Color.BLACK)
 	draw_rect(Rect2(o.x + r - 1.0, 0, s.x - o.x - r + 1.0, s.y), Color.BLACK)
