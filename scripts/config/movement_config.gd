@@ -12,7 +12,7 @@ extends Resource
 @export var heal_mult := 0.5
 
 @export_group("Deslizar (botão próprio, correndo)")
-@export var slide_time := 1.15
+@export var slide_time := 1.6
 ## Multiplica a velocidade de corrida rápida no início do deslize.
 @export var slide_boost := 1.12
 ## Velocidade no fim do deslize (m/s).

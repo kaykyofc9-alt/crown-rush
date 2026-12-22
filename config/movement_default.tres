@@ -7,5 +7,5 @@ script = ExtResource("1")
 run_speed = 4.2
 sprint_speed = 6.6
 gravity = 30.0
-jump_speed = 8.0
-jump_hold_time = 0.12
+jump_speed = 8.9
+jump_hold_time = 0.15
