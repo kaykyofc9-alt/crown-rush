@@ -104,6 +104,11 @@ func _physics_process(delta: float) -> void:
 		_atualizar_piso(delta)
 		_passos(delta)
 	if not alive:
+		# corpo parado no chão depois da animação de morte: para de simular e animar
+		_morto_t += delta
+		if _morto_t > 3.5 and is_on_floor():
+			set_physics_process(false)
+			return
 		velocity.x = 0.0
 		velocity.z = 0.0
 		velocity.y -= movement.gravity * delta
@@ -113,7 +118,7 @@ func _physics_process(delta: float) -> void:
 		return
 	# LOD de simulação: bots longe da câmera (e fora de combate) andam a 30 Hz, com passo dobrado.
 	_tick_parity = not _tick_parity
-	if not is_player and state == State.GROUND and _pose_step() == 0.0 and _hurt_timer <= 0.0:
+	if not is_player and state == State.GROUND and _hurt_timer <= 0.0 and _longe_da_camera(70.0):
 		if _tick_parity:
 			_skipped_delta += delta
 			return
@@ -152,7 +157,15 @@ func _physics_process(delta: float) -> void:
 	input.clear_pulses()
 
 var _pose_acc := 0.0
+var _morto_t := 0.0
 var _tick_parity := false
+
+## Bot além de "dist" metros da câmera (simulação a 30 Hz: longe, o passo dobrado não aparece).
+func _longe_da_camera(dist: float) -> bool:
+	var rig = arena.get("rig")
+	if rig == null:
+		return false
+	return global_position.distance_squared_to(rig.camera.global_position) > dist * dist
 var _slide_k := 1.0
 ## move_and_slide integra com o delta da física; quando o passo foi dobrado, escala a velocidade.
 func _slide() -> void:

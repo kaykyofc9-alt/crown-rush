@@ -59,7 +59,9 @@ func _plano() -> Vector3:
 		var ok := y0 > 4.0 and y0 < 40.0
 		if ok and absf(y0 - m.island.height_at(c.x, c.z)) > 0.4:
 			ok = false   # algo em cima (telhado, árvore): quer terreno aberto
-		for d in [Vector3(8, 0, 0), Vector3(-8, 0, 0), Vector3(0, 0, 8), Vector3(0, 0, -8)]:
+		# inclui o canto da construção (-8, -8) e onde a parede nasce, à frente dele
+		for d in [Vector3(8, 0, 0), Vector3(-8, 0, 0), Vector3(0, 0, 8), Vector3(0, 0, -8),
+				Vector3(-8, 0, -8), Vector3(-8, 0, -11), Vector3(-11, 0, -8), Vector3(8, 0, 8)]:
 			if absf(_chao(c.x + d.x, c.z + d.z) - y0) > 0.3:
 				ok = false
 				break
