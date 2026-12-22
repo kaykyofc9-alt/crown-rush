@@ -95,10 +95,30 @@ func _init() -> void:
 	var we := PackedFloat32Array()
 	bo.resize(vs.size() * 4)
 	we.resize(vs.size() * 4)
+	var i_cabeca := gsk.find_bone("Head")
+	var i_pescoco := gsk.find_bone("Neck")
+	print("cabeça %d pescoço %d" % [i_cabeca, i_pescoco])
+	var pesos: Array = []
 	for i in vs.size():
 		var q := Vector3(vs[i].x * esc.x, vs[i].y * esc.y, (vs[i].z - n_cz) * esc.z + g_cz)
 		q.y += (g_braco - n_braco) * smoothstep(ombro_x * 0.7, ombro_x * 1.3, absf(q.x))
 		var w := _pesos_perto(q)
+		# cabelo (topo da cabeça e rabo de cavalo atrás do pescoço): 100% cabeça; com os
+		# pesos do pescoço/costas ele esticava e espetava quando a cabeça virava
+		var hy := gpos[i_cabeca].y
+		var ny := gpos[i_pescoco].y
+		var atras := q.z < gpos[i_cabeca].z - 0.06 and absf(q.x) < 0.17 and q.y > ny - 0.16
+		if q.y > lerpf(ny, hy, 0.55) or atras:
+			w = {i_cabeca: 1.0}
+		elif q.y > ny - 0.02 and absf(q.x) < 0.12:
+			var t := smoothstep(ny - 0.02, lerpf(ny, hy, 0.55), q.y)
+			if t > 0.0:
+				w = {i_cabeca: t, i_pescoco: 1.0 - t}
+		pesos.append(w)
+	# suavização: média com os vizinhos da malha soldada (tira degraus que esticam a pele)
+	pesos = _suavizar(vs, a[Mesh.ARRAY_INDEX], pesos, 3)
+	for i in vs.size():
+		var w: Dictionary = pesos[i]
 		var lista := w.keys()
 		lista.sort_custom(func(x: int, y: int) -> bool: return w[x] > w[y])
 		var tot := 0.0
@@ -210,6 +230,9 @@ func _pesos_perto(q: Vector3) -> Dictionary:
 					var cel: Vector3i = c + Vector3i(x, y, z)
 					if grade.has(cel):
 						for i: int in grade[cel]:
+							# mesmo lado do corpo (a coxa não puxa a outra perna)
+							if absf(q.x) > 0.035 and g_vs[i].x * q.x < 0.0 and absf(g_vs[i].x) > 0.035:
+								continue
 							melhores.append([q.distance_squared_to(g_vs[i]), i])
 		if melhores.size() >= 4:
 			break
@@ -225,6 +248,69 @@ func _pesos_perto(q: Vector3) -> Dictionary:
 			if v > 0.0:
 				w[b] = float(w.get(b, 0.0)) + v
 	return w
+
+## Média ponderada dos pesos com os vizinhos (vértices soldados por posição).
+func _suavizar(vs: PackedVector3Array, idx: PackedInt32Array, pesos: Array, passes: int) -> Array:
+	var grupo := {}            # chave de posição -> índice de grupo
+	var de := PackedInt32Array()
+	de.resize(vs.size())
+	var n := 0
+	for i in vs.size():
+		var ch := _chave(vs[i])
+		if not grupo.has(ch):
+			grupo[ch] = n
+			n += 1
+		de[i] = grupo[ch]
+	var viz: Array = []
+	viz.resize(n)
+	for g in n:
+		viz[g] = {}
+	for t in range(0, idx.size(), 3):
+		for j in 3:
+			var a := de[idx[t + j]]
+			var b := de[idx[t + (j + 1) % 3]]
+			if a != b:
+				(viz[a] as Dictionary)[b] = true
+				(viz[b] as Dictionary)[a] = true
+	var gw: Array = []
+	gw.resize(n)
+	for i in vs.size():
+		if gw[de[i]] == null:
+			gw[de[i]] = _norm(pesos[i])
+	for p in passes:
+		var novo: Array = []
+		novo.resize(n)
+		for g in n:
+			var acc := {}
+			var proprio: Dictionary = gw[g]
+			for b in proprio:
+				acc[b] = float(proprio[b])
+			var vz: Dictionary = viz[g]
+			if vz.size() > 0:
+				var f := 1.0 / vz.size()
+				for o in vz:
+					var ow: Dictionary = gw[o]
+					for b in ow:
+						acc[b] = float(acc.get(b, 0.0)) + float(ow[b]) * f
+			novo[g] = _norm(acc)
+		gw = novo
+	var out: Array = []
+	for i in vs.size():
+		out.append(gw[de[i]])
+	return out
+
+static func _norm(w: Dictionary) -> Dictionary:
+	var tot := 0.0
+	for b in w:
+		tot += float(w[b])
+	var r := {}
+	if tot <= 0.0:
+		return w
+	for b in w:
+		var v := float(w[b]) / tot
+		if v > 0.004:
+			r[b] = v
+	return r
 
 func _achar(n: Node, classe: String) -> Node:
 	if n.is_class(classe):
