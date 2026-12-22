@@ -15,6 +15,10 @@ const CONFIG := {
 	"vel_max": 24.0, "vel_re": 7.0, "acel": 9.5, "freio": 22.0, "arrasto": 0.9,
 	"entre_eixos": 2.3, "ester_max": 0.55, "ester_vel": 3.2, "aderencia": 7.0,
 	"vida": 900.0, "gravidade": 22.0, "susp": 0.14,
+	# rampas: gravidade ao longo da encosta (sobe mais devagar, desce mais rápido) e
+	# perda de tração em encosta íngreme (normal.y: tração cheia acima de 0,8 = 37°,
+	# nenhuma abaixo de 0,64 = 50°: não escala paredão)
+	"g_rampa": 9.8, "tracao_cheia": 0.8, "tracao_zero": 0.64,
 }
 const ASSENTO := Vector3(-0.34, 0.1, 0.25)   # motorista (lado esquerdo)
 const SAIDA := Vector3(-1.6, 0.0, 0.3)
@@ -47,6 +51,10 @@ var _atropelo := {}            # Actor -> tempo da última pancada
 var _t := 0.0
 var _batida_t := 0.0
 var _gaiola: StaticBody3D
+var _caixa: CollisionShape3D
+var _parado := 0.0
+var _normal := Vector3.UP      # normal do chão sob as rodas (plano dos 4 apoios)
+var _incl := Basis()           # inclinação da colisão (espaço do veículo), acompanha o chão
 
 func _ready() -> void:
 	collision_layer = Actor.LAYER_WORLD
@@ -59,6 +67,7 @@ func _ready() -> void:
 	cs.shape = caixa
 	cs.position = Vector3(0, 0.715, 0)
 	add_child(cs)
+	_caixa = cs
 	# Gaiola e para-brisa (1,05–1,62 m): só personagens colidem (camada própria), para
 	# ninguém atravessar a parte de cima do buggy. Tiros continuam acertando o motorista.
 	_gaiola = StaticBody3D.new()
@@ -178,7 +187,20 @@ func _physics_process(dt: float) -> void:
 		_acel_in = 0.0
 		_ester_in = 0.0
 		_freio_mao = true
+		# estacionado e parado: confere o chão só 4 vezes por segundo (muitos carros no mapa)
+		if _no_chao and absf(velocidade) < 0.05 and velocity.length_squared() < 0.04:
+			_parado += dt
+			if _parado > 1.0 and int(_t * 4.0) == int((_t - dt) * 4.0):
+				return
+		else:
+			_parado = 0.0
+	else:
+		_parado = 0.0
 	var c: Dictionary = CONFIG
+	# ---- chão (4 raios): plano das rodas e inclinação
+	var apoios := _sondar_rodas()
+	_normal = _normal_apoios(apoios) if _no_chao else _normal.lerp(Vector3.UP, clampf(dt * 2.0, 0.0, 1.0)).normalized()
+	var tracao := smoothstep(c.tracao_zero, c.tracao_cheia, _normal.y) if _no_chao else 0.0
 	# ---- motor / freio
 	if destruido:
 		_acel_in = 0.0
@@ -187,23 +209,27 @@ func _physics_process(dt: float) -> void:
 		if velocidade < -0.3:
 			velocidade = move_toward(velocidade, 0.0, c.freio * dt)
 		else:
-			velocidade += c.acel * quer * dt * (1.0 - 0.55 * velocidade / c.vel_max)
+			velocidade += c.acel * tracao * quer * dt * (1.0 - 0.55 * velocidade / c.vel_max)
 	elif quer < -0.05:
 		if velocidade > 0.3:
 			velocidade = move_toward(velocidade, 0.0, c.freio * dt)
 		else:
-			velocidade = maxf(velocidade + c.acel * 0.6 * quer * dt, -c.vel_re)
+			velocidade = maxf(velocidade + c.acel * tracao * 0.6 * quer * dt, -c.vel_re * 1.6)
 	velocidade = move_toward(velocidade, 0.0, (c.arrasto + 0.012 * velocidade * velocidade) * dt)
 	if _freio_mao:
 		velocidade = move_toward(velocidade, 0.0, c.freio * 0.8 * dt)
-	velocidade = clampf(velocidade, -c.vel_re, c.vel_max)
+	# encosta: a gravidade puxa o carro morro abaixo (freio de mão segura em rampa leve)
+	var frente_rampa := (-global_basis.z).slide(_normal).normalized()
+	if _no_chao:
+		var g_rampa: float = c.g_rampa * frente_rampa.y
+		if not (_freio_mao and absf(velocidade) < 0.5 and _normal.y > c.tracao_cheia):
+			velocidade -= g_rampa * dt
+	velocidade = clampf(velocidade, -c.vel_re * (1.0 if quer < -0.05 and frente_rampa.y >= -0.05 else 3.0), c.vel_max * (1.0 if frente_rampa.y >= -0.05 else 1.35))
 	# ---- direção: esterço menor em alta velocidade (não capota de leve)
 	var lim: float = c.ester_max / (1.0 + absf(velocidade) * 0.12)
 	ester = move_toward(ester, -_ester_in * lim, c.ester_vel * dt)
 	if _no_chao:
 		rotation.y += velocidade / c.entre_eixos * tan(ester) * dt
-	# ---- chão (4 raios) e inclinação
-	var apoios := _sondar_rodas()
 	var frente := -global_basis.z
 	var alvo := frente * velocidade
 	var vh := Vector3(velocity.x, 0, velocity.z)
@@ -211,15 +237,26 @@ func _physics_process(dt: float) -> void:
 	vh = vh.lerp(alvo, clampf(dt * (c.aderencia if _no_chao else 0.3) * (0.35 if _freio_mao else 1.0), 0.0, 1.0))
 	var chao_y: float = apoios[4]
 	if _no_chao:
-		_vy = 0.0
+		# anda AO LONGO do chão (sobe/desce a encosta em vez de bater nela ou sair voando)
+		_vy = -(_normal.x * vh.x + _normal.z * vh.z) / maxf(_normal.y, 0.3)
 	else:
 		_vy -= c.gravidade * dt
 	velocity = Vector3(vh.x, _vy, vh.z)
+	# colisão inclinada junto com o chão: a quina da caixa não bate na encosta
+	var alvo_incl := Basis(Quaternion(Vector3.UP, global_basis.inverse() * _normal)) if _no_chao else Basis()
+	_incl = _incl.slerp(alvo_incl, clampf(dt * 12.0, 0.0, 1.0)).orthonormalized()
+	_caixa.transform = Transform3D(_incl, _incl * Vector3(0, 0.715, 0))
+	_gaiola.transform = Transform3D(_incl, Vector3.ZERO)
 	var antes := vh.length()
+	var estava := _no_chao
 	move_and_slide()
-	# assenta no chão
-	if chao_y > -INF and global_position.y <= chao_y + 0.05:
-		global_position.y = lerpf(global_position.y, chao_y, clampf(dt * 18.0, 0.0, 1.0)) if global_position.y > chao_y else chao_y
+	# assenta no chão (segue o relevo para baixo também; numa crista em alta velocidade,
+	# com o carro subindo, ele decola)
+	if chao_y > -INF:
+		chao_y = _sondar_rodas()[4]
+	var cola := 0.05 + (0.3 if estava and _vy <= 1.0 else 0.0)
+	if chao_y > -INF and global_position.y <= chao_y + cola:
+		global_position.y = lerpf(global_position.y, chao_y, clampf(dt * 24.0, 0.0, 1.0)) if global_position.y > chao_y else chao_y
 		_no_chao = true
 	else:
 		_no_chao = chao_y > -INF and global_position.y < chao_y + 0.12
@@ -231,7 +268,10 @@ func _physics_process(dt: float) -> void:
 			_bater(perda)
 		velocidade = signf(velocidade) * minf(absf(velocidade), depois + 0.5)
 	_atropelar()
-	_animar(dt, apoios)
+	# vitrine/janela no caminho: o carro passa quebrando (o vidro não segura o carro)
+	if absf(velocidade) > 2.0:
+		Vidracas.quebrar_raio(get_world_3d(), global_position + global_basis.y * 0.9 - global_basis.z * signf(velocidade) * 1.6, 1.3)
+	_animar(dt, _sondar_rodas())
 	_som_motor(dt)
 
 ## Raios das 4 rodas -> [p0..p3 (Vector3 ou null), altura média do chão].
@@ -253,6 +293,24 @@ func _sondar_rodas() -> Array:
 	out.append(soma / n if n > 0 else -INF)
 	return out
 
+## Normal do plano dos apoios das rodas (vale com 3 ou 4 rodas no chão), sempre para cima.
+func _normal_apoios(apoios: Array) -> Vector3:
+	var ps: Array[Vector3] = []
+	for i in 4:
+		if apoios[i] != null:
+			ps.append(apoios[i])
+	if ps.size() < 3:
+		return Vector3.UP
+	var n := Vector3.ZERO
+	if ps.size() == 4:
+		n = (ps[3] - ps[0]).cross(ps[2] - ps[1])
+	else:
+		n = (ps[1] - ps[0]).cross(ps[2] - ps[0])
+	if not n.is_finite() or n.length() < 0.001:
+		return Vector3.UP
+	n = n.normalized()
+	return -n if n.y < 0.0 else n
+
 func _animar(dt: float, apoios: Array) -> void:
 	# plano das rodas: inclinação de frente (pitch) e lateral (roll)
 	var ps: Array[Vector3] = []
@@ -267,6 +325,10 @@ func _animar(dt: float, apoios: Array) -> void:
 	if not cima.is_finite() or cima.length() < 0.01:
 		cima = Vector3.UP
 	cima = cima.normalized()
+	# a ordem das rodas no modelo pode inverter o produto vetorial: a normal é sempre para
+	# cima (antes ela saía para baixo e virava UP fixo: o carro nunca inclinava no morro)
+	if cima.y < 0.0:
+		cima = -cima
 	if cima.y < 0.3:
 		cima = Vector3.UP if cima.y < 0.0 else cima.lerp(Vector3.UP, 0.5).normalized()
 	var yaw_b := global_basis

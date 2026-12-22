@@ -19,6 +19,12 @@ const LAYER_ACTORS := 2
 ## Parte de cima dos veículos (gaiola, para-brisa): bloqueia só personagens, não tiros.
 const LAYER_VEICULO := 4
 const MASCARA_CORPO := LAYER_WORLD | LAYER_VEICULO
+## Vidraças das janelas: o corpo e as balas batem (e quebram), a visão dos bots atravessa.
+const LAYER_VIDRO := 16
+## Máscara do corpo em movimento (paredes, veículos e vidraças).
+const MASCARA_MOVER := MASCARA_CORPO | LAYER_VIDRO
+## O que uma bala acerta.
+const MASCARA_BALA := LAYER_WORLD | LAYER_ACTORS | LAYER_VIDRO
 
 var movement: MovementConfig
 var rules: MatchConfig
@@ -78,7 +84,7 @@ func setup(p_movement: MovementConfig, p_rules: MatchConfig, p_arena: Node, p_na
 	inventory = Inventory.new(melee)
 	_rng.randomize()
 	collision_layer = LAYER_ACTORS
-	collision_mask = MASCARA_CORPO
+	collision_mask = MASCARA_MOVER
 	floor_max_angle = deg_to_rad(movement.max_slope_deg)
 	floor_snap_length = 0.35
 	_capsule = CapsuleShape3D.new()
@@ -404,7 +410,7 @@ func arremessar(v: Vector3, de: PhysicsBody3D = null, tempo := 0.9) -> void:
 		_vault_escalada = false
 		visual.vault = -1.0
 		visual.vault_escalada = false
-		collision_mask = MASCARA_CORPO
+		collision_mask = MASCARA_MOVER
 	_slide_t = 0.0
 	_jump_hold = 0.0
 	velocity = v
@@ -538,6 +544,20 @@ func _ground_move(delta: float) -> void:
 			_jump_hold = 0.0
 	if not on_floor:
 		velocity.y = maxf(velocity.y - movement.gravity * delta, -movement.max_fall_speed)
+	# Degrau: para a base redonda da cápsula passar da quina, a subida avança um pouco além
+	# do passo do quadro. Esse adiantamento é devolvido nos quadros seguintes (o corpo espera
+	# o passo normal "alcançá-lo"), senão a escada inteira era subida bem mais rápido que o chão.
+	# O visual fica atrás do corpo exatamente o quanto falta devolver: anda em ritmo constante.
+	var k_slide := _slide_k
+	_degrau_adiant_ant = _degrau_adiant
+	if _degrau_adiant != Vector3.ZERO:
+		var passo := Vector2(velocity.x, velocity.z).length() * delta
+		if passo < 0.002 or not on_floor:
+			_degrau_adiant = _degrau_adiant.move_toward(Vector3.ZERO, 2.5 * delta)
+		else:
+			var pago := minf(_degrau_adiant.length(), passo)
+			_degrau_adiant = _degrau_adiant.move_toward(Vector3.ZERO, pago)
+			_slide_k *= maxf(1.0 - pago / passo, 0.02)
 	var antes := global_position
 	var queria := Vector3(velocity.x, 0.0, velocity.z)
 	_slide()
@@ -548,7 +568,16 @@ func _ground_move(delta: float) -> void:
 	# lembra a última parede encostada (um meio-fio na quina com ela não pode travar)
 	_parede_t -= delta
 	for i in get_slide_collision_count():
-		var nrm := get_slide_collision(i).get_normal()
+		var sc := get_slide_collision(i)
+		var nrm := sc.get_normal()
+		if sc.get_collider() is Vidracas:
+			# atravessou a vidraça: quebra (e segue no mesmo ritmo no próximo passo)
+			if queria.length() > 1.0:
+				(sc.get_collider() as Vidracas).quebrar(sc.get_collider_shape_index(), sc.get_position(), queria.normalized())
+				# o vidro não segura o corpo: segue com o mesmo impulso (no ar também)
+				velocity.x = queria.x
+				velocity.z = queria.z
+			continue
 		if absf(nrm.y) <= 0.3:
 			_parede_n = Vector3(nrm.x, 0.0, nrm.z).normalized()
 			_parede_t = 0.12
@@ -559,6 +588,7 @@ func _ground_move(delta: float) -> void:
 			# subiu o degrau: segue no mesmo ritmo (a batida na quina zerava a velocidade)
 			velocity.x = queria.x
 			velocity.z = queria.z
+	_slide_k = k_slide
 
 	# Dano de queda.
 	var now_floor := is_on_floor()
@@ -649,6 +679,12 @@ func _deslizar(delta: float, on_floor: bool) -> void:
 ## Sobe degraus e ressaltos baixos: se o movimento horizontal foi barrado, tenta o mesmo
 ## passo mais alto (até step_height) e desce até o piso. Sem isso a cápsula trava em
 ## quinas de escada, soleiras e meio-fios.
+func degrau_adiant_interp() -> Vector3:
+	if _degrau_adiant == Vector3.ZERO and _degrau_adiant_ant == Vector3.ZERO:
+		return Vector3.ZERO
+	return _degrau_adiant_ant.lerp(_degrau_adiant, Engine.get_physics_interpolation_fraction())
+var _degrau_adiant := Vector3.ZERO   # avanço extra da última subida, ainda não devolvido
+var _degrau_adiant_ant := Vector3.ZERO   # o mesmo no passo de física anterior (interpolação)
 var _degrau_falhou_pos := Vector3.INF
 var _degrau_falhou_dir := Vector3.ZERO
 
@@ -687,7 +723,15 @@ func _subir_degrau(antes: Vector3, queria: Vector3) -> void:
 	for dir in dirs:
 		# avança o suficiente para a base arredondada da cápsula passar da quina
 		var tenta: Vector3 = dir * maxf(falta.length(), movement.capsule_radius * 0.7)
-		if not test_move(cima, tenta):
+		var cv := KinematicCollision3D.new()
+		var bateu := test_move(cima, tenta, cv)
+		if bateu and cv.get_collider() is Vidracas:
+			# vitrine sobre um peitoril baixo: subindo no peitoril, o corpo quebra o vidro
+			# (a forma desligada só sai da física no próximo passo: tenta de novo lá)
+			(cv.get_collider() as Vidracas).quebrar(cv.get_collider_shape_index(), cv.get_position(), dir)
+			_degrau_falhou_pos = Vector3.INF
+			return
+		if not bateu:
 			mov = tenta
 			break
 	if mov == Vector3.ZERO:
@@ -708,6 +752,10 @@ func _subir_degrau(antes: Vector3, queria: Vector3) -> void:
 	if sobe < 0.03 or sobe > alt + 0.01:
 		return
 	global_position = final.origin
+	# quanto passou de onde o passo do quadro levaria (devolvido nos próximos quadros)
+	var alem := Vector3(final.origin.x - antes.x, 0.0, final.origin.z - antes.z) - queria
+	if alem.dot(queria) > 0.0:
+		_degrau_adiant = (_degrau_adiant + alem).limit_length(0.8)
 	velocity.y = 0.0
 	_degrau_falhou_pos = Vector3.INF   # subiu: a memória só vale para tentativas que falharam
 	visual.degrau(sobe)
@@ -958,7 +1006,14 @@ func _tentar_pular_obstaculo(so_testar := false, cintura_auto := 0.0) -> bool:
 		return false
 	if so_testar:
 		return true
-	# começa
+	# começa: vidraça no vão da janela quebra na passagem (raios na altura da borda e do peito)
+	for hy in [topo + 0.3, topo + 0.8]:
+		var a0 := Vector3(pe.x, hy, pe.z)
+		var a1 := Vector3(fim.x, hy, fim.z)
+		for k in 2:
+			var hv := space.intersect_ray(PhysicsRayQueryParameters3D.create(a0, a1, LAYER_VIDRO))
+			if not Vidracas.tentar(hv, f):
+				break
 	_vault_t = 0.0
 	_vault_ini = pe
 	_vault_fim = fim
@@ -1024,7 +1079,7 @@ func _pular_obstaculo(delta: float) -> void:
 		_vault_escalada = false
 		visual.vault = -1.0
 		visual.vault_escalada = false
-		collision_mask = MASCARA_CORPO
+		collision_mask = MASCARA_MOVER
 		var volta := Stance.STAND if _cabe_em_pe() else Stance.CROUCH
 		stance = Stance.PRONE
 		_set_stance(volta)
@@ -1235,8 +1290,6 @@ func _tocar_passo(hv: float, desce: float) -> void:
 		Sfx.play(nome, vol, 0.05)
 	else:
 		Sfx.play_at(nome, global_position, minf(vol + 9.0, 3.0))
-		if stance == Stance.STAND and arena.has_method("on_passo_inimigo"):
-			arena.on_passo_inimigo(self)
 
 ## Tipo de chão sob os pés (para o som do passo).
 func _superficie() -> String:
@@ -1418,10 +1471,22 @@ func _fire(w: WeaponInstance) -> void:
 	var origin := input.aim_origin
 	var base_dir := input.aim_dir.normalized()
 	var muzzle := visual.muzzle_position()
+	# Cano atravessando a parede (encostado nela, ou pose de bot longe desatualizada): a bala
+	# nasce dentro do corpo do atirador. Se a parede está entre o peito e o cano, o tiro para nela.
+	var cano_preso := _cano_bloqueado(muzzle)
 	if arena.has_method("spawn_tiro"):
 		arena.spawn_tiro(self, w.data, muzzle, base_dir)
 	for p in w.data.pellets:
 		var dir := _spread_dir(base_dir, spread)
+		if not cano_preso.is_empty():
+			if Vidracas.tentar(cano_preso, dir):
+				cano_preso = {}
+				_hitscan(w.data, origin, dir, muzzle)
+				continue
+			arena.spawn_impact(cano_preso.position, cano_preso.normal)
+			if cano_preso.collider is DestructiblePiece and arena.has_method("atingir_estrutura"):
+				arena.atingir_estrutura(self, cano_preso.collider, w.data.damage, cano_preso.position)
+			continue
 		if w.data.projectile:
 			arena.spawn_projectile(self, w.data, muzzle, _converge(origin, dir, muzzle, w.data.effective_range * 2.0))
 		else:
@@ -1439,6 +1504,12 @@ func _fire(w: WeaponInstance) -> void:
 		if arena.has_method("on_tiro_inimigo"):
 			arena.on_tiro_inimigo(self)
 	inventory_changed.emit()
+
+## Raio do peito até o cano: o que estiver no meio (parede, vidro), ou {} se o cano está livre.
+func _cano_bloqueado(muzzle: Vector3) -> Dictionary:
+	var peito := global_position + Vector3.UP * minf(eye_position().y - global_position.y, 1.3)
+	var q := PhysicsRayQueryParameters3D.create(peito, muzzle, LAYER_WORLD | LAYER_VIDRO, [get_rid()])
+	return get_world_3d().direct_space_state.intersect_ray(q)
 
 func _sound_for(d: WeaponData) -> String:
 	match d.kind:
@@ -1469,7 +1540,7 @@ func _spread_dir(dir: Vector3, spread_deg: float) -> Vector3:
 ## Direção do cano até o ponto que a mira (câmera) acerta.
 func _converge(origin: Vector3, dir: Vector3, muzzle: Vector3, max_dist: float) -> Vector3:
 	var space := get_world_3d().direct_space_state
-	var q := PhysicsRayQueryParameters3D.create(origin, origin + dir * max_dist, LAYER_WORLD | LAYER_ACTORS, [get_rid()])
+	var q := PhysicsRayQueryParameters3D.create(origin, origin + dir * max_dist, MASCARA_BALA, [get_rid()])
 	var hit := space.intersect_ray(q)
 	var target: Vector3 = hit.position if hit else origin + dir * max_dist
 	return (target - muzzle).normalized()
@@ -1477,16 +1548,30 @@ func _converge(origin: Vector3, dir: Vector3, muzzle: Vector3, max_dist: float) 
 func _hitscan(d: WeaponData, origin: Vector3, dir: Vector3, muzzle: Vector3) -> void:
 	var space := get_world_3d().direct_space_state
 	var max_dist := d.effective_range * 2.0
-	var q := PhysicsRayQueryParameters3D.create(origin, origin + dir * max_dist, LAYER_WORLD | LAYER_ACTORS, [get_rid()])
+	var q := PhysicsRayQueryParameters3D.create(origin, origin + dir * max_dist, MASCARA_BALA, [get_rid()])
 	var hit := space.intersect_ray(q)
 	var end: Vector3 = hit.position if hit else origin + dir * max_dist
 	# Segundo raio a partir do cano: impede atirar "através" de paredes
 	# só porque a câmera está do lado de fora.
-	var q2 := PhysicsRayQueryParameters3D.create(muzzle, end + (end - muzzle).normalized() * 0.05, LAYER_WORLD | LAYER_ACTORS, [get_rid()])
+	var q2 := PhysicsRayQueryParameters3D.create(muzzle, end + (end - muzzle).normalized() * 0.05, MASCARA_BALA, [get_rid()])
 	var hit2 := space.intersect_ray(q2)
 	if hit2:
 		end = hit2.position
 		hit = hit2
+	# vidraça no caminho: quebra e a bala segue (até 3 vidros)
+	var ini := muzzle
+	for k in 3:
+		if not (hit and hit.collider is Vidracas):
+			break
+		var dd := (end - ini).normalized()
+		Vidracas.tentar(hit, dd)
+		ini = end + dd * 0.03
+		var fim := muzzle + dd * max_dist
+		hit = space.intersect_ray(PhysicsRayQueryParameters3D.create(ini, fim, MASCARA_BALA, [get_rid()]))
+		end = hit.position if hit else fim
+	_aplicar_bala(d, muzzle, end, hit)
+
+func _aplicar_bala(d: WeaponData, muzzle: Vector3, end: Vector3, hit: Dictionary) -> void:
 	arena.spawn_tracer(muzzle, end, d.color, d.kind)
 	if hit:
 		var target := hit.collider as Actor
@@ -1558,7 +1643,7 @@ func pickaxe_ray(alcance: float) -> Dictionary:
 	var space := get_world_3d().direct_space_state
 	var dir := input.aim_dir.normalized()
 	var olho := eye_position()
-	var mask := LAYER_ACTORS | LAYER_WORLD
+	var mask := LAYER_ACTORS | LAYER_WORLD | LAYER_VIDRO
 	if is_player:
 		var o := input.aim_origin
 		var ini := o + dir * maxf((olho - o).dot(dir), 0.0)

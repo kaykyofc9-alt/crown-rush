@@ -66,6 +66,7 @@ func setup(p_dir: String, p_quality: int) -> void:
 		add_child(mi)
 		_far[t] = mi
 	_colisoes(d.colisoes)
+	_vidracas()
 	for registro in d.locais:
 		var cena: Node3D = load("res://scenes/buildings/%s.tscn" % registro.tipo).instantiate()
 		cena.position = registro.pos
@@ -108,6 +109,19 @@ func _colisoes(cols: Dictionary) -> void:
 			ps.body_add_shape(corpo, (_formas[chave] as Shape3D).get_rid(), xf)
 		ps.body_set_space(corpo, espaco)
 		_corpos.append(corpo)
+
+## Vidraças das janelas (tools/yamato/extrair_vidros.gd): vidro de verdade, que quebra.
+var vidracas := {}   # Vector2i -> Vidracas
+func _vidracas() -> void:
+	if not FileAccess.file_exists(dir + "vidros.dat"):
+		return
+	var lista: Dictionary = FileAccess.open(dir + "vidros.dat", FileAccess.READ).get_var()
+	for t: Vector2i in lista:
+		var v := Vidracas.new()
+		v.name = "Vidros_%d_%d" % [t.x, t.y]
+		add_child(v)
+		v.montar(lista[t], (PERTO_KYOTO[quality] if _kyoto.has(t) else PERTO[quality]) + 20.0)
+		vidracas[t] = v
 
 func _exit_tree() -> void:
 	_exit_tree_colisao()

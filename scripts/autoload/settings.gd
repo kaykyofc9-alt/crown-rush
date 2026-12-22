@@ -193,7 +193,6 @@ func _register_inputs() -> void:
 	_add_key("slot_3", [KEY_3])
 	_add_key("slot_melee", [KEY_4])
 	_add_key("attack_pickaxe", [KEY_Q])   # segura: puxa a picareta e minera sem parar
-	_add_key("shoulder", [KEY_V])
 	_add_key("olho_livre", [KEY_ALT])    # segura: gira a câmera sem virar o personagem
 	_add_key("olhar_tras", [KEY_T])      # no veículo: segura para olhar para trás
 	_add_key("debug_fps", [KEY_F3])

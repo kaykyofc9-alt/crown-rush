@@ -36,7 +36,7 @@ func _ready() -> void:
 			_buttons[nome].alfa = float(o.get("alfa", 1.0))
 
 ## Botões que o jogador pode mover no editor de HUD.
-const EDITAVEIS := ["sprint", "fire", "aim", "weapon", "crouch", "jump", "reload", "slot_m", "prone", "slide", "shoulder", "olho", "tras"]
+const EDITAVEIS := ["sprint", "fire", "aim", "weapon", "crouch", "jump", "reload", "slot_m", "prone", "slide", "olho", "tras"]
 
 ## Arte dos botões (recortada da referência de HUD do projeto). Sem arte: base vazia + ícone.
 const ARTE := {"sprint": "correr", "fire": "fogo", "aim": "mira", "weapon": "trocar", "crouch": "agachar",
@@ -80,7 +80,6 @@ static func layout_padrao() -> Dictionary:
 	add.call("slot_m", Vector2(-258, -78), 40, "picareta", Vector2(1, 1))
 	add.call("prone", Vector2(-70, -69), 40, "deitar", Vector2(1, 1))
 	add.call("slide", Vector2(-164, -50), 34, "deslizar", Vector2(1, 1))
-	add.call("shoulder", Vector2(-260, 190), 23, "ombro", Vector2(1, 0))
 	# olho livre: segurar e arrastar gira só a câmera; ao soltar, ela volta
 	add.call("olho", Vector2(-330, 190), 25, "olho", Vector2(1, 0))
 	add.call("tras", Vector2(-100, -380), 30, "retrovisor", Vector2(1, 1))

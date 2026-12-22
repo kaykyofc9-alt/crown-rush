@@ -39,6 +39,8 @@ const CLIPES := {
 	"pulo": ["Jump.fbx", 1, false, {"tronco": 0.14, "cabeca": 0.7}],
 	"pulo_correndo": ["Jump run.fbx", 1, false, {"tronco": 0.2, "cabeca": 0.7}],
 	"golpe": ["Great Sword Slash.fbx", 1, false],
+	# pulo andando/correndo sem arma: passada longa para a frente, braços balançando
+	"pulo_frente": ["C:/Users/rkaka/Downloads/Running Jump.fbx", -1, false],
 	"pouso": ["Hard Landing.fbx", 0, false],
 	"aplaudir": ["Clapping.fbx", 0, true],
 	"rir": ["Laughing.fbx", 0, true],
@@ -87,7 +89,8 @@ func _init() -> void:
 		if not so.is_empty() and not so.has(nome):
 			continue
 		var c: Array = CLIPES[nome]
-		var caminho: String = str(pastas[int(c[1])]).path_join(c[0])
+		# pasta -1: caminho absoluto no próprio nome
+		var caminho: String = str(c[0]) if int(c[1]) < 0 else str(pastas[int(c[1])]).path_join(c[0])
 		var clipe := _converter(caminho, off, bool(c[2]))
 		if clipe == null:
 			print("FALHOU ", nome, " ", caminho)

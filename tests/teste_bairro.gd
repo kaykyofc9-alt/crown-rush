@@ -65,12 +65,18 @@ func _carregar(pos: Vector3, segurar := Vector3.INF) -> void:
 	await get_tree().physics_frame
 
 ## Anda pelos pontos (coordenadas locais da casa); devolve a posição final.
+var _trechos: Array = []   # por trecho: [velocidade horizontal média, subida, maior passo do visual num quadro]
+
 func _caminhar(base: Vector3, giro: float, pontos: Array, limite := 6.0) -> Vector3:
 	var b := Basis(Vector3.UP, giro)
 	m.controller.process_mode = Node.PROCESS_MODE_DISABLED
+	_trechos.clear()
 	for lp in pontos:
 		var alvo: Vector3 = base + b * (lp as Vector3)
 		var t := 0.0
+		var ini := p.global_position
+		var vis_max := 0.0
+		var vis_ant := p.visual.global_position
 		while t < limite:
 			var d := alvo - p.global_position
 			d.y = 0.0
@@ -81,12 +87,18 @@ func _caminhar(base: Vector3, giro: float, pontos: Array, limite := 6.0) -> Vect
 			p.input.move = Vector2(0, 1)
 			await get_tree().physics_frame
 			t += get_physics_process_delta_time()
+			await get_tree().process_frame
+			var vv := p.visual.global_position - vis_ant
+			vis_ant = p.visual.global_position
+			vis_max = maxf(vis_max, Vector2(vv.x, vv.z).length())
 		if OS.get_environment("CR_DIAG") != "":
 			for i in p.get_slide_collision_count():
 				var col := p.get_slide_collision(i)
 				var obj := col.get_collider()
 				print("      bate em %s %s em %s n=%s" % [obj, (obj as Node).get_path() if obj is Node else "", str(_local(base, giro, col.get_position()).snapped(Vector3.ONE * 0.01)), str(col.get_normal().snapped(Vector3.ONE * 0.01))])
 			print("    wp %s -> %s (%.1fs)" % [str(lp), str(_local(base, giro, p.global_position).snapped(Vector3.ONE * 0.01)), t])
+		var dh := p.global_position - ini
+		_trechos.append([Vector2(dh.x, dh.z).length() / maxf(t, 0.01), dh.y, vis_max])
 		p.input.move = Vector2.ZERO
 	for k in 10:
 		await get_tree().physics_frame
@@ -111,6 +123,13 @@ func _teste_sobrado() -> void:
 		await _esperar(0.3)
 		var fim := await _caminhar(base, giro, [Vector3(3.25, 0, 6.2), Vector3(3.4, 0, 3.4),
 			Vector3(3.45, 0, -2.7), Vector3(3.7, 0, -3.4), Vector3(1.0, 0, -3.3), Vector3(-2.2, 0, 2.6), Vector3(-2.2, 0, 5.0)])
+		if testadas == 0 and _trechos.size() > 2:
+			# trecho 1: chão do térreo; trecho 2: a escada inteira (sobe um andar)
+			var plano: float = _trechos[1][0]
+			var escada: float = _trechos[2][0]
+			print("  velocidade: chão %.2f m/s, escada %.2f m/s (subiu %.2f m); maior passo do visual %.3f / %.3f m" % [plano, escada, _trechos[2][1], _trechos[1][2], _trechos[2][2]])
+			_ok(escada < plano * 1.08 and _trechos[2][1] > 2.5, "na escada anda na mesma velocidade do chão (%.2f x %.2f m/s)" % [escada, plano])
+			_ok(_trechos[2][2] < _trechos[1][2] * 1.6 + 0.01, "subida da escada sem arrancos no visual")
 		var l := _local(base, giro, fim)
 		print("  sobrado %s: fim local=%s" % [str(base.snapped(Vector3.ONE * 0.1)), str(l.snapped(Vector3.ONE * 0.01))])
 		testadas += 1

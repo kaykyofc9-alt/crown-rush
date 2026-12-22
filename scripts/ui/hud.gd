@@ -254,6 +254,8 @@ func _draw() -> void:
 
 	if p.alive and not scoped:
 		_draw_sons(c, k)
+	if p.alive:
+		_draw_granadas(c, k, p)
 
 	# Efeito de abate (opção "Efeitos de abate").
 	if _abate_t > 0.0:
@@ -387,7 +389,11 @@ func marcar_som(pos: Vector3, tipo: int) -> void:
 	if _sons.size() > 10:
 		_sons.pop_front()
 
-## Pezinhos/tiro em volta da mira, apontando para onde veio o som.
+## Marcas de som em volta da mira (estilo "efeitos sonoros visuais"): um arco no anel na
+## direção do som e o ícone logo fora dele — pegadas brancas (passos), estouro laranja
+## (tiro), roda amarela (veículo). Mais perto = arco mais largo, ícone maior e mais forte.
+const SOM_COR := [Color(1, 1, 1), Color(1.0, 0.42, 0.22), Color(1.0, 0.82, 0.25)]
+const SOM_ALCANCE := [32.0, 110.0, 70.0]
 func _draw_sons(c: Vector2, k: float) -> void:
 	if _sons.is_empty():
 		return
@@ -398,29 +404,98 @@ func _draw_sons(c: Vector2, k: float) -> void:
 		for i in 12:
 			var a := TAU * i / 12.0
 			_pe_poly.append(Vector2(cos(a), sin(a)))
-	var raio := 150.0 * k
+	var raio := minf(get_viewport_rect().size.y * 0.27, 210.0 * k)
 	for m: Array in _sons:
+		var tipo := int(m[2])
 		var v: Vector3 = cam.global_basis.inverse() * ((m[0] as Vector3) - cam.global_position)
-		var ang := atan2(v.x, -v.z)                     # 0 = à frente
+		var ang := atan2(v.x, -v.z)                     # 0 = à frente (em cima na tela)
 		var dir := Vector2(sin(ang), -cos(ang))
-		var perto := clampf(1.0 - v.length() / (32.0 if int(m[2]) == 0 else 110.0), 0.25, 1.0)
-		var a: float = clampf(float(m[1]) * 1.4, 0.0, 1.0)
-		var centro := c + dir * raio
-		var esc := (1.25 + perto * 0.6) * k
-		draw_set_transform(centro, ang, Vector2(esc, esc))
-		if int(m[2]) == 0:
-			for lado in [-1.0, 1.0]:
-				var o := Vector2(lado * 5.5, lado * 3.0)
-				_elipse(o + Vector2(0, -3.5), Vector2(4.2, 7.0), Color(0, 0, 0, 0.45 * a), 1.25)
-				_elipse(o + Vector2(0, -3.5), Vector2(4.2, 7.0), Color(1, 1, 1, 0.92 * a), 1.0)
-				_elipse(o + Vector2(0, 6.0), Vector2(3.4, 3.6), Color(0, 0, 0, 0.45 * a), 1.3)
-				_elipse(o + Vector2(0, 6.0), Vector2(3.4, 3.6), Color(1, 1, 1, 0.92 * a), 1.0)
-		else:
-			draw_circle(Vector2.ZERO, 5.0, Color(1, 0.35, 0.2, 0.9 * a))
-			for i in 6:
-				var r := Vector2.from_angle(TAU * i / 6.0)
-				draw_line(r * 7.0, r * 12.0, Color(1, 0.55, 0.25, 0.85 * a), 2.0)
+		var perto := clampf(1.0 - Vector2(v.x, v.z).length() / float(SOM_ALCANCE[tipo]), 0.0, 1.0)
+		var a: float = clampf(float(m[1]) * 1.6, 0.0, 1.0) * lerpf(0.55, 1.0, perto)
+		var cor: Color = SOM_COR[tipo]
+		# arco no anel (sombra + cor)
+		var meia := deg_to_rad(lerpf(9.0, 22.0, perto))
+		var a0 := ang - PI * 0.5 - meia
+		var a1 := ang - PI * 0.5 + meia
+		draw_arc(c, raio, a0, a1, 18, Color(0, 0, 0, 0.35 * a), 8.0 * k, true)
+		draw_arc(c, raio, a0, a1, 18, Color(cor, 0.9 * a), 4.5 * k, true)
+		# ícone de pé, fora do anel
+		var centro := c + dir * (raio + 24.0 * k)
+		var esc := lerpf(1.35, 2.1, perto) * k
+		draw_set_transform(centro, 0.0, Vector2(esc, esc))
+		match tipo:
+			0:
+				for lado in [-1.0, 1.0]:
+					var o := Vector2(lado * 5.5, lado * 3.0)
+					_elipse(o + Vector2(0, -3.5), Vector2(4.2, 7.0), Color(0, 0, 0, 0.5 * a), 1.3)
+					_elipse(o + Vector2(0, -3.5), Vector2(4.2, 7.0), Color(cor, 0.95 * a), 1.0)
+					_elipse(o + Vector2(0, 6.0), Vector2(3.4, 3.6), Color(0, 0, 0, 0.5 * a), 1.35)
+					_elipse(o + Vector2(0, 6.0), Vector2(3.4, 3.6), Color(cor, 0.95 * a), 1.0)
+			1:
+				draw_circle(Vector2.ZERO, 6.5, Color(0, 0, 0, 0.45 * a))
+				draw_circle(Vector2.ZERO, 5.0, Color(cor, 0.95 * a))
+				for i in 8:
+					var r := Vector2.from_angle(TAU * i / 8.0)
+					draw_line(r * 7.5, r * (12.5 if i % 2 == 0 else 10.0), Color(cor, 0.9 * a), 2.2)
+			_:
+				draw_arc(Vector2.ZERO, 8.0, 0.0, TAU, 20, Color(0, 0, 0, 0.45 * a), 4.5)
+				draw_arc(Vector2.ZERO, 8.0, 0.0, TAU, 20, Color(cor, 0.95 * a), 3.0)
+				draw_circle(Vector2.ZERO, 2.6, Color(cor, 0.95 * a))
+				for i in 4:
+					var r := Vector2.from_angle(TAU * i / 4.0 + 0.4)
+					draw_line(r * 2.6, r * 7.0, Color(cor, 0.95 * a), 1.8)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+## Aviso de granada (perto do jogador): ícone onde ela vai parar, com o tempo do pavio em
+## volta e a distância. Cor pela distância: vermelho dentro do raio da explosão, laranja na
+## borda, amarelo mais longe. Fora da tela: o ícone vai para a borda de um anel em volta da
+## mira, com uma seta para onde ela está.
+const GRANADA_AVISO := 3.0          # avisa até 3x o raio da explosão
+func _draw_granadas(c: Vector2, k: float, p: Actor) -> void:
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var vermelho := Color(1.0, 0.16, 0.12)
+	var amarelo := Color(1.0, 0.86, 0.2)
+	for no in get_tree().get_nodes_in_group("granadas"):
+		var g := no as Granada
+		if g == null or not is_instance_valid(g):
+			continue
+		var alvo: Vector3 = g.pouso if g.pouso != Vector3.INF else g.global_position
+		var d := alvo.distance_to(p.global_position)
+		if d > Granada.RAIO * GRANADA_AVISO:
+			continue
+		var perigo := clampf((d - Granada.RAIO * 0.6) / (Granada.RAIO * (GRANADA_AVISO - 0.6)), 0.0, 1.0)
+		var cor := vermelho.lerp(amarelo, perigo)
+		var pisca := 1.0
+		if d < Granada.RAIO:
+			pisca = 0.65 + 0.35 * absf(sin(Time.get_ticks_msec() * 0.012))
+		var ponto := Vector2.ZERO
+		var na_tela := not cam.is_position_behind(alvo + Vector3.UP * 0.3)
+		if na_tela:
+			ponto = cam.unproject_position(alvo + Vector3.UP * 0.3)
+			na_tela = Rect2(Vector2(40, 40) * k, get_viewport_rect().size - Vector2(80, 80) * k).has_point(ponto)
+		if not na_tela:
+			var v: Vector3 = cam.global_basis.inverse() * (alvo - cam.global_position)
+			var ang := atan2(v.x, -v.z)
+			var dir := Vector2(sin(ang), -cos(ang))
+			var raio := minf(get_viewport_rect().size.y * 0.27, 210.0 * k) + 62.0 * k
+			ponto = c + dir * raio
+			# seta para fora, apontando para a granada
+			var ponta := ponto + dir * 26.0 * k
+			var lado := Vector2(-dir.y, dir.x) * 9.0 * k
+			draw_colored_polygon(PackedVector2Array([ponta, ponto + dir * 14.0 * k + lado, ponto + dir * 14.0 * k - lado]), Color(cor, 0.95 * pisca))
+		var r := 15.0 * k
+		draw_circle(ponto, r + 3.0 * k, Color(0, 0, 0, 0.55))
+		draw_circle(ponto, r, Color(cor, 0.28 * pisca))
+		# pavio: anel que vai se fechando
+		var frac := g.restante() / Granada.PAVIO
+		draw_arc(ponto, r, -PI * 0.5, -PI * 0.5 + TAU * frac, 28, Color(cor, 0.95 * pisca), 3.2 * k, true)
+		# granada: corpo, alça e argola
+		draw_circle(ponto + Vector2(0, 2.0) * k, 6.2 * k, Color(cor, pisca))
+		draw_rect(Rect2(ponto + Vector2(-2.4, -7.5) * k, Vector2(4.8, 4.2) * k), Color(cor, pisca))
+		draw_arc(ponto + Vector2(4.6, -6.5) * k, 2.6 * k, 0.0, TAU, 10, Color(cor, pisca), 1.4 * k)
+		_text(ponto + Vector2(0, r + 15.0 * k), "%d m" % roundi(d), int(15 * k), Color(cor, pisca), true)
 
 func _elipse(o: Vector2, r: Vector2, cor: Color, cresce: float) -> void:
 	var pts := PackedVector2Array()

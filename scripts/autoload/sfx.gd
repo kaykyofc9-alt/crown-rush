@@ -126,6 +126,8 @@ func _sintetizar_tudo() -> void:
 	st["hit"] = _acerto()
 	st["headshot"] = _capa()
 	st["shield_break"] = _vidro()
+	va["vidro_quebra"] = [_vidraca(41), _vidraca(42), _vidraca(43)]
+	st["vidro_quebra"] = va["vidro_quebra"][0]
 	st["reload"] = _recarga()
 	st["pickup"] = _coleta()
 	st["jump"] = _pulo()
@@ -445,6 +447,51 @@ func _vidro() -> AudioStreamWAV:
 			s[i] += sin(t * TAU * f) * a * exp(-t * 90.0)
 	for i in n:
 		s[i] = tanh(s[i] * 1.2) * 0.9
+	return _make(s)
+
+## Vidraça de janela estourando: estalo seco da placa trincando (transiente largo + baque grave
+## do caixilho), chiado agudo do vidro se partindo e uma chuva de cacos que caem e quicam no
+## chão (cada caco: 2–3 "tins" ressonantes cada vez mais fracos, com tom próprio).
+func _vidraca(semente: int) -> AudioStreamWAV:
+	var dur := 1.15
+	var n := int(RATE * dur)
+	var r := RandomNumberGenerator.new()
+	r.seed = semente
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var rz := _ruido(n, semente + 5)
+	var agudo := _passa_faixa(rz, 6500.0, 0.7, RATE)
+	var medio := _passa_faixa(rz, 2400.0, 1.2, RATE)
+	var lp := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		lp += (rz[i] - lp) * 0.05
+		var v := 0.0
+		# estalo: clique largo nos primeiros ms + baque grave
+		v += rz[i] * exp(-t * 260.0) * 1.1
+		v += sin(TAU * 95.0 * t) * exp(-t * 28.0) * 0.45 + lp * exp(-t * 30.0) * 0.6
+		# partir: chiado agudo que some rápido, com o médio por baixo
+		v += agudo[i] * exp(-t * 11.0) * 0.55 + medio[i] * exp(-t * 16.0) * 0.35
+		s[i] = v
+	# cacos: primeira leva junto do estalo, o resto chega ao chão e quica
+	for k in 44:
+		var queda := r.randf_range(0.0, 0.08) if k < 14 else r.randf_range(0.18, 0.75)
+		var f := r.randf_range(2600.0, 9800.0)
+		var f2 := f * r.randf_range(1.37, 1.63)   # segundo modo do caco (inarmônico)
+		var a := r.randf_range(0.12, 0.38) * (1.0 if k < 14 else 0.8)
+		var quiques := 1 + r.randi() % 3
+		var tq := queda
+		for q in quiques:
+			var ini := int(tq * RATE)
+			var amort := r.randf_range(70.0, 120.0)
+			for i in range(ini, mini(ini + int(RATE * 0.06), n)):
+				var t := float(i - ini) / RATE
+				s[i] += (sin(TAU * f * t) + sin(TAU * f2 * t) * 0.45) * a * exp(-t * amort)
+			tq += r.randf_range(0.05, 0.12) * (0.7 + q * 0.2)
+			a *= 0.45
+	for i in n:
+		var t := float(i) / RATE
+		s[i] = tanh(s[i] * 1.15) * 0.92 * clampf((dur - t) / 0.08, 0.0, 1.0)
 	return _make(s)
 
 ## Recarga: trava solta o carregador, ele desliza, entra com "tunc" e o ferrolho é puxado.

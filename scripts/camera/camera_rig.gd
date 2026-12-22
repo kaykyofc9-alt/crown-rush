@@ -212,7 +212,7 @@ func _process(delta: float) -> void:
 		want_len = cfg.ship_orbit_distance
 		want_x = 0.0
 	elif is_instance_valid(target):
-		var t := target.get_global_transform_interpolated().origin
+		var t := target.get_global_transform_interpolated().origin - target.degrau_adiant_interp()   # degrau: segue o visual
 		if target.veiculo != _veiculo_excluido:
 			_excluir()
 		estado = _estado_personagem()

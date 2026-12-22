@@ -43,6 +43,9 @@ var _jogando_granada := 0.0     # >0: trocou para a granada e vai lançar
 var _slide_cd := 0.0
 var _lancadas_antes := 0
 var _slide_prep := 0.0          # >0: correndo para pegar velocidade antes de deslizar
+var _dano_rec := 0.0            # dano levado nos últimos segundos (decai)
+var _recuo_t := 0.0             # >0: recuando (de costas atirando, ou fugindo se só tem a picareta)
+var _fuga_t := 0.0              # >0: só com a picareta, foge de quem atira e vai atrás de arma
 # coleta de material
 var _farm_cd := 0.0
 var _farm_alvo := Vector3.INF
@@ -58,6 +61,14 @@ const GRANADA_CD := Vector2(6.0, 12.0)
 const GRANADA_ALCANCE := Vector2(6.0, 17.0)
 const FARM_MIN_MATERIAL := 40    # abaixo disso o bot procura árvore/objeto para quebrar
 const FARM_INTERVALO := 9.0
+## Distância mínima que o bot armado mantém (não fica colado em quem combate).
+const ESPACO_MIN := 4.0
+const ESPACO_MIN_ESCOPETA := 2.4
+## Recuo: dano levado em ~2 s (fração da vida) e vida+escudo baixos que fazem o bot recuar.
+const RECUO_DANO := 0.28
+const RECUO_VIDA := 0.38
+const RECUO_TEMPO := Vector2(1.2, 2.4)
+const FUGA_TEMPO := Vector2(4.0, 7.0)
 
 func setup(p_actor: Actor, p_arena: Node, seed_value: int) -> void:
 	actor = p_actor
@@ -72,6 +83,20 @@ func _on_damaged(_amount: float, _head: bool, attacker: Actor) -> void:
 		if enemy == null or _rng.randf() < 0.6:
 			enemy = attacker
 			_reaction = minf(_reaction, 0.25)
+	_dano_rec += _amount
+	if actor.state == Actor.State.GROUND and attacker != null and attacker != actor:
+		var maximo := actor.max_health + actor.max_shield
+		var arma_dele := attacker.inventory.held()
+		var tem_arma := actor.inventory.best_slot() >= 0
+		if not tem_arma and arma_dele != null and not arma_dele.is_melee():
+			# só com a picareta contra uma arma: foge (e procura arma), não corre para cima
+			if _fuga_t <= 0.0:
+				_fuga_t = _rng.randf_range(FUGA_TEMPO.x, FUGA_TEMPO.y)
+		elif _recuo_t <= 0.0 and (_dano_rec > actor.max_health * RECUO_DANO or actor.health + actor.shield < maximo * RECUO_VIDA):
+			# apanhando muito: recua atirando e trocando de lado; os melhores procuram cobertura
+			_recuo_t = _rng.randf_range(RECUO_TEMPO.x, RECUO_TEMPO.y) * lerpf(1.3, 0.9, skill)
+			if _cover_pos == Vector3.INF and _rng.randf() < 0.35 + skill * 0.5:
+				_cover_pos = _achar_cobertura(attacker)
 	# reação ao dano: construir (se tiver material) ou procurar cobertura
 	if _cover_cd <= 0.0 and actor.state == Actor.State.GROUND:
 		_cover_cd = COVER_CD * lerpf(1.4, 0.7, skill)
@@ -327,8 +352,13 @@ func _unstick(delta: float) -> void:
 
 func _fight(delta: float) -> void:
 	var inp := actor.input
+	_dano_rec = maxf(_dano_rec - delta * actor.max_health * 0.14, 0.0)
+	_recuo_t -= delta
 	if enemy == null or not enemy.alive:
 		mode = Mode.ROAM
+		return
+	if _fuga_t > 0.0:
+		_fugir(delta)
 		return
 	var rules: MatchConfig = arena.rules
 	var eye := actor.eye_position()
@@ -404,16 +434,24 @@ func _fight(delta: float) -> void:
 		inp.switch_to = actor.inventory.best_slot()
 		return
 	var ideal := clampf(w.data.effective_range * 0.6, 3.0, 45.0)
+	var minimo := ESPACO_MIN_ESCOPETA if w.data.kind == WeaponData.Kind.SHOTGUN else ESPACO_MIN
 	var approach := 0.0
 	if dist > ideal + 6.0:
 		approach = 1.0
 	elif dist < ideal * 0.5:
 		approach = -0.6
+	if w.is_melee():
+		approach = 1.0
+	elif dist < minimo or _recuo_t > 0.0:
+		# colado no inimigo, ou apanhando: recua de costas (sem parar de atirar)
+		approach = -1.0
 	_strafe_timer -= delta
 	if _strafe_timer <= 0.0:
-		_strafe_timer = _rng.randf_range(0.6, 1.6)
+		_strafe_timer = _rng.randf_range(0.6, 1.6) * (0.6 if _recuo_t > 0.0 else 1.0)
 		_strafe = -_strafe if _rng.randf() < 0.7 else _strafe
-	inp.move = Vector2(_strafe * 0.8, approach)
+	inp.move = Vector2(_strafe * (1.0 if _recuo_t > 0.0 else 0.8), approach)
+	if approach < -0.9:
+		inp.move = inp.move.normalized()
 	# deslize na troca de lado (mais comum nos bons): corre um instante e desliza
 	if _slide_prep > 0.0:
 		_slide_prep -= delta
@@ -445,8 +483,9 @@ func _fight(delta: float) -> void:
 		_avoid_and_unstick(delta)
 		return
 	if w.is_melee():
-		inp.move = Vector2(0, 1)
-		inp.sprint = true
+		# golpeia a ~1,5 m e contorna (não fica dentro do corpo do outro)
+		inp.move = Vector2(_strafe * 0.5, 1.0 if dist > 1.8 else (-0.6 if dist < 1.1 else 0.0))
+		inp.sprint = dist > 4.0
 		inp.fire = dist < 2.5
 		return
 	if w.mag <= 0 and w.reloading <= 0.0:
@@ -460,6 +499,37 @@ func _fight(delta: float) -> void:
 	if dist <= w.data.effective_range * 1.8:
 		inp.fire = true
 		inp.fire_pressed = true
+
+## Só com a picareta e levando tiro: corre para longe em zigue-zague, pulando de vez em quando.
+## Quando acaba, esquece o atacante e volta a procurar arma.
+func _fugir(delta: float) -> void:
+	var inp := actor.input
+	_fuga_t -= delta
+	if actor.inventory.best_slot() >= 0:
+		_fuga_t = 0.0
+		return
+	var longe := actor.global_position - enemy.global_position
+	longe.y = 0.0
+	if longe.length() > 45.0 or _fuga_t <= 0.0:
+		_fuga_t = 0.0
+		enemy = null
+		mode = Mode.LOOT
+		return
+	_strafe_timer -= delta
+	if _strafe_timer <= 0.0:
+		_strafe_timer = _rng.randf_range(0.5, 1.1)
+		_strafe = -_strafe
+	var fuga := longe.normalized().rotated(Vector3.UP, _strafe * 0.55)
+	_face(fuga)
+	inp.move = Vector2(0, 1)
+	inp.sprint = true
+	inp.fire = false
+	_jump_timer -= delta
+	if _jump_timer <= 0.0:
+		_jump_timer = _rng.randf_range(1.2, 2.6)
+		inp.jump_pressed = true
+		inp.jump_held = true
+	_unstick(delta)
 
 # ---------------------------------------------------------------- tática
 ## Ponto atrás de um obstáculo que esconde do atacante (8 raios em volta, raio 10 m).

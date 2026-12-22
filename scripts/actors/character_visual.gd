@@ -498,17 +498,22 @@ func kick() -> void:
 ## Subiu um degrau: o corpo começa um pouco abaixo e alcança a cápsula em poucos quadros
 ## (sem "teleporte" visual na escada).
 var _degrau := 0.0
+var _degrau_h := Vector3.ZERO
 
 ## Jogador: o visual fica solto (top_level, sem interpolação própria) e segue a posição
 ## INTERPOLADA do corpo a cada quadro desenhado, junto com a pose (atualizada em _process).
 ## Assim arma, kit e corpo não são movidos fora do passo de física com a interpolação ligada
 ## (isso dava avisos e pequenos trancos a 90/120 Hz).
 var seguir: Node3D = null
+var _desloc_aplic := Vector3.ZERO   # deslocamento do degrau já somado à posição (bots)
 
 func seguir_corpo() -> void:
 	if seguir:
+		if seguir is Actor:
+			_degrau_h = (seguir as Actor).degrau_adiant_interp()
 		var esc := scale   # o drone coletor encolhe o corpo do eliminado: preserva a escala
 		global_transform = seguir.get_global_transform_interpolated() * Transform3D(Basis(Vector3.UP, PI), Vector3(0, -_degrau, 0))
+		global_position -= _degrau_h
 		if esc != Vector3.ONE:
 			scale = esc
 
@@ -558,8 +563,20 @@ func _pose_rig(delta: float, speed: float, on_floor: bool, state: int, stance: i
 	rig.atualizar(delta)
 	_detectar_pisadas(delta, on_floor, state, stance)
 	_degrau = move_toward(_degrau, 0.0, delta * maxf(3.0, _degrau * 9.0))
+	# avanço extra do degrau: o visual fica atrás do corpo o quanto ele ainda vai devolver,
+	# então o personagem sobe a escada na mesma velocidade em que anda no chão
+	var corpo := seguir if seguir else get_parent()
+	_degrau_h = (corpo as Actor).degrau_adiant_interp() if corpo is Actor else Vector3.ZERO
 	if seguir == null:
-		position.y = -_degrau
+		# só desloca o que é do degrau (desfaz o deslocamento anterior): a posição própria
+		# do visual (lobby, fotos) fica como está
+		var h_local := Vector3.ZERO
+		var pai := get_parent() as Node3D
+		if _degrau_h != Vector3.ZERO and pai:
+			h_local = pai.global_basis.inverse() * _degrau_h
+		var desloc := Vector3(0.0, -_degrau, 0.0) - h_local
+		position += desloc - _desloc_aplic
+		_desloc_aplic = desloc
 	else:
 		seguir_corpo()
 	_weapon_holder.transform = rig.arma_global

@@ -30,8 +30,12 @@ func _physics_process(delta: float) -> void:
 	var ex: Array[RID] = []
 	if is_instance_valid(shooter):
 		ex.append(shooter.get_rid())
-	var q := PhysicsRayQueryParameters3D.create(from, to, Actor.LAYER_WORLD | Actor.LAYER_ACTORS, ex)
+	var q := PhysicsRayQueryParameters3D.create(from, to, Actor.MASCARA_BALA, ex)
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if hit and Vidracas.tentar(hit, velocity.normalized()):
+		# vidraça: quebra e a bala segue
+		hit = get_world_3d().direct_space_state.intersect_ray(
+			PhysicsRayQueryParameters3D.create(hit.position + velocity.normalized() * 0.03, to, Actor.MASCARA_BALA, ex))
 	if hit:
 		if hit.collider is Actor and is_instance_valid(shooter):
 			shooter.apply_hit(hit.collider, data, hit.position, start.distance_to(hit.position))

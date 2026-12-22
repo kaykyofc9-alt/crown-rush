@@ -21,6 +21,9 @@ var vel := Vector3.ZERO
 var _t := 0.0
 var _parada := false
 var _corpo: Node3D
+## Onde a granada vai parar (previsão do arco; o HUD mostra o aviso ali). INF = sem previsão.
+var pouso := Vector3.INF
+var _prev_t := 0.0
 
 static var _malha: ArrayMesh
 
@@ -39,6 +42,7 @@ static func lancar(p_arena: Node, p_dono: Actor, origem: Vector3, dir: Vector3) 
 	return g
 
 func _ready() -> void:
+	add_to_group("granadas")
 	_corpo = MeshInstance3D.new()
 	(_corpo as MeshInstance3D).mesh = malha()
 	(_corpo as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -100,11 +104,50 @@ static func malha() -> ArrayMesh:
 	_malha.surface_set_material(0, mat)
 	return _malha
 
+## Segundos até explodir.
+func restante() -> float:
+	return maxf(PAVIO - _t, 0.0)
+
+## Previsão de onde ela para: segue o arco (passos de 1/20 s) até tocar num chão; numa
+## parede só reflete (como no jogo). Refeita a cada 0,1 s, então converge depois dos quiques.
+func _prever() -> void:
+	if _parada:
+		pouso = global_position
+		return
+	var space := get_world_3d().direct_space_state
+	var ex: Array[RID] = []
+	if is_instance_valid(dono):
+		ex.append(dono.get_rid())
+	var p := global_position
+	var v := vel
+	var dt := 0.05
+	var t := 0.0
+	var falta := restante()
+	while t < falta + 0.3:
+		v.y -= GRAVIDADE * dt
+		var q := PhysicsRayQueryParameters3D.create(p, p + v * dt, Actor.LAYER_WORLD, ex)
+		var h := space.intersect_ray(q)
+		if h:
+			var n: Vector3 = h.normal
+			p = (h.position as Vector3) + n * 0.1
+			if n.y > 0.6:
+				pouso = p
+				return
+			v = v.bounce(n) * QUIQUE
+		else:
+			p += v * dt
+		t += dt
+	pouso = p
+
 func _physics_process(dt: float) -> void:
 	_t += dt
 	if _t >= PAVIO:
 		_explodir()
 		return
+	_prev_t -= dt
+	if _prev_t <= 0.0:
+		_prev_t = 0.1
+		_prever()
 	if _parada:
 		return
 	vel.y -= GRAVIDADE * dt
@@ -113,8 +156,12 @@ func _physics_process(dt: float) -> void:
 	var ex: Array[RID] = []
 	if is_instance_valid(dono):
 		ex.append(dono.get_rid())
-	var q := PhysicsRayQueryParameters3D.create(de, para, Actor.LAYER_WORLD | Actor.LAYER_ACTORS, ex)
+	var q := PhysicsRayQueryParameters3D.create(de, para, Actor.LAYER_WORLD | Actor.LAYER_ACTORS | Actor.LAYER_VIDRO, ex)
 	var h := get_world_3d().direct_space_state.intersect_ray(q)
+	if h and Vidracas.tentar(h, vel.normalized()):
+		# vidraça: quebra e a granada passa (perde um pouco de força)
+		vel *= 0.8
+		h = {}
 	if h:
 		var n: Vector3 = h.normal
 		global_position = (h.position as Vector3) + n * 0.1
@@ -152,6 +199,7 @@ func _explodir() -> void:
 			# empurrão para longe da explosão
 			var emp := (alvo - c).normalized() * lerpf(9.0, 2.0, k)
 			a.velocity += Vector3(emp.x, absf(emp.y) * 0.5 + 3.0 * (1.0 - k), emp.z)
+	Vidracas.quebrar_raio(get_world_3d(), c, RAIO * 0.8)
 	# construções e cenário destrutível
 	var esfera := SphereShape3D.new()
 	esfera.radius = RAIO * 0.65

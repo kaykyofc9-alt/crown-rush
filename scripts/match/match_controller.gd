@@ -79,6 +79,7 @@ func _ready() -> void:
 	effects = Effects.new()
 	effects.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(effects)
+	Vidracas.efeitos = effects
 	ponto_fraco = PontoFraco.new()
 	ponto_fraco.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(ponto_fraco)
@@ -223,6 +224,8 @@ func golpear_cenario(a: Actor, hit: Dictionary, dano: float, dir: Vector3) -> vo
 	var forma := int(hit.get("shape", 0))
 	if col is DestructiblePiece:
 		_golpear_peca(a, col as DestructiblePiece, hit, dano * DestruicaoDados.MULT_PICARETA)
+		return
+	if Vidracas.tentar(hit, dir):
 		return
 	# ponto fraco também vale para árvores, pedras e carros (só o jogador)
 	var critico := false
@@ -766,12 +769,34 @@ func spawn_tiro(atirador: Actor, d: WeaponData, cano: Vector3, dir: Vector3) -> 
 	var lado := dir.cross(Vector3.UP).normalized()
 	effects.tiro.tiro(cano, dir, lado, d.kind, atirador.global_position.y)
 
-## Pezinhos (passos) e marcas de tiro de inimigos no HUD, na direção do som.
-func on_passo_inimigo(a: Actor) -> void:
-	if player == null or not player.alive or a.team == player.team:
+## Marcas de tiro de inimigos no HUD, na direção do som (passos: _sons_perto).
+## Inimigos perto se movendo (passos) e veículos ligados viram marcas em volta da mira,
+## direto pela posição/velocidade (não depende da animação: bot atrás da câmera anima
+## devagar e o passo dele quase nunca "tocava", justo quando o aviso mais importa).
+const SOM_PASSO_DIST := 32.0
+const SOM_AGACHADO_DIST := 10.0
+const SOM_VEICULO_DIST := 70.0
+var _sons_t := 0.0
+func _sons_perto(delta: float) -> void:
+	_sons_t -= delta
+	if _sons_t > 0.0 or player == null or not player.alive or aquecendo:
 		return
-	if a.global_position.distance_squared_to(player.global_position) < 32.0 * 32.0:
-		hud.marcar_som(a.global_position, 0)
+	_sons_t = 0.2
+	var pp := player.global_position
+	for a in actors:
+		if a == player or not a.alive or a.team == player.team or a.state != Actor.State.GROUND:
+			continue
+		var d2 := a.global_position.distance_squared_to(pp)
+		if a.veiculo != null:
+			if a.veiculo.motorista == a and d2 < SOM_VEICULO_DIST * SOM_VEICULO_DIST and absf(a.veiculo.velocidade) > 1.0:
+				hud.marcar_som(a.veiculo.global_position, 2)
+			continue
+		var hv := Vector2(a.velocity.x, a.velocity.z).length()
+		if hv < 1.2 or not a.is_on_floor() or a.stance == Actor.Stance.PRONE:
+			continue
+		var alcance := SOM_AGACHADO_DIST if a.stance == Actor.Stance.CROUCH else SOM_PASSO_DIST
+		if d2 < alcance * alcance:
+			hud.marcar_som(a.global_position, 0)
 
 func on_tiro_inimigo(a: Actor) -> void:
 	if player == null or not player.alive or a.team == player.team:
@@ -896,6 +921,7 @@ func _physics_process(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	match_time += delta
+	_sons_perto(delta)
 	island.update_streaming(rig.camera.global_position)
 	# Personagens dentro do balão acompanham o balão.
 	if is_instance_valid(ship):

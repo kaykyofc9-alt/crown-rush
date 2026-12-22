@@ -56,6 +56,19 @@ const POSES := [
 	["caindo de altura", {"on_floor": false, "vel_y": -12.0}],
 	["morto", {"alive": false}],
 	["sprint 2", {"speed": 6.6, "fase": 0.8}],
+	# 60+: sprint com arma e picareta (parte 10), pulos (partes 11 e 12)
+	["sprint rifle", {"arma": "faisca_ar", "speed": 7.8, "fase": 0.2}],
+	["sprint rifle 2", {"arma": "faisca_ar", "speed": 7.8, "fase": 0.7}],
+	["sprint smg", {"arma": "vespa_smg", "speed": 7.8, "fase": 0.2}],
+	["sprint smg 2", {"arma": "vespa_smg", "speed": 7.8, "fase": 0.7}],
+	["sprint picareta", {"arma": "martelo", "speed": 7.8, "fase": 0.2}],
+	["sprint picareta 2", {"arma": "martelo", "speed": 7.8, "fase": 0.7}],
+	["pulo parado sobe", {"on_floor": false, "vel_y": 8.0}],
+	["pulo parado topo", {"on_floor": false, "vel_y": 0.5}],
+	["pulo andando sobe", {"on_floor": false, "vel_y": 8.0, "speed": 3.5}],
+	["pulo andando topo", {"on_floor": false, "vel_y": 0.5, "speed": 3.5}],
+	["pulo sprint topo", {"on_floor": false, "vel_y": 0.5, "speed": 7.8}],
+	["pulo sprint cai", {"on_floor": false, "vel_y": -7.0, "speed": 7.8}],
 ]
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -121,6 +134,10 @@ func _ready() -> void:
 			if cv.rig and p.has("fase"):
 				cv.rig._fase = p.fase - 0.01
 				cv.rig._mx_fase = p.fase
+			if cv.rig and p.has("ar_clipe"):
+				cv.rig.nm_forcar["queda"] = p.ar_clipe
+			if cv.rig and p.has("sprint_clipe"):
+				cv.rig.nm_forcar["correr_rapido"] = p.sprint_clipe
 			if cv.rig and p.has("golpe"):
 				cv.rig._golpe = p.golpe + 2.4 / 60.0
 			if cv.rig and p.has("t"):

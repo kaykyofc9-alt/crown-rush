@@ -147,8 +147,6 @@ func _process(delta: float) -> void:
 			inp.cycle_weapon = true
 		if touch.pressed("aim"):
 			_aim_toggle = not _aim_toggle
-		if touch.pressed("shoulder"):
-			rig.shoulder = -rig.shoulder
 		rig.olho_livre = touch.is_down("olho")
 		rig.olhar_tras = touch.is_down("tras") and actor.veiculo != null
 		touch.dirigindo = actor.veiculo != null
@@ -197,8 +195,6 @@ func _process(delta: float) -> void:
 			inp.switch_to = Inventory.KIT
 		if Input.is_action_just_pressed("interact"):
 			actor.swap_with_nearest()
-		if Input.is_action_just_pressed("shoulder"):
-			rig.shoulder = -rig.shoulder
 		rig.olho_livre = Input.is_action_pressed("olho_livre")
 		rig.olhar_tras = Input.is_action_pressed("olhar_tras") and actor.veiculo != null
 		for i in 3:

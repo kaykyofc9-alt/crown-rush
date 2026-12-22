@@ -19,6 +19,7 @@ var _kit_cache := {}
 var _near := {}      # Vector2i -> {mat: SurfaceTool}
 var _far := {}       # Vector2i -> SurfaceTool
 var _cols := {}      # Vector2i -> PackedFloat32Array (12 xform + 3 tamanho)
+var _vidros := {}    # Vector2i -> PackedFloat32Array (12 xform + 2 tamanho) por vidraça
 var loot := PackedVector3Array()
 var carros := PackedFloat32Array()   # x, y, z, giro, r, g, b por carro
 var decor := {}      # especie -> PackedFloat32Array (mesmo formato do vegetacao.dat)
@@ -154,18 +155,22 @@ func peca(tipo: String, v: int, pos: Vector3, giro_graus: float, escala := 1.0, 
 	elif longe:
 		for s in longe.get_surface_count():
 			_st_far(t).append_from(longe, s, xf)
-	# vidraças das janelas (painéis no plano XY de cada transformação, dupla face)
+	# vidraças das janelas (painéis no plano XY de cada transformação): NÃO entram na malha do
+	# ladrilho. O jogo monta cada uma como vidro de verdade (colisão própria, quebra com tiro,
+	# golpe ou ao atravessar): scripts/destruicao/vidracas.gd
 	if not d.vidros.is_empty():
-		var sv := _st_near(t, "vidro")
+		if not _vidros.has(t):
+			_vidros[t] = PackedFloat32Array()
+		var lv: PackedFloat32Array = _vidros[t]
 		for vd in d.vidros:
 			if not (vd is Array) or vd.size() < 2 or not (vd[1] is Vector2):
 				continue
 			var vt: Transform3D = xf * (vd[0] as Transform3D)
-			var hs: Vector2 = vd[1] * 0.5
-			var q := [vt * Vector3(-hs.x, -hs.y, 0), vt * Vector3(hs.x, -hs.y, 0), vt * Vector3(hs.x, hs.y, 0), vt * Vector3(-hs.x, hs.y, 0)]
-			var nz := vt.basis.z.normalized()
-			_face(sv, q, nz, Color.WHITE)
-			_face(sv, [q[0], q[3], q[2], q[1]], -nz, Color.WHITE)
+			var tam: Vector2 = (vd[1] as Vector2) * escala
+			var bs := vt.basis.orthonormalized()
+			lv.append_array([bs.x.x, bs.x.y, bs.x.z, bs.y.x, bs.y.y, bs.y.z, bs.z.x, bs.z.y, bs.z.z,
+				vt.origin.x, vt.origin.y, vt.origin.z, tam.x, tam.y])
+		_vidros[t] = lv
 	for c in d.colisoes:
 		var cx: Transform3D = xf * c[0]
 		var forma: Shape3D = c[1]
@@ -921,4 +926,8 @@ func _salvar(dir: String) -> void:
 		tiles.append(t)
 	var f := FileAccess.open(dir + "construcoes.dat", FileAccess.WRITE)
 	f.store_var({"tiles": tiles, "colisoes": _cols, "loot": loot, "decor": decor, "carros": carros, "far": _far.keys(), "bairro": bairro_info})
+	# vidraças: o mesmo formato de tools/yamato/extrair_vidros.gd
+	var fv := FileAccess.open(dir + "vidros.dat", FileAccess.WRITE)
+	fv.store_var(_vidros)
+	fv.close()
 	f.close()
