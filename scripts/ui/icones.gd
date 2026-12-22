@@ -77,6 +77,20 @@ static func desenhar(ci: CanvasItem, nome: String, c: Vector2, r: float, cor: Co
 		"ombro":   # câmera trocando de ombro
 			ci.draw_rect(Rect2(c + Vector2(-r * 0.6, -r * 0.35), Vector2(r * 0.9, r * 0.7)), cor, false, w)
 			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(r * 0.3, -r * 0.1), c + Vector2(r * 0.7, -r * 0.35), c + Vector2(r * 0.7, r * 0.35), c + Vector2(r * 0.3, r * 0.1)]), cor)
+		"olho":   # olho livre
+			var pts := PackedVector2Array()
+			for i in 17:
+				var a := PI * float(i) / 16.0
+				pts.append(c + Vector2(-cos(a) * r * 0.8, -sin(a) * r * 0.42))
+			for i in 17:
+				var a := PI * float(i) / 16.0
+				pts.append(c + Vector2(cos(a) * r * 0.8, sin(a) * r * 0.42))
+			ci.draw_polyline(pts, cor, w)
+			ci.draw_circle(c, r * 0.24, cor)
+		"retrovisor":   # olhar para trás: seta fazendo a volta
+			ci.draw_arc(c + Vector2(0, r * 0.05), r * 0.5, PI * 1.05, PI * 2.1, 14, cor, w * 1.3)
+			var p := c + Vector2(-r * 0.5, r * 0.12)
+			ci.draw_colored_polygon(PackedVector2Array([p + Vector2(-r * 0.22, -r * 0.05), p + Vector2(r * 0.22, -r * 0.05), p + Vector2(0, r * 0.3)]), cor)
 		"engrenagem":
 			for i in 8:
 				var d := Vector2.from_angle(TAU * i / 8.0)

@@ -25,6 +25,8 @@ const GAIOLA := [[Vector3(0, 1.33, -0.8), Vector3(1.5, 0.56, 2.3)], [Vector3(0, 
 
 var arena: Node
 var motorista: Actor
+## Câmera de perseguição deste veículo (distância/FOV por velocidade, atraso, curvas).
+var perfil_camera: PerfilCameraVeiculo = preload("res://resources/camera/buggy.tres")
 var vida: float = CONFIG.vida
 var destruido := false
 var velocidade := 0.0          # m/s ao longo da frente (negativo = ré)
@@ -98,6 +100,12 @@ func _ready() -> void:
 	add_child(_som)
 
 ## Comandos do motorista: move.y acelera/ré, move.x esterça, freio = pulo segurado.
+func vel_maxima() -> float:
+	return CONFIG.vel_max
+
+func ester_maximo() -> float:
+	return CONFIG.ester_max
+
 func comandar(move: Vector2, freio: bool) -> void:
 	_acel_in = clampf(move.y, -1.0, 1.0)
 	_ester_in = clampf(move.x, -1.0, 1.0)

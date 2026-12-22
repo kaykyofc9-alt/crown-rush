@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="PerfilCameraVeiculo" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/config/perfil_camera_veiculo.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+nome = "suv"
+altura_pivo = 1.95
+distancia_min = 5.0
+distancia_max = 9.0
+faixas_dist = PackedFloat32Array(5.5, 6.0, 7.0, 8.0, 8.5)
+faixas_fov = PackedFloat32Array(72, 75, 78, 82, 85)
+pitch = -0.2
+seguir_giro = 3.5
+antecipar_curva = 0.16
+lateral_curva = 0.5
+suavizar_altura = 5.0

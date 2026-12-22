@@ -11,7 +11,6 @@ var rig: CameraRig
 var touch: TouchControls
 var arena: Node
 var _mouse_look := Vector2.ZERO
-var _sem_olhar := 0.0
 var _aim_toggle := false
 
 func setup(p_actor: Actor, p_rig: CameraRig, p_touch: TouchControls, p_arena: Node) -> void:
@@ -150,6 +149,9 @@ func _process(delta: float) -> void:
 			_aim_toggle = not _aim_toggle
 		if touch.pressed("shoulder"):
 			rig.shoulder = -rig.shoulder
+		rig.olho_livre = touch.is_down("olho")
+		rig.olhar_tras = touch.is_down("tras") and actor.veiculo != null
+		touch.dirigindo = actor.veiculo != null
 		# mergulho só pelo botão de correr; o analógico para frente plana para frente
 		inp.dive = false
 		if touch.pressed("slot_m") or touch.pressed("hot0"):
@@ -197,6 +199,8 @@ func _process(delta: float) -> void:
 			actor.swap_with_nearest()
 		if Input.is_action_just_pressed("shoulder"):
 			rig.shoulder = -rig.shoulder
+		rig.olho_livre = Input.is_action_pressed("olho_livre")
+		rig.olhar_tras = Input.is_action_pressed("olhar_tras") and actor.veiculo != null
 		for i in 3:
 			if Input.is_action_just_pressed("slot_%d" % (i + 1)) and not actor.modo_construir:
 				inp.switch_to = i
@@ -236,20 +240,21 @@ func _process(delta: float) -> void:
 		# Acompanhar o giro contínuo do analógico entre dois quadros de câmera.
 		rig.yaw = actor.yaw
 	rig.add_look(dx, dy)
-	# dirigindo: sem mexer a câmera por um instante, ela volta para trás do carro
-	if actor.veiculo:
-		_sem_olhar = 0.0 if look.length() > 0.5 else _sem_olhar + delta
-		if _sem_olhar > 0.9 and absf(actor.veiculo.velocidade) > 2.0:
-			rig.yaw = lerp_angle(rig.yaw, actor.veiculo.global_rotation.y + (PI if actor.veiculo.velocidade < -1.0 else 0.0), clampf(delta * 2.2, 0.0, 1.0))
-			rig.pitch = lerpf(rig.pitch, -0.22, clampf(delta * 1.5, 0.0, 1.0))
+	# dirigindo: a câmera volta sozinha para trás do veículo (CameraRig._veiculo)
+	rig.notificar_olhar(look.length())
 
 	rig.zoom = held.data.zoom if held else 1.0
 	rig.scoped = held != null and held.data.scope_overlay
 	rig.sprint_fov = actor.is_sprinting()
 	actor.yaw = rig.yaw
 	actor.pitch = rig.pitch
-	inp.aim_origin = rig.aim_origin()
-	inp.aim_dir = rig.aim_forward()
+	if rig.olho_livre and actor.veiculo == null:
+		# olho livre: a câmera olha em volta, mas o personagem e o tiro seguem para a frente
+		inp.aim_origin = rig.aim_origin_base()
+		inp.aim_dir = rig.aim_forward_base()
+	else:
+		inp.aim_origin = rig.aim_origin()
+		inp.aim_dir = rig.aim_forward()
 	if inp.exit_ship and actor.state == Actor.State.IN_SHIP:
 		# O salto do balão não pode também abrir o planador.
 		inp.jump_pressed = false

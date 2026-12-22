@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="PerfilCameraVeiculo" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/config/perfil_camera_veiculo.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+nome = "caminhao"
+altura_pivo = 3.0
+distancia_min = 7.0
+distancia_max = 11.0
+faixas_dist = PackedFloat32Array(8.0, 8.4, 9.0, 9.8, 10.4)
+faixas_fov = PackedFloat32Array(70, 72, 75, 78, 80)
+pitch = -0.24
+seguir_giro = 2.5
+antecipar_curva = 0.1
+lateral_curva = 0.7
+suavizar_altura = 3.5

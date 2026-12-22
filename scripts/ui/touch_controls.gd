@@ -17,6 +17,7 @@ var _look_fingers := {}     # índice -> última posição
 var _look_accum := Vector2.ZERO
 var context_swap := ""      # texto do botão Trocar (vazio = escondido)
 var in_ship := false
+var dirigindo := false       # no veículo: mostra o botão de olhar para trás
 var construindo := false     # modo construir: mostra os botões das peças
 var sprint_lock := false     # botão CORRER: corrida travada (anda para frente sozinho)
 var font: Font
@@ -35,7 +36,7 @@ func _ready() -> void:
 			_buttons[nome].alfa = float(o.get("alfa", 1.0))
 
 ## Botões que o jogador pode mover no editor de HUD.
-const EDITAVEIS := ["sprint", "fire", "aim", "weapon", "crouch", "jump", "reload", "slot_m", "prone", "slide", "shoulder"]
+const EDITAVEIS := ["sprint", "fire", "aim", "weapon", "crouch", "jump", "reload", "slot_m", "prone", "slide", "shoulder", "olho", "tras"]
 
 ## Arte dos botões (recortada da referência de HUD do projeto). Sem arte: base vazia + ícone.
 const ARTE := {"sprint": "correr", "fire": "fogo", "aim": "mira", "weapon": "trocar", "crouch": "agachar",
@@ -80,6 +81,9 @@ static func layout_padrao() -> Dictionary:
 	add.call("prone", Vector2(-70, -69), 40, "deitar", Vector2(1, 1))
 	add.call("slide", Vector2(-164, -50), 34, "deslizar", Vector2(1, 1))
 	add.call("shoulder", Vector2(-260, 190), 23, "ombro", Vector2(1, 0))
+	# olho livre: segurar e arrastar gira só a câmera; ao soltar, ela volta
+	add.call("olho", Vector2(-330, 190), 25, "olho", Vector2(1, 0))
+	add.call("tras", Vector2(-100, -380), 30, "retrovisor", Vector2(1, 1))
 	add.call("swap", Vector2(0, -175), 40, "TROCAR", Vector2(0.5, 1))
 	add.call("construir", Vector2(-350, -280), 32, "construir", Vector2(1, 1))
 	add.call("b_parede", Vector2(-420, -215), 30, "parede", Vector2(1, 1))
@@ -104,6 +108,8 @@ func _is_visible(name: String) -> bool:
 		return false
 	if name == "swap":
 		return context_swap != ""
+	if name == "tras":
+		return dirigindo
 	if name == "construir" or name.begins_with("b_"):
 		if not DestruicaoDados.CONSTRUCAO_ATIVA:
 			return false
