@@ -17,6 +17,8 @@ const GRANADA_MAX := 6
 const SEM_CASA := -2
 var granadas := 0
 var granada_slot := SEM_CASA
+## Drone Crow Lift: ocupa uma casa de arma (reutilizável, com recarga).
+var drone_slot := SEM_CASA
 ## Materiais de construção (índice = DestructiblePiece.MaterialType: madeira, pedra, metal).
 var materiais := [0, 0, 0]
 
@@ -42,7 +44,7 @@ func held_item() -> String:
 
 func free_slot() -> int:
 	for i in SLOTS:
-		if slots[i] == null and i != granada_slot:
+		if slots[i] == null and i != granada_slot and i != drone_slot:
 			return i
 	return -1
 

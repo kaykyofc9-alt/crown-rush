@@ -38,6 +38,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				actor.input.switch_to = Inventory.KIT
 			KEY_6:
 				actor.input.switch_to = Inventory.ENERGETICO
+			KEY_7, KEY_8, KEY_9:
+				actor.input.escudo = event.keycode - KEY_6   # 7 Guard, 8 Bastion, 9 Dome
+			KEY_V:
+				actor.input.escudo = -1                      # liga/desliga o último escudo
 			KEY_G:
 				# G: vai direto para a casa da granada (se tiver)
 				if actor.inventory.granada_slot != Inventory.SEM_CASA:
@@ -164,6 +168,11 @@ func _process(delta: float) -> void:
 			inp.switch_to = Inventory.KIT
 		if touch.pressed("hot5"):
 			inp.switch_to = Inventory.ENERGETICO
+		touch.tem_escudo = actor.escudo != null
+		touch.escudo_ligado = actor.escudo.tipo if actor.escudo else 0
+		for k in 3:
+			if touch.pressed(["e_guard", "e_bastion", "e_dome"][k]):
+				inp.escudo = k + 1
 		inp.aim = _aim_toggle
 	else:
 		look = _mouse_look

@@ -289,6 +289,44 @@ func _act(delta: float) -> void:
 	var w := actor.inventory.held()
 	if w != null and mode != Mode.FIGHT and not w.is_melee() and w.mag < w.data.magazine / 2:
 		inp.reload_pressed = true
+	_escudo_e_drone(delta)
+
+## Escudo: liga quando está vulnerável em combate (recarregando, curando, atrás da cobertura
+## levando tiro). Dome para curar, Guard contra inimigo de frente e longe, Bastion perto.
+## Atirar desliga sozinho (mesma regra do jogador). Drone: atravessa a zona de longe ou
+## foge de uma luta perdida.
+var _escudo_t := 0.0
+func _escudo_e_drone(delta: float) -> void:
+	_escudo_t -= delta
+	var inp := actor.input
+	var e := actor.escudo
+	if e != null and _escudo_t <= 0.0:
+		_escudo_t = 0.4
+		var w := actor.inventory.held()
+		var recarregando := w != null and w.reloading > 0.0
+		var curando := actor.using_item() != ""
+		var luta := mode == Mode.FIGHT and enemy != null and enemy.alive
+		if not e.ligado():
+			if luta and (recarregando or curando or (_cover_t > 0.0 and _dano_rec > 0.0)) and _rng.randf() < 0.45 + skill * 0.5:
+				var d := actor.global_position.distance_to(enemy.global_position)
+				var t := EscudoDados.Tipo.DOME if curando else (EscudoDados.Tipo.GUARD if d > 12.0 else EscudoDados.Tipo.BASTION)
+				if e.pode_ligar(t):
+					inp.escudo = t
+		elif not luta and not curando:
+			inp.escudo = e.tipo   # fora de combate: desliga e deixa a energia recarregar
+	var dr := actor.drone
+	if dr != null and actor.state == Actor.State.GROUND and not dr.ativo() and dr.recarga_restante() <= 0.0:
+		var destino := Vector3.INF
+		if mode == Mode.ZONE and actor.global_position.distance_to(target_pos) > 140.0:
+			destino = target_pos
+		elif mode == Mode.FIGHT and _fuga_t > 0.0 and enemy != null:
+			var longe := actor.global_position - enemy.global_position
+			longe.y = 0.0
+			destino = actor.global_position + longe.normalized() * 70.0
+		if destino != Vector3.INF and dr.impedimento() == "":
+			if actor.usar_drone():
+				landing = destino
+				_avaliou_pouso = true
 
 func _face(dir: Vector3) -> void:
 	if dir.length_squared() < 0.01:

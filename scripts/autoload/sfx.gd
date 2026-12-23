@@ -155,6 +155,12 @@ func _sintetizar_tudo() -> void:
 	st["granada_quique"] = _granada_quique()
 	st["alma"] = _alma()
 	st["espalhar"] = _espalhar()
+	st["escudo_ligar"] = _escudo_varredura(true)
+	st["escudo_desligar"] = _escudo_varredura(false)
+	st["escudo_impacto"] = _escudo_impacto()
+	st["escudo_quebrar"] = _escudo_quebrar()
+	st["drone_ligar"] = _drone_ligar()
+	st["drone_quebrar"] = _drone_quebrar()
 	call_deferred("_entregar", st, va)
 
 func _entregar(st: Dictionary, va: Dictionary) -> void:
@@ -935,4 +941,93 @@ func _espalhar() -> AudioStreamWAV:
 			var f: float = b[1]
 			v += (sin(tt * TAU * f) + 0.5 * sin(tt * TAU * f * 1.53) + rz[i] * 0.4) * float(b[2]) * exp(-tt * 45.0)
 		s[i] = v * 0.6
+	return _make(s)
+
+## Escudo ligando/desligando: zumbido elétrico com varredura de tom (sobe ao ligar, desce
+## ao desligar) e um brilho agudo de "campo" por cima.
+func _escudo_varredura(liga: bool) -> AudioStreamWAV:
+	var dur := 0.42 if liga else 0.3
+	var n := int(RATE * dur)
+	var rz := _ruido(n, 401 if liga else 402)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var fase := 0.0
+	var fase2 := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		var k := t / dur
+		var f := lerpf(140.0, 520.0, k) if liga else lerpf(480.0, 110.0, k)
+		fase += f / RATE
+		fase2 += f * 4.03 / RATE
+		var env := smoothstep(0.0, 0.04, t) * (1.0 - k) * (1.0 - k * 0.3)
+		var zumbido := sin(fase * TAU) * 0.5 + signf(sin(fase * TAU * 0.5)) * 0.12
+		var brilho := sin(fase2 * TAU) * 0.18 * (1.0 - k)
+		s[i] = (zumbido + brilho + rz[i] * 0.06) * env * 0.7
+	return _make(s)
+
+## Tiro batendo no escudo: estalo elétrico curto + "tóin" metálico abafado do campo.
+func _escudo_impacto() -> AudioStreamWAV:
+	var n := int(RATE * 0.22)
+	var rz := _ruido(n, 403)
+	var bp := _passa_faixa(rz, 3200.0, 2.0, RATE)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	for i in n:
+		var t := float(i) / RATE
+		var estalo := bp[i] * exp(-t * 60.0) * 1.4
+		var campo := (sin(t * TAU * 610.0) * 0.6 + sin(t * TAU * 917.0) * 0.3) * exp(-t * 18.0) * 0.5
+		s[i] = (estalo + campo) * 0.75
+	return _make(s)
+
+## Escudo quebrando: estilhaço cristalino (várias notas agudas desafinadas) + queda grave.
+func _escudo_quebrar() -> AudioStreamWAV:
+	var n := int(RATE * 0.9)
+	var rz := _ruido(n, 404)
+	var hp := _passa_faixa(rz, 5200.0, 1.2, RATE)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var notas := [1870.0, 2330.0, 2790.0, 3410.0, 4150.0]
+	for i in n:
+		var t := float(i) / RATE
+		var cristal := 0.0
+		for j in notas.size():
+			var t0 := j * 0.035
+			if t > t0:
+				cristal += sin((t - t0) * TAU * notas[j]) * exp(-(t - t0) * 9.0) * 0.16
+		var queda := sin(t * TAU * lerpf(220.0, 60.0, minf(t / 0.6, 1.0))) * exp(-t * 4.0) * 0.4
+		s[i] = (cristal + hp[i] * exp(-t * 7.0) * 0.6 + queda) * 0.8
+	return _make(s)
+
+## Drone armando: motores subindo de rotação (zumbido com batimento das 4 hélices).
+func _drone_ligar() -> AudioStreamWAV:
+	var n := int(RATE * 1.1)
+	var rz := _ruido(n, 405)
+	var bp := _passa_faixa(rz, 900.0, 1.5, RATE)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var fase := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		var f := lerpf(60.0, 230.0, minf(t / 0.45, 1.0))
+		fase += f / RATE
+		var pa := absf(sin(fase * TAU)) * 0.6 + absf(sin(fase * TAU * 1.013)) * 0.4
+		var env := smoothstep(0.0, 0.08, t) * (1.0 - smoothstep(0.75, 1.1, t))
+		s[i] = (pa - 0.5 + bp[i] * 0.5) * env * 0.6
+	return _make(s)
+
+## Drone destruído: estouro seco + chiado de faíscas + motor morrendo.
+func _drone_quebrar() -> AudioStreamWAV:
+	var n := int(RATE * 0.8)
+	var rz := _ruido(n, 406)
+	var bp := _passa_faixa(rz, 2400.0, 1.0, RATE)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var fase := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		fase += lerpf(230.0, 40.0, minf(t / 0.7, 1.0)) / RATE
+		var estouro := rz[i] * exp(-t * 30.0)
+		var faisca := bp[i] * exp(-t * 5.0) * (0.5 + 0.5 * signf(sin(t * TAU * 23.0)))
+		var motor := (absf(sin(fase * TAU)) - 0.5) * exp(-t * 3.0) * 0.5
+		s[i] = (estouro * 0.9 + faisca * 0.4 + motor) * 0.8
 	return _make(s)

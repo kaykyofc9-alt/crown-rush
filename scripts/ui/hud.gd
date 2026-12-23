@@ -594,6 +594,8 @@ func _draw_status(s: Vector2, k: float, c: Vector2, p: Actor) -> void:
 func _draw_armas(s: Vector2, k: float, p: Actor) -> void:
 	if DestruicaoDados.CONSTRUCAO_ATIVA:
 		_draw_materiais(s, k, p)
+	if p.escudo != null:
+		_draw_escudo(s, k, p.escudo)
 	var inv := p.inventory
 	var held := inv.held()
 	var raridade := [Color(0.5, 0.5, 0.52), Color(0.25, 0.6, 0.2), Color(0.15, 0.45, 0.85), Color(0.5, 0.2, 0.75), Color(0.85, 0.55, 0.1)]
@@ -612,6 +614,11 @@ func _draw_armas(s: Vector2, k: float, p: Actor) -> void:
 			bg = Color(0.4, 0.55, 0.2)
 			icone = "granada"
 			cont = str(inv.granadas)
+		elif i >= 1 and inv.drone_slot == i - 1 and p.drone != null:
+			bg = Color(0.85, 0.6, 0.1)
+			icone = "drone"
+			var rest := p.drone.recarga_restante()
+			cont = str(ceili(rest)) + "s" if rest > 0.0 else ""
 		elif i <= 3:
 			var wi: WeaponInstance = inv.melee if i == 0 else inv.slots[i - 1]
 			if wi != null:
@@ -931,3 +938,36 @@ func _draw_altimetro(s: Vector2, k: float, p: Actor) -> void:
 	draw_rect(Rect2(centro - Vector2(160, 21) * k, Vector2(320, 53) * k), Color(0.04, 0.05, 0.12, 0.68))
 	_text(centro, dica, int(18 * k), Color("ffe09a"), true)
 	_text(centro + Vector2(0, 22 * k), guia, int(15 * k), Color.WHITE, true)
+
+## Núcleo de Escudo: barras de energia e integridade acima das barras de vida,
+## escudo ligado em destaque, recarga após quebrar e atalhos (PC).
+func _draw_escudo(s: Vector2, k: float, e: EscudoEnergia) -> void:
+	var largura := 150.0 * k
+	# canto esquerdo, logo acima das barras de escudo/vida
+	var x := 22.0 * k
+	var y := s.y - 160.0 * k
+	draw_rect(Rect2(x - 6 * k, y - 6 * k, largura + 12 * k, 70 * k), Color(0, 0, 0, 0.3))
+	var nome: String = EscudoDados.NOMES[e.tipo] if e.ligado() else "Escudo"
+	var cor_nome := Color(0.5, 0.9, 1.0) if e.ligado() else Color(1, 1, 1, 0.85)
+	var espera := e.bloqueado_ate - EscudoEnergia.agora()
+	if espera > 0.0:
+		nome = "Quebrado %.0fs" % ceilf(espera)
+		cor_nome = Color(1, 0.5, 0.4)
+	_text(Vector2(x, y + 12 * k), nome, int(14 * k), cor_nome)
+	# energia
+	var fe := e.energia / EscudoDados.ENERGIA_MAX
+	draw_rect(Rect2(x, y + 20 * k, largura, 10 * k), Color(0.1, 0.12, 0.16, 0.85))
+	draw_rect(Rect2(x, y + 20 * k, largura * fe, 10 * k), Color(0.3, 0.8, 1.0) if e.energia >= EscudoDados.ENERGIA_MIN_ATIVAR else Color(0.4, 0.5, 0.6))
+	draw_line(Vector2(x + largura * EscudoDados.ENERGIA_MIN_ATIVAR / EscudoDados.ENERGIA_MAX, y + 20 * k), Vector2(x + largura * EscudoDados.ENERGIA_MIN_ATIVAR / EscudoDados.ENERGIA_MAX, y + 30 * k), Color(1, 1, 1, 0.6), 1.0)
+	# integridade
+	var fi := e.integridade / 100.0
+	draw_rect(Rect2(x, y + 34 * k, largura, 7 * k), Color(0.1, 0.12, 0.16, 0.85))
+	draw_rect(Rect2(x, y + 34 * k, largura * fi, 7 * k), Color(1.0, 0.4, 0.3).lerp(Color(0.92, 0.97, 1.0), fi))
+	# três escudos (ícones; atalhos no PC)
+	var nomes := ["escudo_guard", "escudo_bastion", "escudo_dome"]
+	for i in 3:
+		var c := Vector2(x + largura * (i + 0.5) / 3.0, y + 54 * k)
+		var sel := e.tipo == i + 1
+		Icones.desenhar(self, nomes[i], c, 9 * k, Color(1, 0.85, 0.4) if sel else Color(1, 1, 1, 0.75))
+		if not Settings.is_touch():
+			_text(c + Vector2(11 * k, 5 * k), str(7 + i), int(11 * k), Color(1, 1, 1, 0.6))

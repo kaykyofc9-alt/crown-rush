@@ -69,6 +69,9 @@ var _ground_height_cache := 0.0
 var _ground_check_timer := 0.0
 var _rng := RandomNumberGenerator.new()
 
+## Núcleo de Escudo (null até pegar o item) e drone Crow Lift (null até pegar).
+var escudo: EscudoEnergia = null
+var drone: DroneElevacao = null
 var hoodie_color := Color.WHITE   # cor da roupa (tinge a alma coletada pelo drone)
 
 func setup(p_movement: MovementConfig, p_rules: MatchConfig, p_arena: Node, p_name: String, player: bool, hoodie: Color, melee: WeaponData) -> void:
@@ -154,11 +157,14 @@ func _physics_process(delta: float) -> void:
 	_hurt_timer -= delta
 	survived_time += delta
 	rotation.y = yaw
-	match state:
-		State.SKYDIVE, State.PARACHUTE:
-			_sky_move(delta)
-		State.GROUND:
-			_ground_move(delta)
+	_pedidos_escudo()
+	var no_drone := drone != null and drone.ativo() and drone.conduzir(delta)
+	if not no_drone:
+		match state:
+			State.SKYDIVE, State.PARACHUTE:
+				_sky_move(delta)
+			State.GROUND:
+				_ground_move(delta)
 	_update_weapon(delta)
 	_update_healing(delta)
 	_pickup_timer -= delta
@@ -1175,6 +1181,8 @@ func _update_weapon(delta: float) -> void:
 		_mira_parada = 0.0
 		if input.fire_pressed and inventory.current == inventory.granada_slot and inventory.granadas > 0:
 			_arremessar_granada()
+		elif input.fire_pressed and inventory.current == inventory.drone_slot and drone != null:
+			usar_drone()
 		elif input.fire_pressed and inventory.current >= Inventory.KIT:
 			start_heal(inventory.current)
 		return
@@ -1354,6 +1362,10 @@ func _soltar_casa(casa: int) -> void:
 	var pos := global_position + Vector3(0, 0.3, 0) - global_basis.z * 0.8
 	if casa == inventory.granada_slot:
 		return
+	if casa == inventory.drone_slot and drone != null:
+		arena._spawn_item(LootPickup.Kind.DRONE, 1, pos)
+		_perder_drone()
+		return
 	if casa >= 0 and casa < Inventory.SLOTS and inventory.slots[casa] != null:
 		arena.spawn_weapon_pickup((inventory.slots[casa] as WeaponInstance).data, pos)
 		inventory.slots[casa] = null
@@ -1466,6 +1478,8 @@ func primeiro_tiro_pronto() -> bool:
 	return w != null and aiming and w.data.first_shot_time > 0.0 and w.data.pellets <= 1 and _mira_parada >= w.data.first_shot_time and w.bloom < 0.05
 
 func _fire(w: WeaponInstance) -> void:
+	if escudo and escudo.ligado():
+		escudo.desligar()   # atirar desliga o escudo
 	w.cooldown = 1.0 / w.data.fire_rate
 	w.mag -= 1
 	_cancel_use()
@@ -1574,6 +1588,13 @@ func _hitscan(d: WeaponData, origin: Vector3, dir: Vector3, muzzle: Vector3) -> 
 	_aplicar_bala(d, muzzle, end, hit)
 
 func _aplicar_bala(d: WeaponData, muzzle: Vector3, end: Vector3, hit: Dictionary) -> void:
+	# escudo energético ou drone no caminho: a bala para nele
+	if not EscudoEnergia.barreiras.is_empty():
+		var bar := EscudoEnergia.interceptar(muzzle, end, self)
+		if not bar.is_empty():
+			arena.spawn_tracer(muzzle, bar.ponto, d.color, d.kind)
+			bar.alvo.absorver(dano_na_distancia(d, muzzle.distance_to(bar.ponto)), bar.ponto, self)
+			return
 	arena.spawn_tracer(muzzle, end, d.color, d.kind)
 	if hit:
 		var target := hit.collider as Actor
@@ -1590,6 +1611,13 @@ func _aplicar_bala(d: WeaponData, muzzle: Vector3, end: Vector3, hit: Dictionary
 ## Calcula o dano de um acerto (usado por hitscan e projéteis).
 var ultimo_no_escudo := 0.0
 var ultimo_na_vida := 0.0
+
+## Dano de corpo de uma arma a essa distância (sem multiplicador de cabeça).
+func dano_na_distancia(d: WeaponData, dist: float) -> float:
+	var falloff := 1.0
+	if dist > d.effective_range:
+		falloff = lerpf(1.0, d.falloff_min, clampf((dist - d.effective_range) / d.effective_range, 0.0, 1.0))
+	return (DestruicaoDados.DANO_PICARETA_ATOR if d.kind == WeaponData.Kind.MELEE else d.damage) * falloff
 
 func apply_hit(target: Actor, d: WeaponData, point: Vector3, dist: float) -> void:
 	if not target.alive or target == self:
@@ -1632,6 +1660,13 @@ func apply_pickaxe_hit() -> void:
 	if not alive or _golpe_dados == null or state != State.GROUND:
 		return
 	var hit := pickaxe_ray(_golpe_dados.effective_range)
+	if not EscudoEnergia.barreiras.is_empty():
+		var olho := eye_position()
+		var fim: Vector3 = hit.position if not hit.is_empty() else olho + input.aim_dir.normalized() * _golpe_dados.effective_range
+		var bar := EscudoEnergia.interceptar(olho, fim, self)
+		if not bar.is_empty():
+			bar.alvo.absorver(DestruicaoDados.DANO_PICARETA_ATOR, bar.ponto, self)
+			return
 	if hit.is_empty():
 		return
 	if hit.collider is Actor:
@@ -1795,6 +1830,10 @@ func _auto_pickup() -> void:
 				_swap_weapon(p)
 		elif p.kind == LootPickup.Kind.GRENADE:
 			_pegar_granada(p, false)
+		elif p.kind == LootPickup.Kind.NUCLEO:
+			_pegar_nucleo(p)
+		elif p.kind == LootPickup.Kind.DRONE:
+			_pegar_drone(p)
 		else:
 			_take_consumable(p)
 
@@ -1886,6 +1925,11 @@ func _take_consumable(p: LootPickup) -> void:
 
 ## Volta ao estado inicial (fim da sala de espera): sem itens, vida cheia, dentro do balão.
 func reiniciar_para_balao(melee: WeaponData) -> void:
+	if escudo:
+		escudo.desligar()
+		escudo.queue_free()
+		escudo = null
+	_perder_drone()
 	inventory = Inventory.new(melee)
 	visual.set_weapon(inventory.held().data)
 	health = max_health
@@ -1901,3 +1945,65 @@ func reiniciar_para_balao(melee: WeaponData) -> void:
 	input.move = Vector2.ZERO
 	inventory_changed.emit()
 	vitals_changed.emit()
+
+# ------------------------------------------------------------------ escudo e drone
+## Pega o Núcleo de Escudo (fora das casas da barra). Já tendo: enche a energia.
+func _pegar_nucleo(p: LootPickup) -> void:
+	if escudo == null:
+		escudo = EscudoEnergia.new(self)
+		add_child(escudo)
+	else:
+		if escudo.energia >= EscudoDados.ENERGIA_MAX - 1.0:
+			return
+		escudo.energia = EscudoDados.ENERGIA_MAX
+	arena.take_pickup(p, self)
+	if is_player and arena.get("hud") and arena.hud.has_method("toast"):
+		arena.hud.toast("Núcleo de Escudo: 7 Guard · 8 Bastion · 9 Dome · V último" if not Settings.is_touch() else "Núcleo de Escudo!")
+	inventory_changed.emit()
+
+## Pega o drone: precisa de uma casa de arma livre (só um drone por personagem).
+func _pegar_drone(p: LootPickup) -> void:
+	if drone != null:
+		return
+	var casa := inventory.free_slot()
+	if casa < 0:
+		return
+	drone = DroneElevacao.new(self)
+	add_child(drone)
+	inventory.drone_slot = casa
+	arena.take_pickup(p, self)
+	inventory_changed.emit()
+	_on_weapon_changed()
+
+func _perder_drone() -> void:
+	if drone == null:
+		return
+	if drone.ativo():
+		drone._encerrar(false)
+	drone.queue_free()
+	drone = null
+	inventory.drone_slot = Inventory.SEM_CASA
+	inventory_changed.emit()
+
+func usar_drone() -> bool:
+	if drone == null:
+		return false
+	var motivo := drone.impedimento()
+	if motivo != "":
+		if is_player and arena.get("hud") and arena.hud.has_method("toast"):
+			arena.hud.toast("Drone: " + (motivo if motivo != "recarregando" else "recarregando (%ds)" % ceili(drone.recarga_restante())))
+		return false
+	_cancel_use()
+	return drone.usar()
+
+func _pedidos_escudo() -> void:
+	if input.escudo == 0:
+		return
+	if escudo == null:
+		if is_player and arena.get("hud") and arena.hud.has_method("toast"):
+			arena.hud.toast("Sem Núcleo de Escudo")
+		return
+	var t := input.escudo if input.escudo > 0 else (escudo.tipo if escudo.ligado() else escudo.ultimo)
+	if not escudo.alternar(t) and not escudo.ligado() and is_player and t != escudo.tipo:
+		if escudo.energia < EscudoDados.ENERGIA_MIN_ATIVAR:
+			Sfx.play("ui", -10.0)

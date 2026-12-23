@@ -212,6 +212,11 @@ func abrir_bau_perto(a: Actor) -> bool:
 		_spawn_item(LootPickup.Kind.MEDKIT, 1, c + frente * 0.9 - lado * 0.9)
 	if _rng.randf() < 0.45:
 		_spawn_item(LootPickup.Kind.GRENADE, _rng.randi_range(1, 2), c - frente * 0.6)
+	var extra := _rng.randf()
+	if extra < 0.16:
+		_spawn_item(LootPickup.Kind.NUCLEO, 1, c - frente * 0.6 + lado * 0.8)
+	elif extra < 0.26:
+		_spawn_item(LootPickup.Kind.DRONE, 1, c - frente * 0.6 + lado * 0.8)
 	if a == player:
 		hud.toast("Baú aberto!")
 		rig.shake = maxf(rig.shake, 0.4)
@@ -455,6 +460,10 @@ func _random_loot(p: Vector3, municao: Vector3) -> void:
 		_spawn_item(LootPickup.Kind.AMMO, _ammo_amount(t), p, t)
 	elif r < 0.75:
 		_spawn_item(LootPickup.Kind.GRENADE, _rng.randi_range(1, 2), p)
+	elif r < 0.775:
+		_spawn_item(LootPickup.Kind.NUCLEO, 1, p)
+	elif r < 0.79:
+		_spawn_item(LootPickup.Kind.DRONE, 1, p)
 	elif r < 0.84:
 		_spawn_item(LootPickup.Kind.BANDAGE, 3, p)
 	elif r < 0.93:
@@ -568,6 +577,10 @@ func drop_inventory(a: Actor) -> void:
 		itens.append([LootPickup.Kind.SHIELD, null, a.inventory.shield_potions, 0])
 	if a.inventory.granadas > 0:
 		itens.append([LootPickup.Kind.GRENADE, null, a.inventory.granadas, 0])
+	if a.escudo != null:
+		itens.append([LootPickup.Kind.NUCLEO, null, 1, 0])
+	if a.drone != null:
+		itens.append([LootPickup.Kind.DRONE, null, 1, 0])
 	if itens.is_empty():
 		return
 	var space := get_world_3d().direct_space_state

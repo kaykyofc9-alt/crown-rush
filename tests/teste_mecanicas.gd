@@ -189,7 +189,12 @@ func _teste_bau() -> void:
 	_ok(m._baus.size() > 0, "baús espalhados (%d)" % m._baus.size())
 	if m._baus.is_empty():
 		return
+	# o teste do botão usa um baú no térreo (fora de prédio): a mecânica é a mesma
 	var b: Bau = m._baus[0]
+	for x: Bau in m._baus:
+		if absf(x.global_position.y - m.island.height_at(x.global_position.x, x.global_position.z)) < 0.4:
+			b = x
+			break
 	_por(b.global_position + b.global_basis.z * 1.5 + Vector3(0, 0.3, 0), b.global_position)
 	var aberto_antes := b.aberto
 	await _esperar(0.6)
@@ -202,6 +207,23 @@ func _teste_bau() -> void:
 	_ok(m._all_pickups.size() >= n_antes + 3, "baú solta arma + munição + item")
 	await _esperar(0.6)
 	await _foto("bau")
+
+	# nenhum baú flutuando: tem chão (terreno ou piso) logo abaixo de cada um
+	# (só os de perto: a colisão das construções carrega por região, em volta da câmera)
+	var soltos := 0
+	var perto := 0
+	var espaco := p.get_world_3d().direct_space_state
+	for x: Bau in m._baus:
+		# ao ar livre e perto (dentro de prédio o piso de cima carrega com a colisão interna)
+		if x.global_position.distance_to(p.global_position) > 40.0 or x.global_position.y - m.island.height_at(x.global_position.x, x.global_position.z) > 2.0:
+			continue
+		perto += 1
+		var ini := x.global_position + Vector3.UP * 0.3
+		var q := PhysicsRayQueryParameters3D.create(ini, ini + Vector3.DOWN * 1.0, Actor.LAYER_WORLD)
+		if espaco.intersect_ray(q).is_empty() and absf(x.global_position.y - m.island.height_at(x.global_position.x, x.global_position.z)) > 0.4:
+			soltos += 1
+			print("  baú sem chão em ", x.global_position)
+	_ok(soltos == 0, "os %d baús ao ar livre perto do jogador têm chão embaixo" % perto)
 
 func _chao(x: float, z: float) -> float:
 	var q := PhysicsRayQueryParameters3D.create(Vector3(x, 400, z), Vector3(x, -50, z), 1)

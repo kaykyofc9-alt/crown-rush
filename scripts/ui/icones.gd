@@ -260,6 +260,29 @@ static func desenhar(ci: CanvasItem, nome: String, c: Vector2, r: float, cor: Co
 			ci.draw_line(c + Vector2(r * 0.15, -r * 0.6), c + Vector2(r * 0.55, -r * 0.05), Color(0.3, 0.3, 0.32), w * 1.3)
 			ci.draw_arc(c + Vector2(-r * 0.32, -r * 0.72), r * 0.17, 0, TAU, 12, Color(0.8, 0.8, 0.82), w)
 			ci.draw_circle(c + Vector2(-r * 0.2, -r * 0.05), r * 0.13, Color(1, 1, 1, 0.35))
+		"drone":   # drone visto de cima: corpo, 4 braços e hélices
+			var amarelo := Color(1.0, 0.78, 0.15)
+			for k in 4:
+				var a := PI * 0.25 + PI * 0.5 * k
+				var p := c + Vector2.from_angle(a) * r * 0.62
+				ci.draw_line(c, p, cor, w * 1.6)
+				ci.draw_arc(p, r * 0.3, 0, TAU, 14, Color(cor, 0.8), w)
+				ci.draw_circle(p, r * 0.1, amarelo)
+			ci.draw_rect(Rect2(c - Vector2(r, r) * 0.26, Vector2(r, r) * 0.52), Color(0.16, 0.17, 0.22))
+			ci.draw_circle(c, r * 0.13, Color(0.3, 0.85, 1.0))
+		"escudo_guard", "escudo_bastion", "escudo_dome":   # silhueta azul do formato do escudo
+			var az := Color(0.4, 0.85, 1.0, cor.a)
+			ci.draw_circle(c + Vector2(0, -r * 0.42), r * 0.16, cor)
+			ci.draw_line(c + Vector2(0, -r * 0.25), c + Vector2(0, r * 0.3), cor, w * 1.6)
+			ci.draw_line(c + Vector2(0, r * 0.3), c + Vector2(-r * 0.2, r * 0.75), cor, w * 1.4)
+			ci.draw_line(c + Vector2(0, r * 0.3), c + Vector2(r * 0.2, r * 0.75), cor, w * 1.4)
+			if nome == "escudo_dome":
+				ci.draw_arc(c + Vector2(0, r * 0.05), r * 0.85, 0, TAU, 32, az, w * 1.6)
+			elif nome == "escudo_bastion":
+				ci.draw_arc(c + Vector2(0, r * 0.75), r * 0.85, PI, TAU, 24, az, w * 1.8)
+				ci.draw_line(c + Vector2(-r * 0.85, r * 0.75), c + Vector2(r * 0.85, r * 0.75), Color(az, 0.5), w)
+			else:
+				ci.draw_arc(c + Vector2(-r * 0.9, 0), r * 1.2, -0.55, 0.55, 12, az, w * 2.2)
 		"pocao":   # frasco azul
 			ci.draw_circle(c + Vector2(0, r * 0.2), r * 0.62, Color(0.3, 0.6, 1.0, 0.95))
 			ci.draw_rect(Rect2(c + Vector2(-r * 0.2, -r * 0.75), Vector2(r * 0.4, r * 0.4)), Color(0.75, 0.88, 1.0))

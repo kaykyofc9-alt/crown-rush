@@ -181,13 +181,25 @@ func _mapa(a: Actor) -> void:
 	var escaladas := 0
 	var vaults := 0
 	var paredes := 0
-	var meio: float = m.rules.map_size * 0.45
 	var ex: Array[RID] = [a.get_rid()]
+	# a colisão das construções carrega por região, perto da câmera: o teste visita áreas
+	# com prédios (Bairro Central, Kyoto, Kamakura, Aomori) e sorteia pontos em volta
+	var centros: Array[Vector2] = [Vector2(60, -90), Vector2(80, 820), Vector2(-500, -560), Vector2(-820, -820)]
+	var c_i := -1
+	var centro := Vector2.ZERO
 	for i in 6000:
 		if paredes >= 400:
 			break
-		var x := rng.randf_range(-meio, meio)
-		var z := rng.randf_range(-meio, meio)
+		if i % 1500 == 0:
+			c_i += 1
+			centro = centros[c_i % centros.size()]
+			var alvo := Vector3(centro.x, m.island.height_at(centro.x, centro.y), centro.y)
+			a.global_position = alvo + Vector3.UP * 2.0
+			for k in 90:
+				m.island.preload_around(alvo)
+				await get_tree().process_frame
+		var x := centro.x + rng.randf_range(-130.0, 130.0)
+		var z := centro.y + rng.randf_range(-130.0, 130.0)
 		var y: float = m.island.height_at(x, z)
 		var dir := Vector3.FORWARD.rotated(Vector3.UP, rng.randf() * TAU)
 		var o := Vector3(x, y + 0.65, z)

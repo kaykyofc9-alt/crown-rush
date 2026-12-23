@@ -19,6 +19,8 @@ var context_swap := ""      # texto do botão Trocar (vazio = escondido)
 var in_ship := false
 var dirigindo := false       # no veículo: mostra o botão de olhar para trás
 var construindo := false     # modo construir: mostra os botões das peças
+var tem_escudo := false      # pegou o Núcleo de Escudo: mostra os 3 botões de escudo
+var escudo_ligado := 0       # tipo ligado (destaca o botão)
 var sprint_lock := false     # botão CORRER: corrida travada (anda para frente sozinho)
 var font: Font
 
@@ -36,7 +38,7 @@ func _ready() -> void:
 			_buttons[nome].alfa = float(o.get("alfa", 1.0))
 
 ## Botões que o jogador pode mover no editor de HUD.
-const EDITAVEIS := ["sprint", "fire", "aim", "weapon", "crouch", "jump", "reload", "slot_m", "prone", "slide", "olho", "tras"]
+const EDITAVEIS := ["sprint", "fire", "aim", "weapon", "crouch", "jump", "reload", "slot_m", "prone", "slide", "olho", "tras", "e_guard", "e_bastion", "e_dome"]
 
 ## Arte dos botões (recortada da referência de HUD do projeto). Sem arte: base vazia + ícone.
 const ARTE := {"sprint": "correr", "fire": "fogo", "aim": "mira", "weapon": "trocar", "crouch": "agachar",
@@ -90,6 +92,10 @@ static func layout_padrao() -> Dictionary:
 	add.call("b_piso", Vector2(-440, -85), 30, "piso", Vector2(1, 1))
 	add.call("b_mat", Vector2(-370, -120), 26, "material", Vector2(1, 1))
 	add.call("eject", Vector2(-174, -186), 80, "SALTAR", Vector2(1, 1))
+	# escudos (só com o Núcleo de Escudo): coluna acima do botão de correr
+	add.call("e_guard", Vector2(48, -410), 28, "escudo_guard", Vector2(0, 1))
+	add.call("e_bastion", Vector2(115, -440), 28, "escudo_bastion", Vector2(0, 1))
+	add.call("e_dome", Vector2(182, -410), 28, "escudo_dome", Vector2(0, 1))
 	# barra de itens (6 casas de 76 px, centrada)
 	for i in 6:
 		add.call("hot%d" % i, Vector2(-200 + i * 80, -58), 38, "", Vector2(0.5, 1))
@@ -109,6 +115,8 @@ func _is_visible(name: String) -> bool:
 		return context_swap != ""
 	if name == "tras":
 		return dirigindo
+	if name.begins_with("e_"):
+		return tem_escudo and not dirigindo
 	if name == "construir" or name.begins_with("b_"):
 		if not DestruicaoDados.CONSTRUCAO_ATIVA:
 			return false
@@ -234,7 +242,8 @@ func _draw() -> void:
 		var b: Dictionary = _buttons[name]
 		var c := _btn_center(b)
 		var r: float = b.r * k
-		var active: bool = _down.has(name) or (name == "sprint" and sprint_lock)
+		var active: bool = _down.has(name) or (name == "sprint" and sprint_lock) \
+			or (escudo_ligado > 0 and name == ["", "e_guard", "e_bastion", "e_dome"][escudo_ligado])
 		var alfa: float = b.get("alfa", 1.0)
 		if name == "swap" or name == "eject":
 			var fill := Color(1, 0.55, 0.17, 0.8) if name == "eject" else Color(0.45, 0.46, 0.48, 0.8)

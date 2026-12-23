@@ -2,7 +2,7 @@ class_name LootPickup
 extends Node3D
 ## Item no chão. Não usa física: a coleta é por distância (mais barato).
 
-enum Kind { WEAPON, AMMO, BANDAGE, MEDKIT, SHIELD, GRENADE }
+enum Kind { WEAPON, AMMO, BANDAGE, MEDKIT, SHIELD, GRENADE, NUCLEO, DRONE }
 
 const AMMO_COLORS := {1: Color(1, 0.9, 0.35), 2: Color(1, 0.6, 0.2), 3: Color(0.4, 0.8, 1), 4: Color(0.7, 0.4, 1)}
 const AMMO_NAMES := {1: "Munição leve", 2: "Munição média", 3: "Cartuchos", 4: "Munição pesada"}
@@ -40,6 +40,10 @@ func label() -> String:
 			return "Energético ×%d" % amount if amount > 1 else "Energético"
 		Kind.GRENADE:
 			return "Granada ×%d" % amount if amount > 1 else "Granada"
+		Kind.NUCLEO:
+			return "Núcleo de Escudo"
+		Kind.DRONE:
+			return "Drone Crow Lift"
 	return "Item"
 
 func _build() -> void:
@@ -50,6 +54,10 @@ func _build() -> void:
 	# Disco de raridade no chão + feixe de luz vertical (o loot aparece de longe).
 	# Malhas e materiais compartilhados por cor: criar ~900 itens fica barato.
 	var rc := Color(0.75, 0.75, 0.8)
+	if kind == Kind.NUCLEO:
+		rc = Color(0.3, 0.8, 1.0)
+	elif kind == Kind.DRONE:
+		rc = Color(1.0, 0.75, 0.2)
 	if kind == Kind.WEAPON:
 		rc = [Color(0.8, 0.8, 0.85), Color(0.35, 0.9, 0.4), Color(0.3, 0.6, 1), Color(0.75, 0.35, 1), Color(1, 0.75, 0.2)][clampi(weapon.rarity, 0, 4)]
 	_compartilhados()
@@ -216,6 +224,10 @@ static func malha_item(k: Kind, tipo: int) -> ArrayMesh:
 				_kit_medico(j)
 			Kind.SHIELD:
 				_energetico(j)
+			Kind.NUCLEO:
+				_nucleo(j)
+			Kind.DRONE:
+				_drone_item(j)
 		_malhas[chave] = j.st.commit()
 	return _malhas[chave]
 
@@ -286,3 +298,35 @@ static func _energetico(pai: _Junta) -> void:
 	_peca(pai, _cl(0.07, 0.02, 16, 0.06), Color(0.82, 0.84, 0.86), Vector3(0, 0.19, 0))
 	_peca(pai, _bx(0.03, 0.006, 0.045), Color(0.7, 0.72, 0.75), Vector3(0.01, 0.485, 0))
 	_peca(pai, _bx(0.03, 0.09, 0.01), Color(0.1, 0.3, 0.6), Vector3(0.0, 0.33, 0.073), Vector3(0, 0, 0.5), 0.2)
+
+## Núcleo de Escudo: esfera de energia azul presa num anel dourado com três placas
+## (uma para cada escudo).
+static func _nucleo(pai: _Junta) -> void:
+	var esf := SphereMesh.new()
+	esf.radius = 0.11
+	esf.height = 0.22
+	esf.radial_segments = 16
+	esf.rings = 8
+	_peca(pai, esf, Color(0.35, 0.85, 1.0), Vector3(0, 0.36, 0), Vector3.ZERO, 0.8)
+	var anel := TorusMesh.new()
+	anel.inner_radius = 0.13
+	anel.outer_radius = 0.17
+	anel.rings = 20
+	anel.ring_segments = 8
+	_peca(pai, anel, Color(1.0, 0.78, 0.2), Vector3(0, 0.36, 0), Vector3(PI * 0.5, 0, 0), 0.2)
+	for k in 3:
+		var a := TAU * k / 3.0
+		_peca(pai, _bx(0.07, 0.1, 0.025), Color(0.16, 0.2, 0.3), Vector3(cos(a) * 0.17, 0.36 + sin(a) * 0.17, 0), Vector3(0, 0, a))
+	_peca(pai, _cl(0.09, 0.05, 12, 0.12), Color(0.16, 0.2, 0.3), Vector3(0, 0.15, 0))
+
+## Drone Crow Lift dobrado: corpo escuro, quatro braços com motores amarelos.
+static func _drone_item(pai: _Junta) -> void:
+	_peca(pai, _bx(0.26, 0.08, 0.26), Color(0.14, 0.15, 0.19), Vector3(0, 0.3, 0))
+	_peca(pai, _cl(0.08, 0.05, 12, 0.11), Color(1.0, 0.78, 0.15), Vector3(0, 0.36, 0), Vector3.ZERO, 0.2)
+	for k in 4:
+		var a := PI * 0.25 + PI * 0.5 * k
+		var d := Vector3(cos(a), 0, sin(a))
+		_peca(pai, _bx(0.04, 0.03, 0.2), Color(0.14, 0.15, 0.19), Vector3(0, 0.3, 0) + d * 0.17, Vector3(0, -a + PI * 0.5, 0))
+		_peca(pai, _cl(0.04, 0.05, 10), Color(1.0, 0.78, 0.15), Vector3(0, 0.32, 0) + d * 0.27)
+		_peca(pai, _bx(0.2, 0.008, 0.03), Color(0.85, 0.88, 0.95), Vector3(0, 0.355, 0) + d * 0.27, Vector3(0, a, 0))
+	_peca(pai, _cl(0.03, 0.03, 8), Color(0.3, 0.85, 1.0), Vector3(0, 0.29, 0.13), Vector3(PI * 0.5, 0, 0), 0.8)

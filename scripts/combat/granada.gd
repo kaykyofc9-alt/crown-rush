@@ -195,10 +195,19 @@ func _explodir() -> void:
 				continue
 			var k := clampf(d / RAIO, 0.0, 1.0)
 			var dano := lerpf(DANO_MAX, DANO_MIN, k * k)
+			# escudo energético entre a explosão e o personagem segura o dano
+			if not EscudoEnergia.barreiras.is_empty() and EscudoEnergia.bloquear_explosao(c, alvo, dano, dono if is_instance_valid(dono) else null):
+				continue
 			a.take_damage(dano, dono if is_instance_valid(dono) else null, false, "Granada")
 			# empurrão para longe da explosão
 			var emp := (alvo - c).normalized() * lerpf(9.0, 2.0, k)
 			a.velocity += Vector3(emp.x, absf(emp.y) * 0.5 + 3.0 * (1.0 - k), emp.z)
+	# drones no ar dentro do raio também levam o dano
+	for x in EscudoEnergia.barreiras.duplicate():
+		if x is DroneElevacao and x.ativo():
+			var dd: float = (x as DroneElevacao)._modelo.global_position.distance_to(c)
+			if dd < RAIO:
+				x.absorver(lerpf(DANO_MAX, DANO_MIN, dd / RAIO), x._modelo.global_position, dono if is_instance_valid(dono) else null)
 	Vidracas.quebrar_raio(get_world_3d(), c, RAIO * 0.8)
 	# construções e cenário destrutível
 	var esfera := SphereShape3D.new()

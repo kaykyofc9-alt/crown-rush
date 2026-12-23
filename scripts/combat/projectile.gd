@@ -32,6 +32,15 @@ func _physics_process(delta: float) -> void:
 		ex.append(shooter.get_rid())
 	var q := PhysicsRayQueryParameters3D.create(from, to, Actor.MASCARA_BALA, ex)
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	# escudo energético / drone no caminho (até o ponto atingido ou o fim do passo)
+	if not EscudoEnergia.barreiras.is_empty():
+		var bar := EscudoEnergia.interceptar(from, hit.position if hit else to, shooter if is_instance_valid(shooter) else null)
+		if not bar.is_empty():
+			var atir: Actor = shooter if is_instance_valid(shooter) else null
+			var dano := atir.dano_na_distancia(data, start.distance_to(bar.ponto)) if atir else data.damage
+			bar.alvo.absorver(dano, bar.ponto, atir)
+			queue_free()
+			return
 	if hit and Vidracas.tentar(hit, velocity.normalized()):
 		# vidraça: quebra e a bala segue
 		hit = get_world_3d().direct_space_state.intersect_ray(
