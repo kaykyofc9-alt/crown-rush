@@ -31,12 +31,14 @@ var _lbl_diam: Label
 var _lbl_nome: Label
 var _lbl_nivel: Label
 var _barra_xp: ProgressBar
+var _retrato: TextureRect
 var _seletor: Button
 
 func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_montar_cena()
 	_montar_ui()
+	Abertura.mostrar(self)
 	Perfil.mudou.connect(atualizar_topo)
 	atualizar_topo()
 	Diagnostico.mudar_fase("menu")
@@ -148,6 +150,8 @@ void fragment() {
 ## Reconstrói o personagem com a skin equipada (cor da roupa).
 func aplicar_cosmeticos() -> void:
 	var cor := Catalogo.cor_item(Perfil.equipado_em("skins"))
+	if _retrato:
+		_retrato.texture = Retratos.jogador()
 	personagem.rebuild(cor, cor.darkened(0.15), Perfil.personagem)
 	personagem.set_weapon(null)
 
@@ -247,7 +251,8 @@ func _montar_topo() -> void:
 	var av := PanelContainer.new()
 	av.add_theme_stylebox_override("panel", Tema.caixa(Color(0.85, 0.85, 0.9), 4, 2, Catalogo.cor_item(Perfil.equipado_em("avatares")), 0))
 	av.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	av.add_child(Tema.IconeRect.new("pessoa", Color(0.2, 0.2, 0.25), 40))
+	_retrato = Retratos.rect(Retratos.jogador(), Vector2(42, 42))
+	av.add_child(_retrato)
 	ph.add_child(av)
 	var pv := VBoxContainer.new()
 	pv.add_theme_constant_override("separation", -2)

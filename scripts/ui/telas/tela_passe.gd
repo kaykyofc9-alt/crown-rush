@@ -96,7 +96,7 @@ func _recompensa(trilha: String, n: int) -> Control:
 		"item":
 			var it := Catalogo.item(r.id)
 			raridade = it.r
-			icone = icone_cat(it.cat)
+			icone = icone_item(it)
 			cor = it.cor
 	var chave := "%s%d" % [trilha, n]
 	var pego := Perfil.passe_resgatado.has(chave)

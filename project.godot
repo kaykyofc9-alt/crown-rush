@@ -10,6 +10,10 @@ run/main_scene="res://scenes/main_menu.tscn"
 config/quit_on_go_back=false
 config/features=PackedStringArray("4.4", "Mobile")
 config/icon="res://icon.svg"
+boot_splash/bg_color=Color(0.004, 0.012, 0.039, 1)
+boot_splash/image="res://assets/ui/logo_rk.png"
+boot_splash/fullsize=true
+boot_splash/use_filter=true
 
 [autoload]
 

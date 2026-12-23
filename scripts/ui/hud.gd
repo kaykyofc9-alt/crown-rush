@@ -571,13 +571,29 @@ func _draw_luneta(s: Vector2, c: Vector2, k: float) -> void:
 	# zoom no canto da lente
 	_text(o + Vector2(r * 0.62, r * 0.78), "%dx" % roundi(arena.rig.zoom), int(16 * k), Color(1, 1, 1, 0.5), true)
 
+## Retrato redondo do personagem (o do jogador ou o de quem está sendo assistido).
+func _draw_retrato(c: Vector2, r: float, p: Actor) -> void:
+	var quem: String = p.visual.estilo
+	var t := Retratos.jogador() if p.is_player else Retratos.de(quem, "skin_ghost")
+	if t == null:
+		draw_circle(c, r, Color(0.85, 0.85, 0.88))
+		Icones.desenhar(self, "pessoa", c + Vector2(0, 2), r * 0.75, Color(0.15, 0.15, 0.17))
+		return
+	var pts := PackedVector2Array()
+	var uvs := PackedVector2Array()
+	for i in 28:
+		var d := Vector2.from_angle(TAU * i / 28.0)
+		pts.append(c + d * r)
+		uvs.append(Vector2(0.5, 0.5) + d * 0.5)
+	draw_colored_polygon(pts, Color.WHITE, uvs, t)
+
 func _draw_status(s: Vector2, k: float, c: Vector2, p: Actor) -> void:
 	# card do jogador (canto superior esquerdo)
 	var card := Rect2(Vector2(14, 12) * k, Vector2(240, 46) * k)
 	_painel(card, Color(0.1, 0.1, 0.12, 0.7), 4 * k)
 	var av := card.position + Vector2(24, 23) * k
-	draw_circle(av, 17 * k, Color(0.85, 0.85, 0.88))
-	Icones.desenhar(self, "pessoa", av + Vector2(0, 2) * k, 13 * k, Color(0.15, 0.15, 0.17))
+	draw_circle(av, 18 * k, Catalogo.cor_item(Perfil.equipado_em("avatares")))
+	_draw_retrato(av, 16.5 * k, p)
 	draw_rect(Rect2(card.position + Vector2(38, 2) * k, Vector2(14, 16) * k), ACENTO)
 	_text(card.position + Vector2(45, 15) * k, "1", int(13 * k), Color(0.1, 0.1, 0.1), true)
 	_text(card.position + Vector2(58, 18) * k, p.display_name, int(15 * k))

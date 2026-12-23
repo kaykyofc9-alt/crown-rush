@@ -20,6 +20,7 @@ var personagem := "ghost"
 
 const PALMA := 0.075  # distância do pulso ao centro da palma em metros
 const BARRA := Vector3(0, 1.63, 0.63)
+const OMBRO_ARMA := Vector3(0, 0.165, 0)   # altura do ombro no peito: apoio da arma na mira
 const HIPS := 0
 const SPINE := 1
 const SPINE1 := 2
@@ -133,6 +134,10 @@ var _mx_ar := 0.0                 # peso do clipe de queda (no ar)
 # Porte da arma pelo clipe Mixamo (rifle/pistola): a arma fica presa na mão direita do clipe
 # e a esquerda vai à empunhadura. Some ao mirar, atirar ou recarregar (volta a pose de tiro).
 var _w_porte := 0.0
+# Atirando em movimento com arma longa: o porte da corrida leva a arma atravessada no peito;
+# ao atirar ela sobe ao ombro e aponta para a frente enquanto as pernas seguem correndo.
+var _tiro_mov := false
+var _w_tiro := 0.0                # peso da pose de tiro em movimento (0..1)
 static var _calib := {}           # personagem+tipo de arma -> arma relativa à mão direita
 static var _nomes := {}           # prefixo -> {nome base -> clipe usado}
 var _calib_tipo := -99            # cache por instância (sem montar a chave a cada quadro)
@@ -321,6 +326,10 @@ func atualizar(dt: float) -> void:
 	if speed > 0.15 and on_floor and not sliding:
 		_fase = fmod(_fase + dt * freq, 1.0)
 	var uma_mao := _uma_mao()
+	_tiro_mov = _fogo > 0.0 and arma >= 0 and arma != WeaponData.Kind.MELEE and arma != WeaponData.Kind.PISTOL \
+		and alive and not aiming and recarga < 0.0 and state == Actor.State.GROUND and stance == Actor.Stance.STAND \
+		and not sliding and not dirigindo and vault < 0.0 and speed > (2.0 if _tiro_mov else 3.0)
+	_w_tiro = move_toward(_w_tiro, 1.0 if _tiro_mov else 0.0, dt * (14.0 if _tiro_mov else 5.0))
 	var no_ar := clampf((_ar - 0.06) * 7.0, 0.0, 1.0) if (not on_floor and state == Actor.State.GROUND) else 0.0
 	var lado_alvo := maxf(no_ar, _queda) if (not aiming and _fogo <= 0.0 and arma >= 0 and arma != WeaponData.Kind.MELEE) else 0.0
 	_lado = lerpf(_lado, lado_alvo, 1.0 - exp(-dt * 11.0))
@@ -566,6 +575,8 @@ func atualizar(dt: float) -> void:
 		aim_pitch = -pitch * 0.75
 	elif uma_mao and aiming and alive and not deitado:
 		aim_pitch = -pitch * 0.6
+	# atirando correndo: levanta um pouco o tronco inclinado da corrida e acompanha o olhar
+	aim_pitch -= _w_tiro * (0.22 + pitch * 0.4)
 	var torcao := 0.0
 	if arma >= 0 and arma_vis and arma != WeaponData.Kind.PISTOL and arma != WeaponData.Kind.MELEE and not uma_mao and not deitado and state == Actor.State.GROUND and alive:
 		torcao = -0.42 * (1.0 - _lado * 0.7) * (1.0 - _w_porte)
@@ -629,7 +640,7 @@ func atualizar(dt: float) -> void:
 	arma_visivel = arma_vis and item == ""
 	# picareta fora do golpe: segura como um fuzil, nas duas mãos (cabo no lugar do cano)
 	var porte_ok := arma >= 0 and arma_vis and (arma != WeaponData.Kind.MELEE or _golpe <= 0.0) and item == "" and alive \
-		and state == Actor.State.GROUND and not aiming and recarga < 0.0 and not deitado \
+		and state == Actor.State.GROUND and not aiming and not _tiro_mov and recarga < 0.0 and not deitado \
 		and (_fogo <= 0.0 or arma != WeaponData.Kind.PISTOL) \
 		and not sliding and vault < 0.0 and emote_maos.is_empty() and (on_floor or arma != WeaponData.Kind.PISTOL)
 	_w_porte = move_toward(_w_porte, _w_mx if porte_ok else 0.0, dt * (4.0 if porte_ok else 14.0))
@@ -708,12 +719,15 @@ func atualizar(dt: float) -> void:
 	elif arma >= 0 and arma_vis:
 		var alto := smoothstep(6.0, 7.5, speed) if uma_mao and not aiming and _fogo <= 0.0 and recarga < 0.0 and not sliding and not deitado else 0.0
 		var mira_arma := mira
-		if aiming and not deitado and arma != WeaponData.Kind.MELEE and arma != WeaponData.Kind.PISTOL:
+		var no_ombro := (aiming or _tiro_mov) and not deitado and arma != WeaponData.Kind.MELEE and arma != WeaponData.Kind.PISTOL
+		if no_ombro:
 			# mirando: a arma aponta para onde a câmera olha (direção do personagem + pitch),
 			# não para a inclinação do peito do clipe (agachado o peito vai para a frente e a
 			# arma apontava para o chão)
 			var fz := mira.basis.z
-			mira_arma = Transform3D(Basis(Vector3.UP, atan2(fz.x, fz.z)) * Basis(Vector3.RIGHT, -pitch), mira.origin)
+			# a altura do ombro acompanha o peito inclinado (senão a mão direita entra no tronco)
+			mira_arma = Transform3D(Basis(Vector3.UP, atan2(fz.x, fz.z)) * Basis(Vector3.RIGHT, -pitch),
+				mira * OMBRO_ARMA)
 		var ax := _arma_pose(mira_arma, deitado, golpe, alto)
 		var braco_mx := []
 		if _w_porte > 0.001:
@@ -739,6 +753,9 @@ func atualizar(dt: float) -> void:
 		livre_d = false
 		alvo_d = _arma_xf * Vector3(0.0, -0.06, -0.075)
 		polo_d = ombro_d + G[SPINE2].basis * Vector3(-0.35, -0.45, -0.15)
+		if no_ombro:
+			# cotovelo direito aberto para fora e para baixo, longe das costelas
+			polo_d = ombro_d + mira_arma.basis * Vector3(-0.6, -0.42, -0.12)
 		if deitado:
 			polo_d = ombro_d + G[SPINE2].basis * Vector3(-0.3, 0.0, 0.5)
 		if arma == WeaponData.Kind.MELEE:
@@ -764,6 +781,13 @@ func atualizar(dt: float) -> void:
 			# palma da mão esquerda no apoio do modelo (guarda-mão / telha / frente da SMG)
 			var apoio_e := _apoio_mao_e()
 			palma_e = PALMA
+			if no_ombro:
+				# arma longa no ombro: a mão recua pelo guarda-mão até onde o braço alcança
+				var alcance := _off[L_FORE].length() + _off[L_HAND].length() + PALMA - 0.015
+				for passo_m in 9:
+					if apoio_e.z <= 0.2 or ombro_e.distance_to(_arma_xf * apoio_e) <= alcance:
+						break
+					apoio_e.z -= 0.02
 			alvo_e = _arma_xf * apoio_e
 			if recarga >= 0.0:
 				alvo_e = _mao_recarga(apoio_e)
@@ -1510,7 +1534,7 @@ func _golpe_pose() -> Array:
 
 ## Onde a arma fica (espaço do personagem), conforme o tipo, mira, corrida e deitado.
 func _arma_pose(mira: Transform3D, deitado: bool, golpe: Array, alto: float) -> Transform3D:
-	var corrida := clampf((speed - 6.0) / 1.5, 0.0, 1.0) if not aiming else 0.0
+	var corrida := clampf((speed - 6.0) / 1.5, 0.0, 1.0) if not aiming and not _tiro_mov else 0.0
 	var pos := Vector3(-0.1, 0.0, 0.16)
 	var rot := Basis.from_euler(Vector3(0.12 - pitch * 0.25, 0, 0))
 	var uma_mao := _uma_mao()
@@ -1534,9 +1558,14 @@ func _arma_pose(mira: Transform3D, deitado: bool, golpe: Array, alto: float) -> 
 				pos = Vector3(-0.22, -0.32, 0.18)
 				rot = Basis.from_euler(Vector3(0.45, 0.05, 0.1))
 			elif aiming:
-				# o quadro já vem nivelado com o olhar (mira_arma)
-				pos = Vector3(-0.07, 0.165, 0.2)
+				# o quadro já vem nivelado com o olhar e na altura do ombro (mira_arma)
+				pos = Vector3(-0.09, 0.0, 0.25)
 				rot = Basis()
+			elif _tiro_mov:
+				# correndo e atirando: coronha um pouco abaixo do ombro, balançando com a passada
+				var bl := sin(_mx_fase * TAU * 2.0)
+				pos = Vector3(-0.12, -0.07 + bl * 0.012, 0.25)
+				rot = Basis.from_euler(Vector3(bl * 0.012, cos(_mx_fase * TAU) * 0.02, 0))
 	if deitado:
 		pos = Vector3(-0.08, 0.32, 0.0)
 		rot = Basis(Vector3.RIGHT, -PI * 0.5) * Basis.from_euler(Vector3(-pitch * 0.4, 0, 0))

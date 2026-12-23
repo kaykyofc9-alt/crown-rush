@@ -32,7 +32,7 @@ func _categoria(id: String) -> void:
 		return int(Perfil.tem(a.id)) * 10 + a.r > int(Perfil.tem(b.id)) * 10 + b.r)
 	_sel = Perfil.equipado_em(id)
 	for it in itens:
-		var c := cartao(it.nome, it.r, icone_cat(id), it.cor, Perfil.equipado_em(id) == it.id, not Perfil.tem(it.id))
+		var c := cartao(it.nome, it.r, icone_item(it), it.cor, Perfil.equipado_em(id) == it.id, not Perfil.tem(it.id))
 		var iid: String = it.id
 		c.pressed.connect(func() -> void: _selecionar(iid))
 		grade.add_child(c)

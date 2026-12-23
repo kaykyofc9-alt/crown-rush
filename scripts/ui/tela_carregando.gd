@@ -6,7 +6,6 @@ extends CanvasLayer
 
 var _barra: ColorRect
 var _fundo_barra: ColorRect
-var _dica: Label
 var _alvo := 0.0
 var _valor := 0.0
 var _cena := ""
@@ -22,6 +21,83 @@ const DICAS := [
 	"Energético recarrega o escudo; kit médico cura a vida.",
 ]
 
+const PASTA_BANNERS := "res://assets/ui/carregamento/banner_%d.jpg"
+
+## Arte da tela de carregamento (1 = abertura do jogo, 2 = entrada na partida). Sem o
+## arquivo pedido usa o outro; sem nenhum, o fundo do lobby.
+static func banner(n: int) -> Texture2D:
+	for i: int in [n, 3 - n]:
+		if ResourceLoader.exists(PASTA_BANNERS % i):
+			return load(PASTA_BANNERS % i)
+	return load("res://assets/ui/lobby_fundo.jpg")
+
+static func tem_banner() -> bool:
+	return ResourceLoader.exists(PASTA_BANNERS % 1) or ResourceLoader.exists(PASTA_BANNERS % 2)
+
+## Monta a arte em tela cheia com texto, barra e dica no rodapé. Devolve [fundo da barra, barra].
+static func montar(raiz: Control, n: int, texto: String) -> Array:
+	var arte := TextureRect.new()
+	arte.texture = banner(n)
+	arte.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	arte.stretch_mode = TextureRect.STRETCH_SCALE
+	arte.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	raiz.add_child(arte)
+	raiz.clip_contents = true
+	# cobre a tela toda; em celular largo o corte sai só de baixo (o logo fica no topo da arte)
+	var ajustar := func() -> void:
+		var t := arte.texture.get_size()
+		var e := maxf(raiz.size.x / t.x, raiz.size.y / t.y)
+		arte.size = t * e
+		arte.position = Vector2((raiz.size.x - t.x * e) * 0.5, 0.0)
+	raiz.resized.connect(ajustar)
+	ajustar.call()
+	# rodapé escurecido para o texto ler bem em cima de qualquer arte
+	var gr := Gradient.new()
+	gr.set_color(0, Color(0.03, 0.01, 0.08, 0.0))
+	gr.set_color(1, Color(0.03, 0.01, 0.08, 0.92))
+	var gt := GradientTexture2D.new()
+	gt.gradient = gr
+	gt.width = 4
+	gt.height = 64
+	gt.fill_to = Vector2(0, 1)
+	var sombra := TextureRect.new()
+	sombra.texture = gt
+	sombra.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	sombra.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	raiz.add_child(sombra)
+	sombra.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	sombra.offset_top = -210
+	if not tem_banner():
+		var titulo := Tema.rotulo("CROWN RUSH", 64, Color(1, 0.79, 0.24))
+		titulo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		raiz.add_child(titulo)
+		titulo.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+		titulo.offset_left = -400
+		titulo.offset_right = 400
+		titulo.offset_top = 90
+	var linhas := [[texto, 22, Color.WHITE, -112], [DICAS[randi() % DICAS.size()], 17, Color(1, 1, 1, 0.8), -52]]
+	for d: Array in linhas:
+		var l := Tema.rotulo(d[0], d[1], d[2], d[1] == 22)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		raiz.add_child(l)
+		l.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+		l.offset_top = d[3]
+		l.offset_bottom = float(d[3]) + 30.0
+	var fundo := ColorRect.new()
+	fundo.color = Color(1, 1, 1, 0.2)
+	raiz.add_child(fundo)
+	fundo.anchor_left = 0.2
+	fundo.anchor_right = 0.8
+	fundo.anchor_top = 1.0
+	fundo.anchor_bottom = 1.0
+	fundo.offset_top = -74
+	fundo.offset_bottom = -62
+	var barra := ColorRect.new()
+	barra.color = Color(1, 0.79, 0.24)
+	barra.size = Vector2(0, 12)
+	fundo.add_child(barra)
+	return [fundo, barra]
+
 static func iniciar(tree: SceneTree, cena: String) -> void:
 	var t := TelaCarregando.new()
 	t._cena = cena
@@ -31,51 +107,12 @@ static func iniciar(tree: SceneTree, cena: String) -> void:
 
 func _ready() -> void:
 	_raiz = Control.new()
-	_raiz.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_raiz.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_raiz)
-	var bg := ColorRect.new()
-	bg.color = Color(0.08, 0.05, 0.16)
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_raiz.add_child(bg)
-	var titulo := Label.new()
-	titulo.text = "CROWN RUSH"
-	titulo.add_theme_font_size_override("font_size", 64)
-	titulo.add_theme_color_override("font_color", Color(1, 0.79, 0.24))
-	titulo.add_theme_constant_override("outline_size", 10)
-	titulo.add_theme_color_override("font_outline_color", Color(0.2, 0.08, 0.3))
-	titulo.set_anchors_preset(Control.PRESET_CENTER)
-	titulo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	titulo.position = Vector2(-300, -140)
-	titulo.size = Vector2(600, 90)
-	_raiz.add_child(titulo)
-	var sub := Label.new()
-	sub.text = "Carregando a ilha..."
-	sub.add_theme_font_size_override("font_size", 24)
-	sub.set_anchors_preset(Control.PRESET_CENTER)
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sub.position = Vector2(-300, -30)
-	sub.size = Vector2(600, 40)
-	_raiz.add_child(sub)
-	_fundo_barra = ColorRect.new()
-	_fundo_barra.color = Color(1, 1, 1, 0.15)
-	_fundo_barra.set_anchors_preset(Control.PRESET_CENTER)
-	_fundo_barra.position = Vector2(-260, 30)
-	_fundo_barra.size = Vector2(520, 14)
-	_raiz.add_child(_fundo_barra)
-	_barra = ColorRect.new()
-	_barra.color = Color(1, 0.79, 0.24)
-	_barra.size = Vector2(0, 14)
-	_fundo_barra.add_child(_barra)
-	_dica = Label.new()
-	_dica.text = DICAS[randi() % DICAS.size()]
-	_dica.add_theme_font_size_override("font_size", 18)
-	_dica.add_theme_color_override("font_color", Color(1, 1, 1, 0.75))
-	_dica.set_anchors_preset(Control.PRESET_CENTER)
-	_dica.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_dica.position = Vector2(-400, 70)
-	_dica.size = Vector2(800, 30)
-	_raiz.add_child(_dica)
+	_raiz.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var p := montar(_raiz, 2, "Carregando a ilha...")
+	_fundo_barra = p[0]
+	_barra = p[1]
 	_alvo = 0.35
 
 func _process(delta: float) -> void:

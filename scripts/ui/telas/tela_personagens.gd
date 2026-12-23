@@ -22,7 +22,7 @@ func _categoria(id: String) -> void:
 	if id in ["todos", "tatico"]:
 		for par: Array in [["ghost", "Ghost"], ["feminina", "Aya"]]:
 			var pid: String = par[0]
-			var g := cartao(par[1], 3, "pessoa", Catalogo.cor_item(Perfil.equipado_em("skins")), Perfil.personagem == pid, false, Vector2(120, 140))
+			var g := cartao(par[1], 3, "retrato:" + ("aya" if pid == "feminina" else str(Perfil.equipado_em("skins"))), Catalogo.cor_item(Perfil.equipado_em("skins")), Perfil.personagem == pid, false, Vector2(120, 140))
 			g.pressed.connect(func() -> void:
 				Perfil.personagem = pid
 				Perfil.salvar()

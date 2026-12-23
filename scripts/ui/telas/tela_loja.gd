@@ -63,7 +63,7 @@ func _grade(itens: Array) -> void:
 			continue
 		var v := VBoxContainer.new()
 		v.add_theme_constant_override("separation", 4)
-		var c := cartao(it.nome, it.r, icone_cat(it.cat), it.cor, false, false, Vector2(140, 150))
+		var c := cartao(it.nome, it.r, icone_item(it), it.cor, false, false, Vector2(140, 150))
 		var item: Dictionary = it
 		c.pressed.connect(func() -> void: _comprar_item(item))
 		v.add_child(c)
@@ -120,7 +120,7 @@ func _mostrar_destaque() -> void:
 	v.add_child(h)
 	for iid in pac.itens:
 		var it := Catalogo.item(iid)
-		h.add_child(cartao(it.nome, it.r, icone_cat(it.cat), it.cor, false, Perfil.tem(iid), Vector2(110, 120)))
+		h.add_child(cartao(it.nome, it.r, icone_item(it), it.cor, false, Perfil.tem(iid), Vector2(110, 120)))
 	var linha := HBoxContainer.new()
 	linha.add_theme_constant_override("separation", 14)
 	v.add_child(linha)
@@ -162,7 +162,7 @@ func _mostrar_destaque() -> void:
 	var ofertas := Catalogo.ITENS.filter(func(it: Dictionary) -> bool: return int(it.preco) > 0 and not Perfil.tem(it.id))
 	ofertas.sort_custom(func(a: Dictionary, b2: Dictionary) -> bool: return a.r > b2.r)
 	for it in ofertas.slice(0, 6):
-		var c := cartao(it.nome, it.r, icone_cat(it.cat), it.cor, false, false, Vector2(116, 120))
+		var c := cartao(it.nome, it.r, icone_item(it), it.cor, false, false, Vector2(116, 120))
 		var item: Dictionary = it
 		c.pressed.connect(func() -> void: _comprar_item(item))
 		linha2.add_child(c)

@@ -93,9 +93,20 @@ static func cartao(nome: String, raridade: int, icone: String, cor_icone: Color,
 	b.add_theme_stylebox_override("normal", sb)
 	b.add_theme_stylebox_override("hover", sh)
 	b.add_theme_stylebox_override("pressed", sh)
-	var ic := Tema.IconeRect.new(icone, cor_icone, tam.x * 0.55)
-	ic.position = Vector2((tam.x - tam.x * 0.55) * 0.5, 12)
-	b.add_child(ic)
+	# "retrato:<nome>" mostra o retrato do personagem no cartão inteiro
+	var foto: Texture2D = null
+	if icone.begins_with("retrato:"):
+		var qual := icone.trim_prefix("retrato:")
+		foto = Retratos.jogador() if qual == "jogador" else Retratos.textura(qual)
+		icone = "pessoa"
+	if foto:
+		var rt := Retratos.rect(foto, tam - Vector2(6, 6))
+		rt.position = Vector2(3, 3)
+		b.add_child(rt)
+	else:
+		var ic := Tema.IconeRect.new(icone, cor_icone, tam.x * 0.55)
+		ic.position = Vector2((tam.x - tam.x * 0.55) * 0.5, 12)
+		b.add_child(ic)
 	var faixa := ColorRect.new()
 	faixa.color = Color(0, 0, 0, 0.45)
 	faixa.position = Vector2(2, tam.y - 34)
@@ -126,6 +137,12 @@ static func cartao(nome: String, raridade: int, icone: String, cor_icone: Color,
 	b.mouse_exited.connect(func() -> void:
 		b.create_tween().tween_property(b, "scale", Vector2.ONE, 0.1))
 	return b
+
+## Ícone de um item: skins mostram o retrato; molduras, o retrato do jogador com a cor delas.
+static func icone_item(it: Dictionary) -> String:
+	if it.cat == "skins":
+		return "retrato:" + str(it.id)
+	return icone_cat(it.cat)
 
 ## Ícone que representa uma categoria de item.
 static func icone_cat(cat: String) -> String:
