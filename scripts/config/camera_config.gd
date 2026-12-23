@@ -15,21 +15,22 @@ extends Resource
 @export var slide_drop := 0.55
 
 @export_group("Distância por estado")
-@export var arm_length := 2.6
-@export var arm_min := 2.0
+## 0.10.4: ~17% mais perto (no celular o personagem parecia longe, ainda mais correndo).
+@export var arm_length := 2.15
+@export var arm_min := 1.7
 @export var arm_max := 3.5
-@export var sprint_length := 2.95
-@export var crouch_length := 2.3
-@export var prone_length := 2.2
-@export var slide_length := 2.5
-@export var air_length := 2.8
+@export var sprint_length := 2.4
+@export var crouch_length := 1.95
+@export var prone_length := 1.9
+@export var slide_length := 2.1
+@export var air_length := 2.4
 @export var dead_length := 4.5
 @export var parachute_length := 4.5
 @export var skydive_length := 4.5
 
 @export_group("FOV")
 @export var fov := 75.0
-@export var fov_sprint := 80.0
+@export var fov_sprint := 78.0
 @export var fov_slide := 78.0
 
 @export_group("Mira por cima do ombro (ADS)")
