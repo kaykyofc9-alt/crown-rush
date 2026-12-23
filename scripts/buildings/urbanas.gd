@@ -10,6 +10,8 @@ const PLANTAS := {
 	"residencial":[18,2,2,"ffb584","7c4148","de5851"],
 	"residencial_grande":[22,3,3,"b6efdc","2e4376","238893"],
 	"arranha_ceu":[22,4,9,"80cddd","1f355b","28669e"],
+	# casa piloto de Sunset Hills (expansão): sobrado de 2 andares, tons de pôr do sol
+	"casa_sunset":[16,2,2,"ffe2bd","8a3f2c","f07c3e"],
 }
 const DISTANTE := "Panorama"
 const TROCA := 210.0
@@ -42,6 +44,8 @@ func gerar(tipo: String) -> Dictionary:
 	andares.append(Vector3(0,altura,4.5))
 	_cobertura()
 	_portico()
+	if uso.begins_with("casa"):
+		_embasamento()
 	_detalhar_fachada()
 	_panorama()
 	var dados := finalizar()
@@ -58,6 +62,17 @@ func gerar(tipo: String) -> Dictionary:
 		m.surface_set_material(0,_tintas[par[1]])
 	dados.meia_planta = Vector2(largura/2,7)
 	return dados
+
+## Casa em lote com caimento: embasamento de pedra até 1,5 m abaixo do piso (o terreno
+## nunca aparece por baixo da laje) e três degraus sólidos na porta da frente.
+func _embasamento() -> void:
+	lote = CASCA
+	caixa(Vector3(0, -0.86, 0), Vector3(largura + 0.36, 1.5, 14.36), Color("8d7f73"))
+	for k in 3:
+		var topo := -0.34 * (k + 1)
+		var z := 7.2 + 0.45 * k + 0.225
+		caixa(Vector3(0, (topo - 1.6) * 0.5, z), Vector3(3.2, 1.6 + topo, 0.45), Color("b9aa98"), ID, true)
+	lote = FINO
 
 ## Acima de 210 m basta uma casca fechada. Vidros, faixas e emblema em
 ## quads mantêm as cores e o ritmo das janelas, mesmo durante a queda.
@@ -108,7 +123,7 @@ func _panorama() -> void:
 				caixa(p+X*s*3+U*1.5,Vector3(0.28,3,7),madeira)
 
 func _moradia() -> bool:
-	return uso.begins_with("residencial")
+	return uso.begins_with("residencial") or uso.begins_with("casa")
 
 # Caixilhos metálicos com aba sobre o vão. A alvenaria e a física são as do kit.
 func moldura(p: Vector3, b: Basis, l: float, base: float, topo: float) -> void:
@@ -255,7 +270,7 @@ func _interior(i: int, y: float) -> void:
 			else:
 				_escritorio(q,s)
 		ponto(Vector3(-3.64,y,-3.5))
-		ponto(Vector3(-3.20,y,1.47),true)
+		ponto(Vector3(-3.20 if largura >= 18 else -2.85,y,1.47),true)   # planta estreita: longe do sofá
 	elif uso=="bombeiros":
 		_viatura_bombeiros(Vector3(-7.2,0,1.64))
 		for s: float in LADOS:

@@ -63,16 +63,19 @@ func _validar(c: Node3D) -> void:
 		_ok(c.get_node("Construcao/Panorama").is_visible_in_tree() and not c.get_node("Construcao/Estrutura").visible,nome+" panorama")
 	var maior := 0.0
 	var raios := 0
+	# casas da expansão ficam em lote com caimento sobre embasamento de 1,5 m (urbanas.gd)
+	var embasada: bool = c.tipo.begins_with("casa")
+	var prof := 1.7 if embasada else 1.0
 	for x in 5:
 		for z in 5:
 			var p := r.position + r.size * Vector2(x,z) / 4.0
 			var base := Vector3(p.x, c.global_position.y, p.y)
-			var q := PhysicsRayQueryParameters3D.create(base+Vector3.UP, base-Vector3.UP, 1, [corpo.get_rid()])
+			var q := PhysicsRayQueryParameters3D.create(base+Vector3.UP, base-Vector3.UP*prof, 1, [corpo.get_rid()])
 			var hit := espaco.intersect_ray(q)
 			if not hit.is_empty() and hit.collider == solo:
 				raios += 1
 				maior = maxf(maior, absf(hit.position.y - base.y))
-	_ok(raios == 25 and maior < 0.09, nome+" apoio no relevo")
+	_ok(raios == 25 and maior < (1.5 if embasada else 0.09), nome+" apoio no relevo (folga %.2f m)" % maior)
 	var caixa := BoxShape3D.new()
 	caixa.size = Vector3(r.size.x, 20, r.size.y)
 	var teste := PhysicsShapeQueryParameters3D.new()

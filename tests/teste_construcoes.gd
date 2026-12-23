@@ -30,7 +30,7 @@ func _ready() -> void:
 	solo.position.y = -0.25
 	solo.add_child(cs)
 	add_child(solo)
-	for nome in ["biblioteca","escola","castelo","hospital","hotel","delegacia","bombeiros","prefeitura","residencial","residencial_grande","arranha_ceu"]:
+	for nome in ["biblioteca","escola","castelo","hospital","hotel","delegacia","bombeiros","prefeitura","residencial","residencial_grande","arranha_ceu","casa_sunset"]:
 		atual = nome
 		var cena: Node3D = load("res://scenes/buildings/%s.tscn" % nome).instantiate()
 		add_child(cena)
