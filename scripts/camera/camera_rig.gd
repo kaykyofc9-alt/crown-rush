@@ -311,6 +311,10 @@ func _process(delta: float) -> void:
 	rotation = Vector3(0, yaw + _livre.x + _resp.x, 0)
 	_pitch_node.rotation.x = clampf(pitch + _livre.y, deg_to_rad(cfg.pitch_min), deg_to_rad(cfg.pitch_max)) + _resp.y
 	# distância e ombro (desejados) e depois a colisão
+	# preferência do jogador (Configurações > Controles > Distância da câmera); a mira com
+	# zoom (want_len 0) e veículos/balão não mudam
+	if not _ship_mode and estado != Estado.CHARACTER_SCOPE and target and target.veiculo == null:
+		want_len *= Settings.dist_camera
 	_dist = lerpf(_dist, want_len, _k(vel_dist, delta))
 	_lateral = lerpf(_lateral, want_x, _k(vel_dist, delta))
 	# colisão: do pivô ao ombro e do ombro até a câmera (esfera; ignora o próprio

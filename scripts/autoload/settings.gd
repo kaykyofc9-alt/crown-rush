@@ -42,6 +42,7 @@ var sens_livre := 1.0         # olho livre / câmera do avião
 # gráficos
 var sombras := true
 var antialias := false
+var dist_camera := 1.0       # multiplicador da distância da câmera (0,6 a 1,4)
 var distancia := 1.0          # 0,6 a 1,0: alcance de visão
 var vegetacao := -1           # -1 = segue a qualidade; 0..3
 var grama := -1               # -1 = segue a qualidade; 0..3 (Baixo..Ultra)
@@ -89,12 +90,13 @@ func load_settings() -> void:
 	grama = clampi(grama, -1, 3)
 	versao_arvores = clampi(versao_arvores, 1, 2)
 	render_scale = clampf(render_scale, 0.5, 1.0)
+	dist_camera = clampf(dist_camera, 0.6, 1.4)
 	if fps_limit != 0:
 		fps_limit = clampi(fps_limit, 30, 240)
 
 const _EXTRAS := ["mira_assistida", "curva_mira", "giroscopio", "sens_giro", "giro_quando", "vibracao", "exibir_dano", "efeitos_abate", "notificacoes",
 	"sens_ponto", "sens_2x", "sens_4x", "sens_sniper", "sens_livre", "sombras", "antialias",
-	"distancia", "vegetacao", "versao_arvores", "grama", "grama_auto", "efeitos", "vol_musica", "vol_efeitos", "vol_ui", "hud_layout"]
+	"distancia", "dist_camera", "vegetacao", "versao_arvores", "grama", "grama_auto", "efeitos", "vol_musica", "vol_efeitos", "vol_ui", "hud_layout"]
 
 ## Sensibilidade ao mirar conforme o zoom da arma.
 func sens_mira(zoom: float) -> float:

@@ -91,6 +91,12 @@ func marca(t: String) -> void:
 	_arq.flush()
 	print("[diag]" + linha)   # aparece no log do motor junto dos erros (para saber quando foi)
 
+## Últimas linhas do registro desta sessão (para copiar pelas Configurações).
+func texto_atual(linhas := 60) -> String:
+	var txt := FileAccess.get_file_as_string(ATUAL).strip_edges()
+	var ls := txt.split("\n")
+	return "\n".join(ls.slice(maxi(ls.size() - linhas, 0)))
+
 func mudar_fase(f: String) -> void:
 	fase = f
 	marca("fase " + f)
@@ -107,7 +113,23 @@ func _process(delta: float) -> void:
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576,
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME) / 1000,
-		get_tree().get_node_count()] + (" ERROS_MOTOR+%d" % erros if erros > 0 else ""))
+		get_tree().get_node_count()] + _camera_txt() + (" ERROS_MOTOR+%d" % erros if erros > 0 else ""))
+
+## Estado da câmera de jogo: estado, distância real até o alvo, lateral, FOV e tela.
+func _camera_txt() -> String:
+	var cam := get_viewport().get_camera_3d()
+	if cam == null or cam.get_parent() == null or cam.get_parent().get_parent() == null:
+		return ""
+	var rig := cam.get_parent().get_parent()
+	if rig.get("estado") == null:
+		return ""
+	var alvo = rig.get("target")
+	var d := -1.0
+	if alvo is Node3D and is_instance_valid(alvo):
+		d = cam.global_position.distance_to((alvo as Node3D).global_position + Vector3.UP * 1.6)
+	var vp := get_viewport().get_visible_rect().size
+	return " cam=%d d=%.2f pos=(%.2f,%.2f) fov=%.0f tela=%dx%d estado_ator=%s" % [int(rig.get("estado")), d,
+		cam.position.x, cam.position.z, cam.fov, vp.x, vp.y, str(alvo.get("state")) if alvo is Object and is_instance_valid(alvo) else "-"]
 
 ## Erros do motor desde a última leitura: lê só o que foi acrescentado ao log atual.
 var _log_pos := 0

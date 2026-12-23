@@ -123,6 +123,16 @@ func _geral() -> void:
 	_chave("Notificações na partida", "notificacoes")
 	_chave("Mostrar FPS", "show_fps")
 	_chave("Controles de toque no PC", "force_touch")
+	var h := _linha("Registro de diagnóstico")
+	var b := Button.new()
+	b.text = "COPIAR"
+	b.focus_mode = Control.FOCUS_NONE
+	b.pressed.connect(func() -> void:
+		DisplayServer.clipboard_set(Diagnostico.texto_atual())
+		b.text = "COPIADO!"
+		Sfx.play("ui"))
+	h.add_child(b)
+	_nota("Copia o registro desta sessão (FPS, fases, câmera, erros) para colar e enviar ao desenvolvedor.")
 
 func _controles() -> void:
 	_secao("SENSIBILIDADE")
@@ -133,6 +143,9 @@ func _controles() -> void:
 	_deslizante("Mira 4x", "sens_4x", 0.1, 2.0, 0.05)
 	_deslizante("Sniper (8x)", "sens_sniper", 0.1, 2.0, 0.05)
 	_deslizante("Câmera livre (queda/balão)", "sens_livre", 0.2, 2.5, 0.05)
+	_secao("CÂMERA")
+	_deslizante("Distância da câmera", "dist_camera", 0.6, 1.4, 0.05)
+	_nota("Menor = câmera mais perto do personagem. Vale na hora.")
 	_nota("As sensibilidades de mira multiplicam a sensibilidade geral quando você mira com o zoom correspondente.")
 
 func _graficos() -> void:
