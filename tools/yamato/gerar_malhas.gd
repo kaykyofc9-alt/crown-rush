@@ -137,10 +137,54 @@ func _bloco_longe(bx: int, bz: int) -> void:
 	ResourceSaver.save(mesh, dir + "terreno/b_%d_%d.res" % [bx, bz], ResourceSaver.FLAG_COMPRESS)
 
 # ---------------------------------------------------------------- estradas
+## Grade de trechos (balde de 32 m) para saber se um ponto está dentro de outra pista.
+var _grade_pistas := {}
+
+func _montar_grade_pistas() -> void:
+	_grade_pistas.clear()
+	for ri in r.road_profiles.size():
+		var road: Dictionary = r.road_profiles[ri]
+		var pts: PackedVector3Array = road.pts
+		var larg: PackedFloat32Array = road.get("larguras", PackedFloat32Array())
+		for i in pts.size() - 1:
+			if pts[i].y < -20.0 or pts[i + 1].y < -20.0:
+				continue
+			var half: float = (maxf(larg[i], larg[i + 1]) if larg.size() == pts.size() else float(road.width)) * 0.5
+			var a := Vector2(pts[i].x, pts[i].z)
+			var b := Vector2(pts[i + 1].x, pts[i + 1].z)
+			var item := [ri, a, b, half, float(road.get("nivel", 0.0))]
+			var mn := (a.min(b) - Vector2.ONE * half) / 32.0
+			var mx := (a.max(b) + Vector2.ONE * half) / 32.0
+			for gz in range(floori(mn.y), floori(mx.y) + 1):
+				for gx in range(floori(mn.x), floori(mx.x) + 1):
+					var k := Vector2i(gx, gz)
+					if not _grade_pistas.has(k):
+						_grade_pistas[k] = []
+					_grade_pistas[k].append(item)
+
+## Quanto o ponto entra numa pista de prioridade maior (nivel maior, ou igual e índice
+## menor): > 0 = dentro dela, em metros a partir da borda. -1 = fora de todas.
+func _dentro_de_outra(p: Vector3, ri: int, nivel: float) -> float:
+	var q := Vector2(p.x, p.z)
+	var melhor := -1.0
+	for item in _grade_pistas.get(Vector2i(floori(q.x / 32.0), floori(q.y / 32.0)), []):
+		if item[0] == ri:
+			continue
+		if item[4] < nivel or (is_equal_approx(item[4], nivel) and item[0] > ri):
+			continue
+		var c := Geometry2D.get_closest_point_to_segment(q, item[1], item[2])
+		var dentro: float = item[3] - q.distance_to(c)
+		melhor = maxf(melhor, dentro)
+	return melhor
+
 func _estradas_por_bloco() -> void:
-	for road in r.road_profiles:
+	_montar_grade_pistas()
+	for ri in r.road_profiles.size():
+		var road: Dictionary = r.road_profiles[ri]
 		var pts: PackedVector3Array = road.pts
 		var half: float = road.width * 0.5
+		# largura por ponto (opcional): transição suave entre estradas emendadas
+		var larg: PackedFloat32Array = road.get("larguras", PackedFloat32Array())
 		var dist := 0.0
 		var asphalt: bool = road.kind == "asfalto"
 		for i in pts.size() - 1:
@@ -151,13 +195,35 @@ func _estradas_por_bloco() -> void:
 				continue
 			var dir_a := _dir(pts, i)
 			var dir_b := _dir(pts, i + 1)
-			var side_a := Vector3(-dir_a.y, 0, dir_a.x) * half
-			var side_b := Vector3(-dir_b.y, 0, dir_b.x) * half
-			var al := _on_ground(a - side_a)
-			var ar := _on_ground(a + side_a)
-			var bl := _on_ground(b - side_b)
-			var br := _on_ground(b + side_b)
-			if _over_water(a) or _over_water(b):
+			var ha := larg[i] * 0.5 if larg.size() == pts.size() else half
+			var hb := larg[i + 1] * 0.5 if larg.size() == pts.size() else half
+			var side_a := Vector3(-dir_a.y, 0, dir_a.x) * ha
+			var side_b := Vector3(-dir_b.y, 0, dir_b.x) * hb
+			# prioridade de desenho onde duas estradas se encostam (a principal por cima)
+			var up := Vector3(0, float(road.get("nivel", 0.0)), 0)
+			var al := _on_ground(a - side_a) + up
+			var ar := _on_ground(a + side_a) + up
+			var bl := _on_ground(b - side_b) + up
+			var br := _on_ground(b + side_b) + up
+			# dentro de uma pista principal (junção/cruzamento): esta passa por baixo dela,
+			# para as faixas brancas e o eixo não aparecerem por cima da outra
+			var nv := float(road.get("nivel", 0.0))
+			var fundo := 0
+			var cantos := [al, ar, bl, br]
+			for ci in 4:
+				var d := _dentro_de_outra(cantos[ci], ri, nv)
+				if d > 0.05:
+					cantos[ci] -= Vector3(0, minf(0.15, d * 0.3), 0)
+				if d > 0.6:
+					fundo += 1
+			if fundo == 4:
+				dist += seg
+				continue
+			al = cantos[0]
+			ar = cantos[1]
+			bl = cantos[2]
+			br = cantos[3]
+			if _sob_ponte(a, b):
 				dist += seg
 				continue  # ponte cobre esse trecho
 			var mid := (a + b) * 0.5
@@ -173,17 +239,33 @@ func _dir(pts: PackedVector3Array, i: int) -> Vector2:
 	var b := pts[mini(i + 1, pts.size() - 1)]
 	return Vector2(b.x - a.x, b.z - a.z).normalized()
 
-## Altura do vértice da estrada: a maior entre o relevo no ponto e os 4 cantos da célula
-## (o relevo não "fura" a estrada entre os vértices).
+## Altura do vértice da estrada: o relevo interpolado no ponto + 10 cm. O relevo debaixo
+## da pista é acomodado a ela (tools/yamato/refazer_ruas.gd: faixa plana além da borda),
+## então não fura a pista; antes usava o canto mais alto da célula e, em subida forte, a
+## borda ficava até 1 m no ar.
 func _on_ground(p: Vector3) -> Vector3:
-	var fx := (p.x + L.MAP_SIZE * 0.5) / L.CELL
-	var fz := (p.z + L.MAP_SIZE * 0.5) / L.CELL
-	var hmax: float = r.sample(p.x, p.z)
-	for o in [Vector2(0, 0), Vector2(1, 0), Vector2(0, 1), Vector2(1, 1)]:
-		var ix := clampi(int(fx) + int(o.x), 0, L.GRID)
-		var iz := clampi(int(fz) + int(o.y), 0, L.GRID)
-		hmax = maxf(hmax, r.h[iz * (L.GRID + 1) + ix])
-	return Vector3(p.x, maxf(hmax, p.y - 0.3) + 0.1, p.z)
+	return Vector3(p.x, maxf(r.sample(p.x, p.z), p.y - 0.3) + 0.1, p.z)
+
+## Trecho que o tabuleiro de uma ponte cobre: pontos marcados debaixo do tabuleiro
+## (refazer_pontes põe 50 m abaixo), meio do trecho dentro do retângulo da ponte, ou
+## trecho inteiro na água. O trecho que chega à cabeceira é desenhado (antes ficava
+## uma faixa de grama entre o asfalto e o tabuleiro).
+func _sob_ponte(a: Vector3, b: Vector3) -> bool:
+	if a.y < -20.0 or b.y < -20.0:
+		return true
+	var m := Vector2((a.x + b.x) * 0.5, (a.z + b.z) * 0.5)
+	for p in r.get("bridges") if r.get("bridges") != null else []:
+		var pa := Vector2(p.a.x, p.a.z)
+		var pb := Vector2(p.b.x, p.b.z)
+		var d := pb - pa
+		var comp := d.length()
+		if comp < 0.1:
+			continue
+		var u := d / comp
+		var s := (m - pa).dot(u)
+		if s > 0.5 and s < comp - 0.5 and absf((m - pa).dot(u.orthogonal())) < float(p.width) * 0.5 + 1.0:
+			return true
+	return _over_water(a) and _over_water(b)
 
 func _over_water(p: Vector3) -> bool:
 	var ix := clampi(int((p.x + L.MAP_SIZE * 0.5) / L.CELL + 0.5), 0, n - 1)
