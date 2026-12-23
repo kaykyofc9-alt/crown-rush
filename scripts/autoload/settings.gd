@@ -11,6 +11,7 @@ const MAPS := {"yamato": "Yamatō", "coroa": "Ilha da Coroa"}
 var fps_limit := 90           # 60 / 90 / 120
 var quality := 1              # 0 Baixo, 1 Médio, 2 Alto, 3 Ultra
 var map_id := "yamato"
+var versao_arvores := 1        # 1 = árvores originais (V1), 2 = reformuladas (V2, em avaliação)
 var render_scale := 0.85      # escala 3D (0,75 a 1,0)
 var sensitivity := 1.0        # multiplicador do olhar
 var aim_sensitivity := 0.75   # multiplicador ao mirar

@@ -6,6 +6,7 @@ extends Node3D
 ##    colisão nos troncos; as mesmas árvores somem do MultiMesh de longe (escala zero).
 const L := preload("res://scripts/yamato/yamato_layout.gd")
 const Veg := preload("res://scripts/yamato/vegetacao_yamato.gd")
+const V2 := preload("res://scripts/yamato/vegetacao_v2.gd")
 const AREA := 500.0
 const AREAS := int(L.MAP_SIZE / AREA)
 const CELULA := 125.0
@@ -51,6 +52,14 @@ func setup(dir: String, p_quality: int, extra := {}) -> void:
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://scripts/yamato/vegetacao.gdshader")
 	mat.set_shader_parameter("vento", 0.0 if quality == 0 else 1.0)
+	var versao: int = Settings.versao_arvores
+	if "--veg=2" in OS.get_cmdline_user_args():
+		versao = 2
+	elif "--veg=1" in OS.get_cmdline_user_args():
+		versao = 1
+	var mats2 := {}
+	if versao == 2 and ResourceLoader.exists(V2.DIR + "folhas.res"):
+		mats2 = V2.materiais(0.0 if quality == 0 else (0.5 if quality == 1 else 1.0))
 	for e in Veg.ESPECIES:
 		var lista: Array[Shape3D] = []
 		for k in 8:
@@ -59,6 +68,14 @@ func setup(dir: String, p_quality: int, extra := {}) -> void:
 				break
 			lista.append(load(caminho))
 		_col_formas[e] = lista
+		# Seletor V1/V2 (Settings.vegetacao ou -- --veg=2). Só a versão escolhida é carregada;
+		# espécie sem modelo V2 fica com a V1. A colisão dos troncos é sempre a da V1.
+		if not mats2.is_empty() and ResourceLoader.exists(V2.DIR + "%s_perto.res" % e):
+			_malha_perto[e] = load(V2.DIR + "%s_perto.res" % e)
+			_malha_longe[e] = load(V2.DIR + "%s_longe.res" % e)
+			for m: Mesh in [_malha_perto[e], _malha_longe[e]]:
+				V2.aplicar(m, mats2)
+			continue
 		_malha_perto[e] = load(dir + "veg/%s_perto.res" % e)
 		_malha_longe[e] = load(dir + "veg/%s_longe.res" % e)
 		for m: Mesh in [_malha_perto[e], _malha_longe[e]]:
