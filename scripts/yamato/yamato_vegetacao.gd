@@ -21,9 +21,15 @@ var quality := 1
 var _dados := {}             # especie -> PackedFloat32Array
 var _malha_perto := {}
 var _malha_longe := {}
+## V2: malha intermediária (LOD1) das células próximas que não estão coladas na câmera.
+## Perto da câmera (< LOD0_ENTRA m) a célula usa o LOD0; sai com folga (histerese).
+var _malha_media := {}
+const LOD0_ENTRA := 35.0
+const LOD0_SAI := 55.0
 var _longe := {}             # Vector2i(area) -> {especie: MultiMesh}
 var _cel := {}               # Vector2i(célula) -> [[especie, área, índice_no_mm, Transform3D, tom], ...]
-var _ativas := {}            # Vector2i(célula) -> Node3D
+var _ativas := {}
+var _ultima_cam := Vector3.ZERO            # Vector2i(célula) -> Node3D
 ## Formas convexas das partes rígidas por espécie (tools/yamato/gerar_colisao_visual.gd):
 ## tronco em faixas de altura, pedras em blocos. Seguem a malha visual de perto.
 var _col_formas := {}        # especie -> Array[Shape3D]
@@ -68,12 +74,13 @@ func setup(dir: String, p_quality: int, extra := {}) -> void:
 				break
 			lista.append(load(caminho))
 		_col_formas[e] = lista
-		# Seletor V1/V2 (Settings.vegetacao ou -- --veg=2). Só a versão escolhida é carregada;
+		# Seletor V1/V2 (Settings.versao_arvores ou -- --veg=2). Só a versão escolhida é carregada;
 		# espécie sem modelo V2 fica com a V1. A colisão dos troncos é sempre a da V1.
 		if not mats2.is_empty() and ResourceLoader.exists(V2.DIR + "%s_perto.res" % e):
 			_malha_perto[e] = load(V2.DIR + "%s_perto.res" % e)
+			_malha_media[e] = load(V2.DIR + "%s_v0_l1.res" % e)
 			_malha_longe[e] = load(V2.DIR + "%s_longe.res" % e)
-			for m: Mesh in [_malha_perto[e], _malha_longe[e]]:
+			for m: Mesh in [_malha_perto[e], _malha_media[e], _malha_longe[e]]:
 				V2.aplicar(m, mats2)
 			continue
 		_malha_perto[e] = load(dir + "veg/%s_perto.res" % e)
@@ -146,6 +153,7 @@ func update_streaming(cam: Vector3, high: bool) -> void:
 	if high and _ativas.is_empty():
 		return
 	var raio: float = RAIO_PERTO[quality]
+	_ultima_cam = cam
 	var quer := {}
 	if not high:
 		var c0 := Vector2i(int((cam.x - raio + L.MAP_SIZE * 0.5) / CELULA), int((cam.z - raio + L.MAP_SIZE * 0.5) / CELULA))
@@ -160,6 +168,8 @@ func update_streaming(cam: Vector3, high: bool) -> void:
 	for c in _ativas.keys():
 		if not quer.has(c):
 			_desativar(c)
+		elif not _malha_media.is_empty():
+			_trocar_lod(c, cam)
 	# Priorizar a célula do jogador e amortizar as vizinhas durante a descida.
 	var novas: Array[Vector2i] = []
 	for c in quer:
@@ -233,7 +243,7 @@ func _ativar(c: Vector2i) -> void:
 		mms[e] = mm
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.use_custom_data = true
-		mm.mesh = _malha_perto[e]
+		mm.mesh = _malha_media.get(e, _malha_perto[e])
 		mm.instance_count = lista.size()
 		for i in lista.size():
 			mm.set_instance_transform(i, lista[i][3])
@@ -242,6 +252,24 @@ func _ativar(c: Vector2i) -> void:
 		mmi.multimesh = mm
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if quality >= 1 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		no.add_child(mmi)
+	if not _malha_media.is_empty():
+		_trocar_lod(c, _ultima_cam)
+
+## V2: LOD0 nas células a menos de LOD0_ENTRA m da câmera, LOD1 nas demais (com histerese).
+## Troca só a malha do MultiMesh: transformações, quebras e colisão continuam iguais.
+func _trocar_lod(c: Vector2i, cam: Vector3) -> void:
+	var no: Node3D = _ativas[c]
+	var rect := Rect2(-L.MAP_SIZE * 0.5 + c.x * CELULA, -L.MAP_SIZE * 0.5 + c.y * CELULA, CELULA, CELULA)
+	var p := Vector2(cam.x, cam.z)
+	var d := p.distance_to(Vector2(clampf(p.x, rect.position.x, rect.end.x), clampf(p.y, rect.position.y, rect.end.y)))
+	var detalhe: bool = no.get_meta("lod0", false)
+	var quer := d < (LOD0_SAI if detalhe else LOD0_ENTRA)
+	if quer == detalhe:
+		return
+	no.set_meta("lod0", quer)
+	var mms: Dictionary = no.get_meta("mms")
+	for e in mms:
+		(mms[e] as MultiMesh).mesh = _malha_perto[e] if quer else _malha_media.get(e, _malha_perto[e])
 
 func _desativar(c: Vector2i) -> void:
 	var lista_cel: Array = _cel[c]

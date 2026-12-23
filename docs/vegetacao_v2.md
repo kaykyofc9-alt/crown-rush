@@ -1,6 +1,6 @@
 # Vegetação V2 (árvores reformuladas): piloto
 
-Estado: **piloto, aguardando aprovação**. O jogo continua usando a V1 por padrão.
+Estado: **aprovada e ligada no mapa (padrão desde a 0.10.0)**. A V1 continua disponível com `-- --veg=1` ou `Settings.versao_arvores = 1`.
 
 ## Backup e restauração da V1
 - Backup completo fora do projeto: `Crown Rush/backup_vegetacao_v1/` (malhas `veg/`, colisões,
@@ -54,10 +54,10 @@ VRAM: 180 → 181 MB. Medida de PC com ruído (entre rodadas a mesma vista vario
 ainda não medido no celular. A V2 tem menos triângulos, mas mais draw calls (2 superfícies por
 malha e grupos de LOD), e a folhagem recortada custa mais quando a câmera está dentro da floresta.
 
-## Pendências antes de trocar o mapa inteiro
-- Aprovação do visual.
-- No jogo, LOD 1/2 ainda não são usados: o mapa tem só "perto" (LOD0) e "longe" (LOD3).
-  Ligar os 4 níveis com histerese no `yamato_vegetacao.gd`.
+## Pendências
+- Aprovado pelo usuário ("por momento as árvores tão boas").
+- No jogo: células a menos de 35 m (sai a 55 m) usam LOD0, as demais do raio de detalhe LOD1, e o resto do mapa a silhueta (LOD3). LOD2 e as variantes 1–2 ainda não entram no mapa.
+- Partida de 150 s (PC, Médio): V2 mínimo 37 FPS, V1 mínimo 40 FPS.
 - Medir no celular (60–90 FPS) com a V2 ligada.
 - Neve do pinheiro nevado ainda muito uniforme.
 - Bioma de outono não existe no mapa: o modelo outono está pronto, mas não tem onde aparecer.
