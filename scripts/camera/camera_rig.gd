@@ -51,6 +51,8 @@ var _dist_cam := 4.0             # distância real (com colisão)
 var _lateral := 0.35
 var _pivot := Vector3.ZERO
 var _pivot_y := 0.0
+var _pivot_vy := 0.0
+var _ar_t := 0.0   # velocidade da mola da altura (a pé no chão)
 var _ship_mode := true
 var _livre := Vector2.ZERO       # giro do olho livre (yaw, pitch), somado à câmera
 var _sem_olhar := 99.0           # segundos sem mexer a câmera (recentralizar no veículo)
@@ -213,6 +215,8 @@ func _process(delta: float) -> void:
 		want_x = 0.0
 	elif is_instance_valid(target):
 		var t := target.get_global_transform_interpolated().origin - target.degrau_adiant_interp()   # degrau: segue o visual
+		if target.visual:
+			t.y -= target.visual._degrau_i()   # a altura também: o visual sobe a escada liso
 		if target.veiculo != _veiculo_excluido:
 			_excluir()
 		estado = _estado_personagem()
@@ -274,7 +278,22 @@ func _process(delta: float) -> void:
 				drop = r[3]
 				vel_pivo = r[4]
 				vel_dist = cfg.vehicle_enter_speed
-		_pivot_y = lerpf(_pivot_y, t.y + cfg.pivot_height - drop, _k(vel_pivo, delta))
+		var alvo_y := t.y + cfg.pivot_height - drop
+		_ar_t = 0.0 if target.is_on_floor() else _ar_t + delta
+		# um quadro sem chão na quina de um degrau não troca de filtro (o tranco aparecia aí)
+		var a_pe := target.veiculo == null and (_ar_t < 0.2 and target.velocity.y < 2.0) and estado != Estado.SKYDIVE and estado != Estado.PARACHUTE
+		if a_pe and absf(alvo_y - _pivot_y) < 1.0:
+			# a pé: mola criticamente amortecida. Degrau a degrau a altura sobe aos trancos;
+			# a mola não muda a velocidade de uma vez (o filtro simples dava um "pulinho"
+			# na tela a cada degrau da escada)
+			var w := vel_pivo * 0.55
+			var dt := minf(delta, 0.05)
+			_pivot_vy += (w * w * (alvo_y - _pivot_y) - 2.0 * w * _pivot_vy) * dt
+			_pivot_y += _pivot_vy * dt
+		else:
+			var y_ant := _pivot_y
+			_pivot_y = lerpf(_pivot_y, alvo_y, _k(vel_pivo, delta))
+			_pivot_vy = (_pivot_y - y_ant) / maxf(delta, 0.001)
 		pivot = Vector3(t.x, _pivot_y, t.z)
 	if not olho_livre:
 		_livre = _livre.lerp(Vector2.ZERO, _k(cfg.free_look_return, delta))

@@ -530,6 +530,18 @@ func degrau(h: float) -> void:
 	_sobe_acc += h
 	_degrau = clampf(_degrau + h, 0.0, 0.6)
 
+## Uma vez por passo de física (depois do movimento): o desconto do degrau diminui no mesmo
+## ritmo do corpo. No quadro de tela os dois são interpolados juntos (corpo e _degrau_i), então
+## o visual sobe liso com qualquer FPS — antes o desconto diminuía por quadro de tela e, abaixo
+## de 60 FPS, o visual subia aos trancos.
+func degrau_fisica(delta: float) -> void:
+	if _degrau <= 0.0 and _sobe_acc <= 0.0 and _sobe_v < 0.01:
+		_sobe_v = 0.0
+		return
+	_sobe_v = lerpf(_sobe_v, _sobe_acc / maxf(delta, 0.001), 1.0 - exp(-delta / 0.3))
+	_sobe_acc = 0.0
+	_degrau = move_toward(_degrau, 0.0, delta * (_sobe_v + _degrau * 4.0 + 0.15))
+
 func land() -> void:
 	_land_squash = 1.0
 	if rig:
@@ -575,9 +587,7 @@ func _pose_rig(delta: float, speed: float, on_floor: bool, state: int, stance: i
 	# degrau: o visual sobe na velocidade MÉDIA da escada (média móvel do que o corpo subiu),
 	# numa rampa contínua, em vez de um tranco por degrau — sem "pulinhos". O que sobra
 	# (início/fim da escada, degrau solto) fecha proporcional ao que falta.
-	_sobe_v = lerpf(_sobe_v, _sobe_acc / maxf(delta, 0.001), 1.0 - exp(-delta / 0.3))
-	_sobe_acc = 0.0
-	_degrau = move_toward(_degrau, 0.0, delta * (_sobe_v + _degrau * 4.0 + 0.15))
+	# (o desconto anda no passo de física: degrau_fisica, chamado pelo Actor)
 	# avanço extra do degrau: o visual fica atrás do corpo o quanto ele ainda vai devolver,
 	# então o personagem sobe a escada na mesma velocidade em que anda no chão
 	var corpo := seguir if seguir else get_parent()

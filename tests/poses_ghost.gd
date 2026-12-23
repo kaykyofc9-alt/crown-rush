@@ -87,6 +87,12 @@ const POSES := [
 	["rifle andando", {"arma": "faisca_ar", "speed": 1.5, "fase": 0.25}],
 	["rifle correndo", {"arma": "faisca_ar", "speed": 4.6, "fase": 0.25}],
 	["rifle sprint", {"arma": "faisca_ar", "speed": 7.5, "fase": 0.25}],
+	["sem arma andando", {"speed": 1.5, "fase": 0.25}],
+	["sem arma correndo", {"speed": 4.6, "fase": 0.25}],
+	["sem arma sprint", {"speed": 7.5, "fase": 0.25}],
+	["picareta andando", {"arma": "martelo", "speed": 1.5, "fase": 0.25}],
+	["picareta correndo", {"arma": "martelo", "speed": 4.6, "fase": 0.25}],
+	["picareta sprint", {"arma": "martelo", "speed": 7.5, "fase": 0.25}],
 ]
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()

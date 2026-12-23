@@ -925,13 +925,13 @@ static func _clipe(nome: String) -> ClipeMixamo:
 	return _clipes[nome]
 
 ## Soma um clipe (no tempo t) ao acumulado com peso w. "acc" guarda o peso já somado.
-func _mx_somar(nome: String, t: float, w: float, acc: float) -> float:
+func _mx_somar(nome: String, t: float, w: float, acc: float, espelho := false) -> float:
 	if w <= 0.001:
 		return acc
 	var c := _clipe(nome)
 	if c == null:
 		return acc
-	var hq := c.amostrar(t, _mx_tmp)
+	var hq := _amostrar_esp(c, t, _mx_tmp) if espelho else c.amostrar(t, _mx_tmp)
 	var total := acc + w
 	var u := w / total
 	if acc <= 0.0:
@@ -1004,7 +1004,8 @@ func _vault_dur_s() -> float:
 ## Prefixo do conjunto de clipes da arma na mão: "r_" rifle/SMG/escopeta/sniper,
 ## "p_" pistola, "" mãos livres (a picareta usa os de fuzil: segura nas duas mãos).
 func _mx_pref() -> String:
-	if arma < 0:
+	# sem arma, ou com a arma escondida (kit, poção, granada, emote): anima sem arma
+	if arma < 0 or not arma_visivel:
 		return ""
 	if arma == WeaponData.Kind.PISTOL:
 		return "p_"
@@ -1015,13 +1016,14 @@ var nm_forcar := {}   # só para fotos/testes: nome base -> clipe
 func _nm(base: String) -> String:
 	if not nm_forcar.is_empty() and nm_forcar.has(base):
 		return nm_forcar[base]
-	if _nm_tipo == arma and _nm_tab.has(base):
+	var chave := arma * 2 + (1 if arma_visivel else 0)
+	if _nm_tipo == chave and _nm_tab.has(base):
 		return _nm_tab[base]
 	var p := _mx_pref()
 	if not _nomes.has(p):
 		_nomes[p] = {}
 	var tab: Dictionary = _nomes[p]
-	_nm_tipo = arma
+	_nm_tipo = chave
 	_nm_tab = tab
 	if tab.has(base):
 		return tab[base]
@@ -1055,6 +1057,23 @@ func _nm(base: String) -> String:
 	return nome
 
 var _mx_pernas := []
+var _mx_esp := []
+## Esquerda <-> direita (troca os lados dos braços e pernas).
+const ESPELHO := [0, 1, 2, 3, 4, 5, 10, 11, 12, 13, 6, 7, 8, 9, 18, 19, 20, 21, 14, 15, 16, 17]
+## Amostra o clipe espelhado (o repouso é identidade: espelhar em X é (x, -y, -z, w) com os
+## lados trocados). Os braços continuam os do clipe original, só acompanhando o peito
+## espelhado: a arma não troca de mão.
+func _amostrar_esp(c: ClipeMixamo, t: float, out: Array) -> Vector3:
+	if _mx_esp.is_empty():
+		_mx_esp.resize(22)
+	var hq := c.amostrar(t, _mx_esp)
+	for i in 22:
+		var q: Quaternion = _mx_esp[ESPELHO[i]]
+		out[i] = Quaternion(q.x, -q.y, -q.z, q.w)
+	# braços como no clipe original (espaço do personagem): a arma segue apontando à frente
+	for i in range(L_SH, L_UP):
+		out[i] = _mx_esp[i]
+	return Vector3(-hq.x, hq.y, hq.z)
 ## Pernas (coxa, canela, pé, dedos dos dois lados) do pulo sem arma por cima do clipe atual.
 func _mx_pernas_pulo() -> void:
 	if _clipe("pulo_correndo") == null:
@@ -1183,11 +1202,14 @@ func _mx_amostrar(dt: float, agach: bool, md: Vector3) -> bool:
 			[_nm("correr_rapido"), wf * w_corre * w_rap],
 			[_nm("andar_tras"), wb * (1.0 - w_corre)], [_nm("correr_tras"), wb * w_corre],
 			[_nm("andar_esq"), wl], [_nm("andar_dir"), wr]]
+		if armado:
+			# com arma: o lado esquerdo é o direito espelhado (tronco e pernas para a esquerda)
+			lista[5] = [_nm("andar_dir"), wl, true]
 		for par: Array in lista:
 			var nome: String = par[0]
 			var c := _clipe(nome)
 			if c != null:
-				acc = _mx_somar(nome, _mx_fase * c.duracao(), w_mov * float(par[1]) / soma, acc)
+				acc = _mx_somar(nome, _mx_fase * c.duracao(), w_mov * float(par[1]) / soma, acc, par.size() > 2)
 		if armado and wl + wr > 0.001:
 			# de lado com arma: tronco e braços do clipe com arma, pernas do andar de lado sem arma
 			_mx_pernas_lado(wl, wr, w_mov * (wl + wr) / soma)
@@ -1197,12 +1219,12 @@ func _mx_amostrar(dt: float, agach: bool, md: Vector3) -> bool:
 func _mx_pernas_lado(wl: float, wr: float, w: float) -> void:
 	if _mx_pernas.is_empty():
 		_mx_pernas.resize(22)
-	var ce := _clipe("andar_esq")
 	var cd := _clipe("andar_dir")
-	if ce == null or cd == null:
+	if cd == null:
 		return
 	var u := wr / maxf(wl + wr, 0.001)
-	ce.amostrar(_mx_fase * ce.duracao(), _mx_pernas)
+	# esquerda: o andar para a direita espelhado
+	_amostrar_esp(cd, _mx_fase * cd.duracao(), _mx_pernas)
 	cd.amostrar(_mx_fase * cd.duracao(), _mx_tmp)
 	for i in range(L_UP, 22):
 		var q: Quaternion = _mx_pernas[i]

@@ -590,6 +590,7 @@ func _ground_move(delta: float) -> void:
 			velocity.x = queria.x
 			velocity.z = queria.z
 	_slide_k = k_slide
+	visual.degrau_fisica(delta)
 
 	# Dano de queda.
 	var now_floor := is_on_floor()

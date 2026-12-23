@@ -81,6 +81,9 @@ func _caminhar(base: Vector3, giro: float, pontos: Array, limite := 6.0) -> Vect
 		var sem_chao := 0
 		var desce := 0.0
 		var vy_max := 0.0
+		var cam_ant: float = m.rig._pivot_y
+		var cam_desce := 0.0
+		var cam_vy := []
 		while t < limite:
 			var d := alvo - p.global_position
 			d.y = 0.0
@@ -100,9 +103,16 @@ func _caminhar(base: Vector3, giro: float, pontos: Array, limite := 6.0) -> Vect
 			if not p.is_on_floor():
 				sem_chao += 1
 			desce += maxf(-vv.y, 0.0)
+			var cy: float = m.rig._pivot_y
+			cam_desce += maxf(cam_ant - cy, 0.0)
+			cam_vy.append((cy - cam_ant) / maxf(get_process_delta_time(), 0.001))
+			cam_ant = cy
 			vy_max = maxf(vy_max, vv.y / maxf(get_process_delta_time(), 0.001))
 			if OS.get_environment("CR_SERIE") != "" and _trechos.size() == 2:
-				print("    S y=%.3f vis=%.3f deg=%.3f vy=%.2f chao=%s" % [p.global_position.y, p.visual.global_position.y, p.visual._degrau, vv.y / maxf(get_process_delta_time(), 0.001), p.is_on_floor()])
+				print("    S piv=%.3f pvy=%.2f dt=%.4f y=%.3f vis=%.3f deg=%.3f vy=%.2f chao=%s" % [m.rig._pivot_y, m.rig._pivot_vy, get_process_delta_time(), p.global_position.y, p.visual.global_position.y, p.visual._degrau, vv.y / maxf(get_process_delta_time(), 0.001), p.is_on_floor()])
+				var sq := PhysicsRayQueryParameters3D.create(p.global_position + Vector3.UP * 0.5 - p.global_basis.z * 0.3, p.global_position + Vector3.DOWN * 0.6 - p.global_basis.z * 0.3, 1)
+				var hh := p.get_world_3d().direct_space_state.intersect_ray(sq)
+				print("      chão à frente y=%s n=%s fn=%s" % [str(hh.get("position", Vector3.ZERO).y), str(hh.get("normal", Vector3.ZERO).snapped(Vector3.ONE*0.01)), str(p.get_floor_normal().snapped(Vector3.ONE*0.01))])
 		if OS.get_environment("CR_DIAG") != "":
 			for i in p.get_slide_collision_count():
 				var col := p.get_slide_collision(i)
@@ -110,7 +120,11 @@ func _caminhar(base: Vector3, giro: float, pontos: Array, limite := 6.0) -> Vect
 				print("      bate em %s %s em %s n=%s" % [obj, (obj as Node).get_path() if obj is Node else "", str(_local(base, giro, col.get_position()).snapped(Vector3.ONE * 0.01)), str(col.get_normal().snapped(Vector3.ONE * 0.01))])
 			print("    wp %s -> %s (%.1fs)" % [str(lp), str(_local(base, giro, p.global_position).snapped(Vector3.ONE * 0.01)), t])
 		var dh := p.global_position - ini
-		_trechos.append([Vector2(dh.x, dh.z).length() / maxf(t, 0.01), dh.y, vis_max, ar_max, sem_chao, desce, vy_max])
+		# oscilação da câmera: maior variação da velocidade vertical entre quadros vizinhos
+		var cam_osc := 0.0
+		for k in range(2, cam_vy.size()):
+			cam_osc = maxf(cam_osc, absf(float(cam_vy[k]) - float(cam_vy[k - 1])))
+		_trechos.append([Vector2(dh.x, dh.z).length() / maxf(t, 0.01), dh.y, vis_max, ar_max, sem_chao, desce, vy_max, cam_desce, cam_osc])
 		p.input.move = Vector2.ZERO
 	for k in 10:
 		await get_tree().physics_frame
@@ -133,6 +147,15 @@ func _teste_sobrado() -> void:
 		p.velocity = Vector3.ZERO
 		p.reset_physics_interpolation()
 		await _esperar(0.3)
+		if OS.get_environment("CR_PERFIL") != "" and testadas == 0:
+			var sp := p.get_world_3d().direct_space_state
+			var linha := ""
+			for k in 40:
+				var lz := 3.4 - k * 0.15
+				var o := base + b * Vector3(3.45, 4.0, lz)
+				var hh := sp.intersect_ray(PhysicsRayQueryParameters3D.create(o, o + Vector3.DOWN * 6.0, 1))
+				linha += "%.2f:%.3f(%s) " % [lz, float(hh.get("position", Vector3.ZERO).y) - base.y, str(hh.get("collider", null)).get_slice(":", 0)]
+			print("PERFIL ", linha)
 		var fim := await _caminhar(base, giro, [Vector3(3.25, 0, 6.2), Vector3(3.4, 0, 3.4),
 			Vector3(3.45, 0, -2.7), Vector3(3.7, 0, -3.4), Vector3(1.0, 0, -3.3), Vector3(-2.2, 0, 2.6), Vector3(-2.2, 0, 5.0)])
 		if testadas == 0 and _trechos.size() > 2:
@@ -145,6 +168,8 @@ func _teste_sobrado() -> void:
 			var tr: Array = _trechos[2]
 			print("  escada: pose de pulo máx %.2f, quadros sem chão %d, visual desceu %.3f m, subida máx %.2f m/s" % [tr[3], tr[4], tr[5], tr[6]])
 			_ok(float(tr[3]) < 0.05, "na escada não entra a pose de pulo (%.2f)" % tr[3])
+			print("  altura da câmera na escada: desceu %.3f m, maior tranco %.2f m/s entre quadros" % [tr[7], tr[8]])
+			_ok(float(tr[7]) < 0.02 and float(tr[8]) < 1.0, "na escada a câmera sobe lisa (desce %.3f, tranco %.2f)" % [tr[7], tr[8]])
 			_ok(float(tr[5]) < 0.03 and float(tr[6]) < 4.6, "na escada o corpo sobe liso, sem pulinhos (desce %.3f m, pico %.2f m/s)" % [tr[5], tr[6]])
 		var l := _local(base, giro, fim)
 		print("  sobrado %s: fim local=%s" % [str(base.snapped(Vector3.ONE * 0.1)), str(l.snapped(Vector3.ONE * 0.01))])
