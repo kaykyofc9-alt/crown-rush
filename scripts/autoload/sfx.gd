@@ -28,7 +28,7 @@ var _tarefa := -1
 ## (senão ela chamava _make num objeto já liberado).
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE and _tarefa >= 0:
-		WorkerThreadPool.wait_for_task_completion(_tarefa)
+		Carga.esperar(_tarefa)
 		_tarefa = -1
 
 func _ready() -> void:
@@ -36,7 +36,7 @@ func _ready() -> void:
 	# abertura do jogo no celular. Até ficar pronto, o som pedido só não toca.
 	_streams["ui"] = _tone(1000.0, 0.04, 0.3)
 	_streams["contagem"] = _tone(880.0, 0.08, 0.35)
-	_tarefa = WorkerThreadPool.add_task(_sintetizar_tudo, false, "sfx")
+	_tarefa = Carga.tarefa(_sintetizar_tudo, "sfx")
 	Settings._garantir_barramentos()
 	for i in 10:
 		var p := AudioStreamPlayer.new()

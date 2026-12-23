@@ -21,8 +21,8 @@ func _ready() -> void:
 	marca("inicio v%s %s | %s | %s | ram %d MB" % [ProjectSettings.get_setting("application/config/version", "?"),
 		OS.get_name(), OS.get_model_name(), RenderingServer.get_video_adapter_name(),
 		_proc_kb("/proc/meminfo", "MemTotal:") / 1024])
-	marca("config qualidade=%d escala=%.2f sombras=%s vegetacao=%d grama=%d arvores=V%d fps_lim=%d" % [Settings.quality,
-		Settings.render_scale, Settings.sombras, Settings.vegetacao, Settings.grama, Settings.versao_arvores, Settings.fps_limit])
+	marca("config qualidade=%d escala=%.2f sombras=%s vegetacao=%d grama=%d arvores=V%d fps_lim=%d threads=%s" % [Settings.quality,
+		Settings.render_scale, Settings.sombras, Settings.vegetacao, Settings.grama, Settings.versao_arvores, Settings.fps_limit, Carga.threads])
 
 func _ler_anterior() -> void:
 	if not FileAccess.file_exists(ATUAL):
@@ -100,13 +100,30 @@ func _process(delta: float) -> void:
 	if _t < 1.0:
 		return
 	_t = 0.0
+	var erros := _erros_novos()
 	# memória real do processo (VmRSS) e o que o sistema ainda tem livre (MemAvailable)
 	marca("%s fps=%d mem=%dMB livre=%dMB vram=%dMB draw=%d prim=%dk nos=%d" % [fase, Engine.get_frames_per_second(),
 		_proc_kb("/proc/self/status", "VmRSS:") / 1024, _proc_kb("/proc/meminfo", "MemAvailable:") / 1024,
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576,
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME) / 1000,
-		get_tree().get_node_count()])
+		get_tree().get_node_count()] + (" ERROS_MOTOR+%d" % erros if erros > 0 else ""))
+
+## Erros do motor desde a última leitura: lê só o que foi acrescentado ao log atual.
+var _log_pos := 0
+func _erros_novos() -> int:
+	var f := FileAccess.open("user://logs/godot.log", FileAccess.READ)
+	if f == null:
+		return 0
+	var tam := f.get_length()
+	if tam < _log_pos:
+		_log_pos = 0
+	if tam == _log_pos:
+		return 0
+	f.seek(_log_pos)
+	var txt := f.get_buffer(mini(tam - _log_pos, 262144)).get_string_from_utf8()
+	_log_pos = tam
+	return txt.count("ERROR:")
 
 func _notification(what: int) -> void:
 	match what:

@@ -355,21 +355,21 @@ func _poll_pending() -> void:
 		if not _em_carga.has(path):
 			if _em_carga.size() >= CARGAS_SIMULTANEAS:
 				break
-			if ResourceLoader.load_threaded_request(path, "", false) != OK:
+			if Carga.pedir(path) != OK:
 				var bloco: int = _pending[path][0]
 				_falhou[bloco] = true
 				done_blocks[bloco] = true
 				_pending.erase(path)
 				continue
 			_em_carga[path] = true
-		var st := ResourceLoader.load_threaded_get_status(path)
+		var st := Carga.estado(path)
 		if st == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 			continue
 		var info: Array = _pending[path]
 		_pending.erase(path)
 		_em_carga.erase(path)
 		if st == ResourceLoader.THREAD_LOAD_LOADED:
-			var mesh: Mesh = ResourceLoader.load_threaded_get(path)
+			var mesh: Mesh = Carga.pegar(path)
 			var mi := MeshInstance3D.new()
 			mi.mesh = mesh
 			mi.name = "B_%d_%d" % [info[1], info[2]]

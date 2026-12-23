@@ -177,11 +177,11 @@ func _poll(limite := 32) -> void:
 				continue
 			if _carregando.size() >= CARGAS_SIMULTANEAS:
 				break
-			if ResourceLoader.load_threaded_request(caminho, "", false) != OK:
+			if Carga.pedir(caminho) != OK:
 				_pend.erase(caminho)
 				continue
 			_carregando[caminho] = true
-		var st := ResourceLoader.load_threaded_get_status(caminho)
+		var st := Carga.estado(caminho)
 		if st == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 			continue
 		_carregando.erase(caminho)
@@ -189,7 +189,7 @@ func _poll(limite := 32) -> void:
 		_pend.erase(caminho)
 		if st != ResourceLoader.THREAD_LOAD_LOADED:
 			continue
-		var recurso := ResourceLoader.load_threaded_get(caminho)
+		var recurso := Carga.pegar(caminho)
 		if _em_altura:
 			continue
 		var mi := MeshInstance3D.new()
@@ -212,7 +212,7 @@ func _pedir_colisao(t: Vector2i) -> void:
 	var caminho := dir + "colisao/s_%02d_%02d.res" % [t.x, t.y]
 	if _col.has(t) or not ResourceLoader.exists(caminho):
 		return
-	if ResourceLoader.load_threaded_request(caminho, "", false) == OK:
+	if Carga.pedir(caminho) == OK:
 		_col_pend[caminho] = t
 
 ## A colisão fiel ao visual de um ladrilho tem até ~48 mil triângulos. Montar a forma do
@@ -231,9 +231,9 @@ func _poll_colisao() -> void:
 	# 1) tarefas de separação prontas viram fila de montagem (uma por quadro)
 	var montou := false
 	for id in _col_tarefas.keys():
-		if not WorkerThreadPool.is_task_completed(id):
+		if not Carga.concluida(id):
 			continue
-		WorkerThreadPool.wait_for_task_completion(id)
+		Carga.esperar(id)
 		var dados: Array = _col_tarefas[id]
 		_col_tarefas.erase(id)
 		dados[1] = (dados[1] as TarefaThread).resultado
@@ -256,14 +256,14 @@ func _poll_colisao() -> void:
 		break
 	# 3) recursos carregados: separação em blocos numa thread
 	for caminho in _col_pend.keys():
-		var st := ResourceLoader.load_threaded_get_status(caminho)
+		var st := Carga.estado(caminho)
 		if st == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 			continue
 		var t: Vector2i = _col_pend[caminho]
 		_col_pend.erase(caminho)
 		if st != ResourceLoader.THREAD_LOAD_LOADED:
 			continue
-		var forma: Shape3D = ResourceLoader.load_threaded_get(caminho)
+		var forma: Shape3D = Carga.pegar(caminho)
 		if not _near.has(t) or _col.has(t):
 			continue
 		var cont := Node3D.new()
@@ -281,7 +281,7 @@ func _poll_colisao() -> void:
 			break
 		var cp := forma as ConcavePolygonShape3D
 		var tarefa := TarefaThread.new(_separar_blocos, [cp.get_faces()])
-		var id := WorkerThreadPool.add_task(tarefa.rodar, false, "colisao")
+		var id := Carga.tarefa(tarefa.rodar, "colisao")
 		_col_tarefas[id] = [cont, tarefa, cp.backface_collision]
 		break
 
@@ -334,5 +334,5 @@ static func _montar(faces: PackedVector3Array, lista: Array, ini: int, fim: int)
 
 func _exit_tree_colisao() -> void:
 	for id in _col_tarefas:
-		WorkerThreadPool.wait_for_task_completion(id)
+		Carga.esperar(id)
 	_col_tarefas.clear()

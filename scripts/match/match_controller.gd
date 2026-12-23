@@ -942,14 +942,22 @@ func _physics_process(delta: float) -> void:
 ## altura ela quase não aparece e custava ~80 mil triângulos a mais no celular fraco.
 var _sol: DirectionalLight3D
 var _sombra_base := false
+var _far_base := 0.0
+var _sala_leve := false
 
 func _process(delta: float) -> void:
 	match_time += delta
 	_sons_perto(delta)
-	if _sol:
-		var sem := sala != null and Settings.quality <= 1
-		if _sol.shadow_enabled != (_sombra_base and not sem):
-			_sol.shadow_enabled = _sombra_base and not sem
+	var sem := sala != null and Settings.quality <= 1
+	if _sol and sem != _sala_leve:
+		_sala_leve = sem
+		_sol.shadow_enabled = _sombra_base and not sem
+		# e o horizonte da sala mais perto (menos mapa desenhado lá de cima)
+		if sem:
+			_far_base = rig.camera.far
+			rig.camera.far = 750.0
+		elif _far_base > 0.0:
+			rig.camera.far = _far_base
 	island.update_streaming(rig.camera.global_position)
 	# Personagens dentro do balão acompanham o balão.
 	if is_instance_valid(ship):

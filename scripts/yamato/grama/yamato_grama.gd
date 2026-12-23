@@ -119,12 +119,12 @@ func update_streaming(cam: Vector3, high: bool) -> void:
 	quer.sort_custom(func(a, b): return _dist(a, p) < _dist(b, p))
 	var dens: float = D.DENSIDADE[quality]
 	for c in quer:
-		if _tarefas.size() >= 4:
+		if _tarefas.size() >= (4 if Carga.threads else 1):
 			break
 		if _chunks.has(c) or _tarefas.has(c) or _na_fila(c):
 			continue
 		var tarefa := TarefaThread.new(Gerador.gerar, [_dados_thread(), c, dens])
-		var id := WorkerThreadPool.add_task(tarefa.rodar, false, "grama")
+		var id := Carga.tarefa(tarefa.rodar, "grama")
 		_tarefas[c] = [id, tarefa]
 
 ## Cópia rasa do dicionário por tarefa: os Packed*Array são copiados só na escrita (aqui
@@ -148,8 +148,8 @@ func _process(delta: float) -> void:
 	# tarefas concluídas -> fila; a fila sobe para a GPU aos poucos
 	for c in _tarefas.keys():
 		var t: Array = _tarefas[c]
-		if WorkerThreadPool.is_task_completed(t[0]):
-			WorkerThreadPool.wait_for_task_completion(t[0])
+		if Carga.concluida(t[0]):
+			Carga.esperar(t[0])
 			_tarefas.erase(c)
 			if not _alto:
 				_prontos.append([c, (t[1] as TarefaThread).resultado])
