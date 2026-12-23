@@ -1875,27 +1875,48 @@ func swap_with_nearest() -> void:
 		return
 	if arena.has_method("abrir_bau_perto") and arena.abrir_bau_perto(self):
 		return
-	var near: Array = arena.pickups_near(global_position, 2.0)
-	for p in near:
-		if is_instance_valid(p) and not p.taken and p.kind == LootPickup.Kind.WEAPON:
+	# o mesmo item que o botão "Trocar" mostra
+	var p := nearest_weapon_pickup()
+	if p == null:
+		return
+	match p.kind:
+		LootPickup.Kind.WEAPON:
 			_swap_weapon(p)
-			return
-	for p in near:
-		if is_instance_valid(p) and not p.taken and p.kind == LootPickup.Kind.GRENADE:
+		LootPickup.Kind.DRONE:
+			_pegar_drone(p, true)
+		LootPickup.Kind.GRENADE:
 			_pegar_granada(p, true)
-			return
 
 func nearest_weapon_pickup() -> LootPickup:
 	if state != State.GROUND:
 		return null
-	for p in arena.pickups_near(global_position, 2.0):
-		if is_instance_valid(p) and not p.taken and p.kind == LootPickup.Kind.WEAPON and not inventory.has_weapon_id(p.weapon.id):
-			return p
-	if inventory.casa_para_granada() == Inventory.SEM_CASA:
-		for p in arena.pickups_near(global_position, 2.0):
-			if is_instance_valid(p) and not p.taken and p.kind == LootPickup.Kind.GRENADE:
-				return p
-	return null
+	# o mais perto entre armas, drone e granadas (antes a arma tinha sempre a vez, e o drone
+	# nem aparecia: com as casas cheias era impossível pegá-lo)
+	var sem_casa_granada := inventory.casa_para_granada() == Inventory.SEM_CASA
+	var melhor: LootPickup = null
+	var melhor_d := INF
+	for p: LootPickup in arena.pickups_near(global_position, 2.0):
+		var serve := false
+		match p.kind:
+			LootPickup.Kind.WEAPON:
+				serve = not inventory.has_weapon_id(p.weapon.id)
+			LootPickup.Kind.DRONE:
+				serve = drone == null
+			LootPickup.Kind.GRENADE:
+				serve = sem_casa_granada
+		var d := p.global_position.distance_squared_to(global_position)
+		if serve and d < melhor_d:
+			melhor = p
+			melhor_d = d
+	return melhor
+
+## A casa tem granadas: caem no chão.
+func _soltar_granadas(casa: int) -> void:
+	if casa != inventory.granada_slot:
+		return
+	arena._spawn_item(LootPickup.Kind.GRENADE, inventory.granadas, global_position + Vector3(0, 0.3, 0) - global_basis.z * 0.8)
+	inventory.granadas = 0
+	inventory.granada_slot = Inventory.SEM_CASA
 
 func _swap_weapon(p: LootPickup) -> void:
 	var slot := inventory.current
@@ -1904,11 +1925,9 @@ func _swap_weapon(p: LootPickup) -> void:
 		slot = inventory.free_slot()
 	if slot < 0:
 		slot = 0
-	if slot == inventory.granada_slot:
-		# a casa tinha granadas: caem no chão
-		arena._spawn_item(LootPickup.Kind.GRENADE, inventory.granadas, global_position + Vector3(0, 0.3, 0) - global_basis.z * 0.8)
-		inventory.granadas = 0
-		inventory.granada_slot = Inventory.SEM_CASA
+	_soltar_granadas(slot)
+	if slot == inventory.drone_slot:
+		_soltar_casa(slot)   # a casa tinha o drone: cai no chão
 	var old: WeaponInstance = inventory.slots[slot]
 	if old != null:
 		arena.spawn_weapon_pickup(old.data, global_position + Vector3(0, 0.3, 0) - global_basis.z * 0.8)
@@ -1973,17 +1992,26 @@ func _pegar_nucleo(p: LootPickup) -> void:
 		arena.hud.toast("Núcleo de Escudo: 7 Guard · 8 Bastion · 9 Dome · V último" if not Settings.is_touch() else "Núcleo de Escudo!")
 	inventory_changed.emit()
 
-## Pega o drone: precisa de uma casa de arma livre (só um drone por personagem).
-func _pegar_drone(p: LootPickup) -> void:
+## Pega o drone numa casa de arma livre (só um drone por personagem). "forcar" (botão
+## Trocar) = casas cheias: larga no chão o que está na casa selecionada e entra no lugar.
+func _pegar_drone(p: LootPickup, forcar := false) -> void:
 	if drone != null:
 		return
 	var casa := inventory.free_slot()
 	if casa < 0:
-		return
+		if not forcar:
+			return
+		casa = inventory.current if inventory.current >= 0 and inventory.current < Inventory.SLOTS else 0
+		_cancel_use()
+		_soltar_granadas(casa)
+		_soltar_casa(casa)
+		inventory.current = casa
 	drone = DroneElevacao.new(self)
 	add_child(drone)
 	inventory.drone_slot = casa
 	arena.take_pickup(p, self)
+	if is_player and arena.get("hud") and arena.hud.has_method("toast"):
+		arena.hud.toast("Drone: selecione a casa %d e atire para subir" % (casa + 1))
 	inventory_changed.emit()
 	_on_weapon_changed()
 

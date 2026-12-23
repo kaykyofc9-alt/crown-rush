@@ -1159,18 +1159,23 @@ func _mx_amostrar(dt: float, agach: bool, md: Vector3) -> bool:
 		var wa := smoothstep(0.1, 0.6, speed)
 		acc = _mx_somar(_nm("agachado"), _mx_t, (1.0 - wa) * (1.0 - _mx_ar), acc)
 		if wa > 0.001:
-			var ca := _clipe(_nm("agachado_frente"))
-			if ca != null:
-				_mx_fase = fposmod(_mx_fase + dt * speed / (1.92 * ca.duracao()), 1.0)
 			var dd := md if md.length() > 0.1 else Vector3.BACK
 			var wl := maxf(dd.x, 0.0)
 			var wr := maxf(-dd.x, 0.0)
-			var wf := absf(dd.z)
-			var sm := maxf(wf + wl + wr, 0.001)
-			for par: Array in [[_nm("agachado_frente"), wf], [_nm("agachado_esq"), wl], [_nm("agachado_dir"), wr]]:
+			var wf := maxf(dd.z, 0.0)
+			var wb := maxf(-dd.z, 0.0)
+			var sm := maxf(wf + wb + wl + wr, 0.001)
+			_mx_fase = fposmod(_mx_fase + dt * speed / ((1.92 * (wf + wl + wr) + 1.3 * wb) / sm), 1.0)
+			# de lado: o clipe da direita (corpo virado para onde anda) e, para a esquerda, ele
+			# espelhado — o clipe da esquerda do pacote anda de costas para o movimento
+			for par: Array in [[_nm("agachado_frente"), wf], [_nm("agachado_tras"), wb],
+					["r_agachado_dir", wl, true], ["r_agachado_dir", wr]]:
 				var c2 := _clipe(par[0])
 				if c2 != null:
-					acc = _mx_somar(par[0], _mx_fase * c2.duracao(), wa * (1.0 - _mx_ar) * float(par[1]) / sm, acc)
+					var esp := par.size() > 2
+					acc = _mx_somar(par[0], (_mx_fase + (0.5 if esp else 0.0)) * c2.duracao(), wa * (1.0 - _mx_ar) * float(par[1]) / sm, acc, esp)
+		if _mx_pref() == "":
+			_mx_bracos_livres(wa, 1.0 - _mx_ar)
 		return acc > 0.0
 	var spd := speed
 	var ciclo_andar := 1.63
@@ -1179,9 +1184,18 @@ func _mx_amostrar(dt: float, agach: bool, md: Vector3) -> bool:
 	var w_sprint := smoothstep(5.2, 6.6, spd) if _clipe(_nm("correr_rapido")) != null else 0.0
 	# com arma (e com a picareta) a corrida para a frente é a corrida rápida, só mais lenta
 	var armado := _mx_pref() != "" and _clipe(_nm("correr_rapido")) != null
-	var dist_ciclo := lerpf(lerpf(ciclo_andar, ciclo_correr, w_corre), 3.7, w_sprint)
+	var dist_ciclo := lerpf(lerpf(ciclo_andar, ciclo_correr, w_corre), 3.4, w_sprint)
 	if armado:
 		dist_ciclo = lerpf(ciclo_andar, 3.7, w_corre)
+	# de lado e para trás a passada dos clipes é mais curta que a da corrida para a frente
+	# (medida pelo pé apoiado): com a passada certa as pernas não patinam
+	var dl := absf(md.x)
+	var dt_ := maxf(-md.z, 0.0)
+	var dsoma := maxf(maxf(md.z, 0.0) + dl + dt_, 0.001)
+	if dl + dt_ > 0.001:
+		var pl := lerpf(ciclo_andar, 2.6, w_corre)
+		var pt := lerpf(1.0, 1.9, w_corre)
+		dist_ciclo = (dist_ciclo * maxf(md.z, 0.0) + pl * dl + pt * dt_) / dsoma
 	if spd > 0.05:
 		_mx_fase = fposmod(_mx_fase + dt * spd / dist_ciclo, 1.0)
 	var w_parado := 1.0 - smoothstep(0.15, 0.9, spd)
@@ -1201,41 +1215,81 @@ func _mx_amostrar(dt: float, agach: bool, md: Vector3) -> bool:
 			[_nm("andar"), wf * (1.0 - w_corre)], [_nm("correr"), wf * w_corre * (1.0 - w_rap)],
 			[_nm("correr_rapido"), wf * w_corre * w_rap],
 			[_nm("andar_tras"), wb * (1.0 - w_corre)], [_nm("correr_tras"), wb * w_corre],
-			[_nm("andar_esq"), wl], [_nm("andar_dir"), wr]]
+			[_nm("andar_esq"), wl * (1.0 - w_corre)], [_nm("andar_dir"), wr * (1.0 - w_corre)],
+			[_nm("correr_esq"), wl * w_corre], [_nm("correr_dir"), wr * w_corre]]
 		if armado:
 			# com arma: o lado esquerdo é o direito espelhado (tronco e pernas para a esquerda)
-			lista[5] = [_nm("andar_dir"), wl, true]
+			lista[5] = [_nm("andar_dir"), wl * (1.0 - w_corre), true]
+			lista[7] = [_nm("correr_dir"), wl * w_corre, true]
 		for par: Array in lista:
 			var nome: String = par[0]
 			var c := _clipe(nome)
 			if c != null:
-				acc = _mx_somar(nome, _mx_fase * c.duracao(), w_mov * float(par[1]) / soma, acc, par.size() > 2)
+				var esp := par.size() > 2
+				# espelhado, os pés trocam: meio ciclo adiante para pisar junto com os outros
+				acc = _mx_somar(nome, (_mx_fase + (0.5 if esp else 0.0)) * c.duracao(), w_mov * float(par[1]) / soma, acc, esp)
 		if armado and wl + wr > 0.001:
 			# de lado com arma: tronco e braços do clipe com arma, pernas do andar de lado sem arma
-			_mx_pernas_lado(wl, wr, w_mov * (wl + wr) / soma)
+			_mx_pernas_lado(wl, wr, w_mov * (wl + wr) / soma, w_corre)
 	return acc > 0.0
 
-## Pernas do andar de lado sem arma por cima da pose atual (peso w).
-func _mx_pernas_lado(wl: float, wr: float, w: float) -> void:
+## Pernas de andar/correr de lado sem arma por cima da pose atual (peso w; w_corre 0..1).
+func _mx_pernas_lado(wl: float, wr: float, w: float, w_corre: float) -> void:
 	if _mx_pernas.is_empty():
 		_mx_pernas.resize(22)
-	var cd := _clipe("andar_dir")
-	if cd == null:
+	var acc := 0.0
+	for par: Array in [["andar_esq", wl * (1.0 - w_corre)], ["andar_dir", wr * (1.0 - w_corre)],
+			["correr_esq", wl * w_corre], ["correr_dir", wr * w_corre]]:
+		var c := _clipe(par[0])
+		var p: float = par[1]
+		if c == null or p <= 0.001:
+			continue
+		c.amostrar(_mx_fase * c.duracao(), _mx_tmp)
+		acc += p
+		for i in range(L_UP, 22):
+			var b: Quaternion = _mx_tmp[i]
+			if acc > p:
+				var q: Quaternion = _mx_pernas[i]
+				if q.dot(b) < 0.0:
+					b = -b
+				b = q.slerp(b, p / acc)
+			_mx_pernas[i] = b
+	if acc <= 0.0:
 		return
-	var u := wr / maxf(wl + wr, 0.001)
-	# esquerda: o andar para a direita espelhado
-	_amostrar_esp(cd, _mx_fase * cd.duracao(), _mx_pernas)
-	cd.amostrar(_mx_fase * cd.duracao(), _mx_tmp)
 	for i in range(L_UP, 22):
-		var q: Quaternion = _mx_pernas[i]
-		var b: Quaternion = _mx_tmp[i]
-		if q.dot(b) < 0.0:
-			b = -b
-		q = q.slerp(b, u)
 		var a: Quaternion = _mx[i]
+		var q: Quaternion = _mx_pernas[i]
 		if a.dot(q) < 0.0:
 			q = -q
 		_mx[i] = a.slerp(q, w)
+
+## Agachado sem arma: os clipes agachados são de quem segura um fuzil (as mãos ficavam no
+## peito, com uma arma invisível). Os braços vêm do parado/andar, soltos ao lado do corpo,
+## acompanhando o giro do peito. "wa" = andando (0..1); "w" = peso sobre a pose atual.
+func _mx_bracos_livres(wa: float, w: float) -> void:
+	var cp := _clipe("parado")
+	var ca := _clipe("andar")
+	if cp == null or ca == null or w <= 0.001:
+		return
+	if _mx_pernas.is_empty():
+		_mx_pernas.resize(22)
+	cp.amostrar(_mx_t, _mx_pernas)
+	ca.amostrar(_mx_fase * ca.duracao(), _mx_tmp)
+	var z := Basis(_mx[SPINE2] as Quaternion).z
+	var giro := Quaternion(Vector3.UP, atan2(z.x, z.z))
+	for i in range(L_SH, L_UP):
+		var a: Quaternion = _mx_pernas[i]
+		var b: Quaternion = _mx_tmp[i]
+		if a.dot(b) < 0.0:
+			b = -b
+		var q := giro * a.slerp(b, wa)
+		if i == L_SH or i == R_SH:
+			# a clavícula segue o peito inclinado
+			q = (_mx[i] as Quaternion)
+		var o: Quaternion = _mx[i]
+		if o.dot(q) < 0.0:
+			q = -q
+		_mx[i] = o.slerp(q, w)
 
 ## FK com a camada Mixamo: mistura a rotação local procedural com a do clipe (+ ajuste "extra").
 func _fk_mx(i: int, local_proc: Basis, extra: Basis) -> void:

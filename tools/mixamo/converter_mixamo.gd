@@ -16,9 +16,13 @@ const FPS := 30.0
 const CLIPES := {
 	"parado": ["Breathing Idle.fbx", 0, true],
 	"andar": ["Walking.fbx", 0, true],
-	"andar_tras": ["Walking Backwards.fbx", 0, true],
-	"andar_esq": ["Left Strafe Walk.fbx", 0, true],
-	"andar_dir": ["Right Strafe Walking.fbx", 0, true],
+	"andar_tras": ["pacotes/machado/unarmed walk back.fbx", 2, true],
+	# "fase": fase do apoio do pé esquerdo no FBX -> onde ela deve cair no jogo (os clipes
+	# misturados na diagonal pisam juntos)
+	"andar_esq": ["pacotes/locomocao/left strafe walking.fbx", 2, true, {"fase": [0.66, 0.43]}],
+	"andar_dir": ["pacotes/locomocao/right strafe walking.fbx", 2, true, {"fase": [0.59, 0.43]}],
+	"correr_esq": ["pacotes/locomocao/left strafe.fbx", 2, true, {"fase": [0.47, 0.43]}],
+	"correr_dir": ["pacotes/locomocao/right strafe.fbx", 2, true, {"fase": [0.57, 0.43]}],
 	"correr": ["Fast Run.fbx", 1, true],
 	"correr_tras": ["Running Backward.fbx", 0, true],
 	"agachado": ["Idle Crouching.fbx", 0, true],
@@ -26,7 +30,9 @@ const CLIPES := {
 	"agachado_esq": ["Crouched Sneaking Left.fbx", 0, true, {"alinhar": true}],
 	"agachado_dir": ["Crouched Sneaking Right.fbx", 0, true, {"alinhar": true}],
 	"agachado_frente": ["Walk Crouching Forward.fbx", 2, true],
-	"correr_rapido": ["Sprint Forward.fbx", 2, true],
+	"agachado_tras": ["mx2/Walk Crouching Backward.fbx", 2, true, {"fase": [0.26, 0.64]}],
+	# ("Sprint Forward" é a corrida COM fuzil: sem arma parecia segurar uma arma invisível)
+	"correr_rapido": ["pacotes/locomocao/standard run.fbx", 2, true],
 	"deitado": ["Prone Idle.fbx", 2, true],
 	"deitado_frente": ["Prone Forward.fbx", 2, true],
 	"queda": ["Falling Idle.fbx", 2, true, {"tronco": 0.38, "cabeca": 0.85}],
@@ -59,6 +65,7 @@ const CLIPES := {
 	"r_correr_rapido": ["pacotes/pro_rifle/sprint forward.fbx", 2, true],
 	"r_agachado": ["pacotes/pro_rifle/idle crouching.fbx", 2, true],
 	"r_agachado_frente": ["pacotes/pro_rifle/walk crouching forward.fbx", 2, true],
+	"r_agachado_tras": ["pacotes/pro_rifle/walk crouching backward.fbx", 2, true, {"fase": [0.28, 0.72]}],
 	"r_agachado_esq": ["pacotes/pro_rifle/walk crouching left.fbx", 2, true],
 	"r_agachado_dir": ["pacotes/pro_rifle/walk crouching right.fbx", 2, true],
 	"r_queda": ["pacotes/pro_rifle/jump loop.fbx", 2, true],
@@ -98,6 +105,8 @@ func _init() -> void:
 		var opc: Dictionary = c[3] if c.size() > 3 else {}
 		if opc.get("alinhar", false):
 			_alinhar(clipe)
+		if opc.has("fase"):
+			_deslocar(clipe, float(opc.fase[0]) - float(opc.fase[1]))
 		if opc.has("tronco"):
 			_tronco_reto(clipe, float(opc.tronco))
 		if opc.has("cabeca"):
@@ -107,6 +116,13 @@ func _init() -> void:
 	ghost.free()
 	print("CONVERSAO_FIM")
 	quit()
+
+## Clipe em laço: começa "f" (fração) mais adiante; a pose é a mesma, só muda a fase.
+func _deslocar(c: ClipeMixamo, f: float) -> void:
+	var n := posmod(roundi(f * c.quadros), c.quadros)
+	var k := n * 22 * 4
+	c.rot = c.rot.slice(k) + c.rot.slice(0, k)
+	c.quadril = c.quadril.slice(n) + c.quadril.slice(0, n)
 
 func _q(c: ClipeMixamo, q: int, k: int) -> Quaternion:
 	var o := (q * 22 + k) * 4

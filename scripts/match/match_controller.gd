@@ -5,6 +5,8 @@ extends Node3D
 signal kill_feed(text: String, headshot: bool)
 signal message(text: String)
 signal match_ended(victory: bool, place: int)
+## O jogador já caiu e sobrou só um: quem venceu.
+signal vencedor_definido(vencedor: Actor)
 
 const BOT_NAMES := ["Pipoca", "Trovinha", "Biscoito", "Zumbido", "Faísca", "Rabanete", "Mochi", "Bolota", "Cometa", "Gengibre",
 	"Tufão", "Jujuba", "Pirata", "Coral", "Neblina", "Caramelo", "Tatu", "Brigadeiro", "Lampião", "Quindim", "Radar", "Polvo"]
@@ -54,6 +56,12 @@ var sala: SalaEspera
 var _sala_pickups: Array[LootPickup] = []
 ## Como o jogador morreu (para a tela de eliminado).
 var causa_morte := ""
+## Quem eliminou o jogador (o espectador começa por ele).
+var algoz: Actor
+## Quem a câmera e o HUD acompanham: o jogador ou, no modo espectador, o assistido.
+var foco: Actor
+var espectador: Espectador
+var vencedor: Actor
 var _ultimo_seg := -1
 
 func _ready() -> void:
@@ -255,7 +263,7 @@ func golpear_cenario(a: Actor, hit: Dictionary, dano: float, dir: Vector3) -> vo
 	a.inventory.ganhar_material(tipo_mat, DestruicaoDados.MATERIAL_POR_GOLPE[tipo_mat] + (DestruicaoDados.MATERIAL_AO_DESTRUIR[tipo_mat] if r.destruido else 0))
 	if eu:
 		hud.material_ganho(tipo_mat)
-	if not eu and a.global_position.distance_squared_to(player.global_position) > 60.0 * 60.0:
+	if not eu and a.global_position.distance_squared_to(foco.global_position) > 60.0 * 60.0:
 		return
 	effects.estilhacos(hit.position, cor, 8 if eu else 4, 3.5, 0.09)
 	Sfx.play_at("golpe_" + mat, hit.position, 0.0 if eu else -6.0)
@@ -288,7 +296,7 @@ func _golpear_peca(a: Actor, pc: DestructiblePiece, hit: Dictionary, dano: float
 		a.inventory.ganhar_material(pc.material_type, DestruicaoDados.MATERIAL_POR_GOLPE[pc.material_type])
 		if eu:
 			hud.material_ganho(pc.material_type)
-	if not eu and a.global_position.distance_squared_to(player.global_position) > 60.0 * 60.0:
+	if not eu and a.global_position.distance_squared_to(foco.global_position) > 60.0 * 60.0:
 		return
 	var mat: String = ["madeira", "pedra", "metal"][pc.material_type]
 	var cor: Color = [Color(0.62, 0.42, 0.22), Color(0.6, 0.6, 0.63), Color(0.55, 0.6, 0.68)][pc.material_type]
@@ -618,6 +626,7 @@ func _spawn_actors(seed_value: int) -> void:
 	var names := BOT_NAMES.duplicate()
 	names.shuffle()
 	player = _make_actor("Ghost", true, Color(0.36, 0.16, 0.55))
+	foco = player
 	for i in rules.bot_count:
 		var a := _make_actor(names[i % names.size()], false, BOT_COLORS[i % BOT_COLORS.size()])
 		var b := BotBrain.new()
@@ -883,15 +892,29 @@ func _coletar_alma(victim: Actor) -> void:
 		_drones.append(d)
 	else:
 		# longe: sem drone, o corpo some depois de um tempo
-		var vis := victim.visual
+		# (referência fraca: a partida pode ser fechada antes dos 4 s)
+		var ref: WeakRef = weakref(victim.visual)
 		get_tree().create_timer(4.0).timeout.connect(func() -> void:
-			if is_instance_valid(vis):
+			var vis: Node3D = ref.get_ref()
+			if vis:
 				vis.visible = false)
+
+## Eliminado: passa a acompanhar quem continua vivo.
+func assistir() -> void:
+	if espectador != null or player.alive:
+		return
+	controller.process_mode = Node.PROCESS_MODE_DISABLED
+	touch.visible = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	espectador = Espectador.new()
+	add_child(espectador)
+	espectador.comecar(self, algoz)
 
 func _on_actor_died(victim: Actor, killer: Actor, source: String, headshot: bool) -> void:
 	victim.place = alive_count
 	_coletar_alma(victim)
 	if victim == player:
+		algoz = killer
 		if killer != null and killer != player:
 			causa_morte = "Eliminado por %s (%s)" % [killer.display_name, source]
 		elif source == "Tempestade":
@@ -909,13 +932,29 @@ func _on_actor_died(victim: Actor, killer: Actor, source: String, headshot: bool
 	kill_feed.emit(text, headshot)
 	if killer == player:
 		message.emit("Eliminou %s! %d abate(s)" % [victim.display_name, player.kills])
+	if espectador != null:
+		espectador.ao_cair(victim, killer)
 	if finished:
+		_ver_vencedor()
 		return
 	if victim == player:
 		_finish(false, victim.place)
+		_ver_vencedor()
 	elif alive_count <= 1 and player.alive:
 		player.place = 1
 		_finish(true, 1)
+
+## Com o jogador já eliminado, a partida dos bots continua até sobrar um.
+func _ver_vencedor() -> void:
+	if player.alive or vencedor != null or alive_count > 1:
+		return
+	for a in actors:
+		if a.alive:
+			vencedor = a
+			a.place = 1
+			a.visual.set_crown(true)
+			vencedor_definido.emit(a)
+			return
 
 func _finish(victory: bool, place: int) -> void:
 	finished = true
@@ -923,6 +962,9 @@ func _finish(victory: bool, place: int) -> void:
 		player.visual.set_crown(true)
 	await get_tree().create_timer(1.2 if victory else 1.0).timeout
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	# sem isso um clique fora dos botões do resultado prendia o mouse de novo
+	controller.process_mode = Node.PROCESS_MODE_DISABLED
+	touch.visible = false
 	Diagnostico.mudar_fase("resultado")
 	match_ended.emit(victory, place)
 

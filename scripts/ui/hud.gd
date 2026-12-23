@@ -18,7 +18,7 @@ var _fire_kick := 0.0
 var _show_fps := false
 var _fps_smooth := 60.0
 var _frame_ms := 16.0
-var _end_panel: PanelContainer
+var _end_panel: Control
 var _pause_panel: PanelContainer
 var _pause_btn: Button
 var _fade := 0.0
@@ -56,13 +56,14 @@ func _draw_materiais(s: Vector2, k: float, p: Actor) -> void:
 
 func setup(p_arena: MatchController) -> void:
 	arena = p_arena
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)   # só as âncoras deixavam o HUD com tamanho 0
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	font = ThemeDB.fallback_font
 	_show_fps = Settings.show_fps
 	arena.kill_feed.connect(func(t: String, h: bool) -> void: _feed.push_front({"text": t, "head": h, "t": 6.0}))
 	arena.message.connect(_on_message)
 	arena.match_ended.connect(_show_end)
+	arena.vencedor_definido.connect(_on_vencedor)
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	# botões invisíveis por cima dos ícones desenhados (engrenagem e alto-falante)
 	_pause_btn = _botao_invisivel(36, _toggle_pause)
@@ -162,6 +163,7 @@ func _process(delta: float) -> void:
 		_atualizar_alvo()
 	if _elim_t >= 0.0:
 		_elim_t += delta
+	_contar_lobby(delta)
 	_fire_kick = move_toward(_fire_kick, 0.0, delta * 6.0)
 	for f in _feed:
 		f.t -= delta
@@ -195,8 +197,9 @@ func _draw() -> void:
 		return
 	var s := get_viewport_rect().size
 	var k := s.y / 720.0
-	var p := arena.player
+	var p := arena.foco   # o jogador ou, no modo espectador, quem está sendo assistido
 	var c := s * 0.5
+	var assistindo := arena.espectador != null
 
 	# Tela de luneta (sniper mirando): vinheta preta + retícula.
 	var scoped := (arena.rig.scoped and p.aiming and p.alive) or teste_luneta
@@ -213,7 +216,7 @@ func _draw() -> void:
 			draw_circle(c + dirv * 130.0 * k, 14.0 * k, Color(1, 0.2, 0.2, _damage_t))
 
 	# Mira de quadril: círculo fino + ponto. O raio mostra a dispersão real.
-	if p.alive and p.state == Actor.State.GROUND and not scoped:
+	if p.alive and p.state == Actor.State.GROUND and not scoped and not assistindo:
 		var fov := deg_to_rad(arena.rig.camera.fov)
 		var spread := deg_to_rad(p.current_spread())
 		var rad := clampf(tan(spread) / tan(fov * 0.5) * s.y * 0.5, 4.0 * k, 120.0 * k) + _fire_kick * 4.0 * k
@@ -252,9 +255,9 @@ func _draw() -> void:
 			for d in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
 				draw_line(c + d * g, c + d * (g + l), hc, 3.0 * k)
 
-	if p.alive and not scoped:
+	if p.alive and not scoped and not assistindo:
 		_draw_sons(c, k)
-	if p.alive:
+	if p.alive and not assistindo:
 		_draw_granadas(c, k, p)
 
 	# Efeito de abate (opção "Efeitos de abate").
@@ -320,11 +323,12 @@ func _draw() -> void:
 	if _elim_t >= 0.0:
 		var a := clampf(_elim_t * 3.0, 0.0, 1.0)
 		draw_rect(Rect2(Vector2.ZERO, s), Color(0.12, 0.0, 0.02, 0.45 * a))
-		var y := s.y * 0.3
-		var sobe := (1.0 - a) * 30.0 * k
-		draw_rect(Rect2(0, y - 52 * k + sobe, s.x, 118 * k), Color(0, 0, 0, 0.55 * a))
-		_text(Vector2(c.x, y + sobe), "VOCÊ FOI ELIMINADO", int(46 * k), Color(1, 0.28, 0.3, a), true)
-		_text(Vector2(c.x, y + 48 * k + sobe), arena.causa_morte, int(20 * k), Color(1, 1, 1, 0.9 * a), true)
+		if _end_panel == null:   # a faixa dá lugar à tela de resultado
+			var y := s.y * 0.3
+			var sobe := (1.0 - a) * 30.0 * k
+			draw_rect(Rect2(0, y - 52 * k + sobe, s.x, 118 * k), Color(0, 0, 0, 0.55 * a))
+			_text(Vector2(c.x, y + sobe), "VOCÊ FOI ELIMINADO", int(46 * k), Color(1, 0.28, 0.3, a), true)
+			_text(Vector2(c.x, y + 48 * k + sobe), arena.causa_morte, int(20 * k), Color(1, 1, 1, 0.9 * a), true)
 	if _fade > 0.0:
 		draw_rect(Rect2(Vector2.ZERO, s), Color(0, 0, 0, _fade))
 
@@ -736,7 +740,7 @@ func _draw_minimap(s: Vector2, k: float) -> void:
 	if not _map_tex_checked:
 		_map_tex_checked = true
 		_map_tex = arena.island.minimap_texture()
-	var pp := arena.player.global_position
+	var pp := arena.foco.global_position
 	# Janela do minimapa (m): mapa pequeno mostra tudo; mapa grande mostra a região do jogador.
 	var span: float = arena.rules.map_size if arena.rules.map_size <= 800.0 else 900.0
 	var half_map: float = arena.rules.map_size * 0.5
@@ -878,22 +882,149 @@ func _show_end(victory: bool, place: int) -> void:
 		_elim_t = 0.0
 		Sfx.play("eliminado", -2.0)
 		await get_tree().create_timer(1.8).timeout
-	var pb := _panel("A COROA É SUA!" if victory else "#%d de %d" % [place, arena.actors.size()])
-	_end_panel = pb[0]
-	var box: VBoxContainer = pb[1]
-	var p := arena.player
-	var info := Label.new()
-	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	info.add_theme_font_size_override("font_size", 24)
-	var mins := int(p.survived_time) / 60
-	var secs := int(p.survived_time) % 60
-	var ganho: Dictionary = Perfil.fim_de_partida(place, p.kills, p.survived_time, victory)
-	info.text = "Posição  #%d de %d\nAbates  %d\nDano causado  %d\nTempo vivo  %d:%02d\n\n+%d XP    +%d ouro" % [place, arena.actors.size(), p.kills, int(p.damage_dealt), mins, secs, ganho.xp, ganho.ouro]
-	box.add_child(info)
-	_button(box, "Voltar ao menu", _go_menu)
-	_end_panel.position = get_viewport_rect().size * 0.5 - Vector2(210, 200)
+	_ganho = Perfil.fim_de_partida(place, arena.player.kills, arena.player.survived_time, victory)
+	_lugar = place
+	_abrir_resultado("A COROA É SUA!" if victory else "VOCÊ FOI ELIMINADO", victory)
 	if victory:
 		Sfx.play("kill")
+
+# ---------------------------------------------------------------- resultado e espectador
+## Segundos até voltar sozinho para o lobby (tela de resultado aberta).
+const VOLTA_LOBBY_S := 45.0
+var _lobby_t := -1.0
+var _btn_lobby: Button
+var _btn_assistir: Button
+var _lbl_sub: Label
+var _ganho := {}
+var _lugar := 0
+var _barra_esp: Control
+var _lbl_esp: Label
+
+func _abrir_resultado(titulo: String, vitoria: bool) -> void:
+	var p := arena.player
+	if _end_panel:
+		_end_panel.queue_free()
+	# centralizado por contêiner: serve para qualquer tamanho de tela
+	var meio := CenterContainer.new()
+	meio.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(meio)
+	meio.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)   # depois do add_child
+	_end_panel = meio
+	var painel := Tema.painel(26)
+	meio.add_child(painel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	painel.add_child(box)
+	var rot := func(t: String, tam: int, cor: Color) -> Label:
+		var l := Tema.rotulo(t, tam, cor)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(l)
+		return l
+	rot.call(titulo, 40, Tema.AMARELO if vitoria or arena.vencedor != null else Tema.VERMELHO)
+	_lbl_sub = rot.call("", 18, Tema.TEXTO_2)
+	rot.call("#%d de %d" % [_lugar, arena.actors.size()], 58, Tema.AMARELO if _lugar <= 3 else Tema.TEXTO)
+	var linha := HBoxContainer.new()
+	linha.alignment = BoxContainer.ALIGNMENT_CENTER
+	linha.add_theme_constant_override("separation", 12)
+	box.add_child(linha)
+	var seg := int(p.survived_time)
+	for par: Array in [["ABATES", str(p.kills)], ["DANO CAUSADO", str(roundi(p.damage_dealt))], ["TEMPO VIVO", "%d:%02d" % [seg / 60, seg % 60]]]:
+		var carta := PanelContainer.new()
+		carta.add_theme_stylebox_override("panel", Tema.caixa(Tema.FUNDO_2, 10, 0, Color.TRANSPARENT, 12))
+		carta.custom_minimum_size = Vector2(170, 0)
+		var v := VBoxContainer.new()
+		carta.add_child(v)
+		for t: Array in [[par[1], 34, Tema.TEXTO], [par[0], 15, Tema.TEXTO_2]]:
+			var l := Tema.rotulo(t[0], t[1], t[2])
+			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			v.add_child(l)
+		linha.add_child(carta)
+	rot.call("+%d XP     +%d ouro" % [_ganho.get("xp", 0), _ganho.get("ouro", 0)], 20, Tema.AMARELO)
+	var botoes := HBoxContainer.new()
+	botoes.alignment = BoxContainer.ALIGNMENT_CENTER
+	botoes.add_theme_constant_override("separation", 14)
+	box.add_child(botoes)
+	_btn_assistir = null
+	if not vitoria:
+		_btn_assistir = _botao_resultado(botoes, "ASSISTIR", "primario", _assistir)
+	_btn_lobby = _botao_resultado(botoes, "", "escuro", _go_menu)
+	_lobby_t = VOLTA_LOBBY_S
+	_contar_lobby(0.0)
+	_atualizar_sub()
+
+func _botao_resultado(pai: Control, t: String, tipo: String, cb: Callable) -> Button:
+	var b := Tema.botao(t, tipo, 22)
+	b.custom_minimum_size = Vector2(290, 60)
+	b.focus_mode = Control.FOCUS_NONE   # Espaço/Enter apertados na hora da morte não escolhem
+	b.pressed.connect(cb)
+	pai.add_child(b)
+	return b
+
+## Causa da morte e, se já acabou, quem venceu (aí não há mais o que assistir).
+func _atualizar_sub() -> void:
+	if _lbl_sub == null or not is_instance_valid(_lbl_sub):
+		return
+	var t := "" if arena.player.alive else arena.causa_morte
+	if arena.vencedor != null:
+		t += "\nVencedor: %s" % arena.vencedor.display_name
+		if _btn_assistir:
+			_btn_assistir.visible = false
+	_lbl_sub.text = t
+	_lbl_sub.visible = t != ""
+
+func _contar_lobby(delta: float) -> void:
+	if _lobby_t < 0.0 or _btn_lobby == null:
+		return
+	_lobby_t -= delta
+	_btn_lobby.text = "VOLTAR PARA O LOBBY (%d)" % maxi(ceili(_lobby_t), 0)
+	if _lobby_t <= 0.0:
+		_lobby_t = -1.0
+		_go_menu()
+
+func _assistir() -> void:
+	Sfx.play("ui")
+	_lobby_t = -1.0
+	_elim_t = -1.0
+	_damage_t = 0.0
+	_btn_lobby = null
+	_end_panel.queue_free()
+	_end_panel = null
+	arena.assistir()
+	_montar_barra_espectador()
+
+func _montar_barra_espectador() -> void:
+	_barra_esp = CenterContainer.new()
+	_barra_esp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_barra_esp)
+	_barra_esp.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	_barra_esp.offset_top = 70
+	_barra_esp.offset_bottom = 126
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 8)
+	_barra_esp.add_child(h)
+	_botao_resultado(h, "<", "escuro", arena.espectador.trocar.bind(-1)).custom_minimum_size = Vector2(56, 48)
+	var pn := Tema.painel(8)
+	_lbl_esp = Tema.rotulo("", 19)
+	_lbl_esp.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_lbl_esp.custom_minimum_size = Vector2(290, 0)
+	pn.add_child(_lbl_esp)
+	h.add_child(pn)
+	_botao_resultado(h, ">", "escuro", arena.espectador.trocar.bind(1)).custom_minimum_size = Vector2(56, 48)
+	_botao_resultado(h, "LOBBY", "perigo", _go_menu).custom_minimum_size = Vector2(120, 48)
+	arena.espectador.trocou.connect(func(a: Actor) -> void: _lbl_esp.text = "Assistindo: " + a.display_name)
+	_lbl_esp.text = "Assistindo: " + (arena.foco.display_name if arena.foco != arena.player else "ninguém")
+
+## Sobrou um só: quem já assistia vê o resultado final; quem ainda está na tela de
+## eliminado só vê o nome do vencedor aparecer.
+func _on_vencedor(_v: Actor) -> void:
+	if arena.espectador == null:
+		_atualizar_sub()
+		return
+	await get_tree().create_timer(2.5).timeout
+	if _barra_esp:
+		_barra_esp.queue_free()
+		_barra_esp = null
+	_abrir_resultado("FIM DA PARTIDA", false)
 
 func _go_menu() -> void:
 	get_tree().paused = false
