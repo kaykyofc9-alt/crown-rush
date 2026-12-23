@@ -114,6 +114,9 @@ class Construtor:
 	## Bolha de folhas: elipsoide irregular. "centro_copa" orienta a normal (copa macia).
 	func bolha(c: Vector3, raio: Vector3, sub: int, centro_copa: Vector3, base: Color, topo: Color,
 			escuro: Color, altura_copa: Vector2, mistura := 0.75) -> void:
+		base = base.lerp(base.srgb_to_linear(), 0.45)
+		topo = topo.lerp(topo.srgb_to_linear(), 0.3)
+		escuro = escuro.lerp(escuro.srgb_to_linear(), 0.5)
 		var d := ico(sub)
 		var vs: Array = d[0]
 		var fs: Array = d[1]
@@ -143,7 +146,12 @@ class Construtor:
 	## Os anéis são compartilhados entre os segmentos e orientados por transporte paralelo
 	## (cada anel herda a orientação do anterior): antes cada segmento girava o próprio anel
 	## e abria frestas na emenda ("cortes" no tronco). As duas pontas são tampadas.
-	func galho(a: Vector3, b: Vector3, ra: float, rb: float, lados: int, cor_a: Color, cor_b: Color, curva := Vector3.ZERO, segs := 3) -> void:
+	## sulcos > 0: casca com sulcos em espiral (raio e cor alternados entre os lados).
+	## As cores da casca vão em linear (o shader usa COLOR como albedo linear: sem isso o
+	## marrom saía cinza-lilás). Só nas partes rígidas (alfa 0): as folhas não mudam.
+	func galho(a: Vector3, b: Vector3, ra: float, rb: float, lados: int, cor_a: Color, cor_b: Color, curva := Vector3.ZERO, segs := 3, sulcos := 0.0) -> void:
+		cor_a = cor_a.srgb_to_linear()
+		cor_b = cor_b.srgb_to_linear()
 		var pts: Array[Vector3] = []
 		for s in segs + 1:
 			var t := float(s) / segs
@@ -162,17 +170,20 @@ class Construtor:
 			var r := lerpf(ra, rb, float(s) / segs)
 			var anel: Array = []
 			for i in lados:
-				var ang := TAU * i / lados
+				var ang := TAU * i / lados + (float(s) * 0.22 if sulcos > 0.0 else 0.0)
 				var nrm := x * cos(ang) + z * sin(ang)
-				anel.append([pts[s] + nrm * r, nrm])
+				var f := 1.0
+				if sulcos > 0.0:
+					f = 1.0 + sulcos * (1.0 if i % 2 == 0 else -0.8)
+				anel.append([pts[s] + nrm * r * f, nrm, 1.0 if f >= 1.0 else 0.62])
 			aneis.append(anel)
 		for s in segs:
 			var c0 := cor_a.lerp(cor_b, float(s) / segs)
 			var c1 := cor_a.lerp(cor_b, float(s + 1) / segs)
 			for i in lados:
 				var j := (i + 1) % lados
-				var q := [[aneis[s][i][0], aneis[s][i][1], c0], [aneis[s][j][0], aneis[s][j][1], c0],
-					[aneis[s + 1][i][0], aneis[s + 1][i][1], c1], [aneis[s + 1][j][0], aneis[s + 1][j][1], c1]]
+				var q := [[aneis[s][i][0], aneis[s][i][1], c0 * aneis[s][i][2]], [aneis[s][j][0], aneis[s][j][1], c0 * aneis[s][j][2]],
+					[aneis[s + 1][i][0], aneis[s + 1][i][1], c1 * aneis[s + 1][i][2]], [aneis[s + 1][j][0], aneis[s + 1][j][1], c1 * aneis[s + 1][j][2]]]
 				for k in [0, 2, 1, 1, 2, 3]:
 					superficie.set_normal(q[k][1])
 					superficie.set_color(Color(q[k][2], 0.0))
@@ -217,10 +228,10 @@ class Construtor:
 
 	# ------------------------------------------------------------ espécies
 	func folhosa(longe: bool, sakura: bool) -> void:
-		var casca_a := Color("6b4a35") if not sakura else Color("5d4642")
-		var casca_b := Color("8a6448") if not sakura else Color("7b6060")
-		var base := Color("3f8a35") if not sakura else Color("e48fb3")
-		var topo := Color("9ad456") if not sakura else Color("ffd3e4")
+		var casca_a := Color("6b4a35") if not sakura else Color("74493f")
+		var casca_b := Color("8a6448") if not sakura else Color("946659")
+		var base := Color("3a8f2c") if not sakura else Color("e48fb3")
+		var topo := Color("a8dc4c") if not sakura else Color("ffd3e4")
 		var escuro := Color("24552a") if not sakura else Color("b55f86")
 		var altura := 4.2 if not sakura else 3.2
 		var largura := 1.0 if not sakura else 1.3
@@ -234,10 +245,13 @@ class Construtor:
 			return
 		# tronco com base alargada, um pouco torto
 		# uma peça só (duas peças empilhadas deixavam um degrau na emenda)
-		galho(Vector3.ZERO, Vector3(0.3, altura + 0.4, 0.12), 0.48, 0.2, 7, casca_a, casca_b, Vector3(0.3, 0, 0.12), 5)
-		for i in 4:
-			var a := TAU * i / 4.0 + 0.4
-			galho(Vector3(0, 0.55, 0), Vector3(cos(a) * 0.85, -0.05, sin(a) * 0.85), 0.18, 0.05, 4, casca_a, casca_a, Vector3(0, 0.1, 0), 1)
+		galho(Vector3(0, -0.3, 0), Vector3(0.3, altura + 0.4, 0.12), 0.5, 0.21, 12, casca_a.darkened(0.15), casca_b, Vector3(0.3, 0, 0.12), 6, 0.1)
+		# raízes: saem grossas do tronco e mergulham curvando no chão
+		for i in 5:
+			var a := TAU * i / 5.0 + 0.4 + rng.randf_range(-0.2, 0.2)
+			var comp := rng.randf_range(0.9, 1.25)
+			galho(Vector3(cos(a) * 0.2, 0.7, sin(a) * 0.2), Vector3(cos(a) * comp, -0.3, sin(a) * comp), 0.27, 0.06, 6,
+				casca_a, casca_a.darkened(0.15), Vector3(cos(a) * -0.05, -0.18, sin(a) * -0.05), 3, 0.06)
 		# galhos principais que se dividem em dois (copa com estrutura de verdade)
 		var nb := 4 if not sakura else 5
 		var pontas: Array[Vector3] = []
@@ -246,7 +260,7 @@ class Construtor:
 			var r := rng.randf_range(1.5, 2.3) * largura
 			var nasce := Vector3(0.22, altura - 0.6 + rng.randf() * 0.8, 0.08)
 			var meio := Vector3(cos(a) * r * 0.55, altura + rng.randf_range(0.6, 1.3), sin(a) * r * 0.55)
-			galho(nasce, meio, 0.17, 0.11, 5, casca_a, casca_b, Vector3(0, 0.25, 0), 2)
+			galho(nasce, meio, 0.19, 0.11, 7, casca_a, casca_b, Vector3(0, 0.25, 0), 3, 0.05)
 			for lado in [-1.0, 1.0]:
 				var a2: float = a + lado * rng.randf_range(0.3, 0.6)
 				var fim := Vector3(cos(a2) * r, meio.y + rng.randf_range(0.6, 1.5), sin(a2) * r)
@@ -269,7 +283,7 @@ class Construtor:
 			var var_cor := rng.randf_range(-0.06, 0.06)
 			var b2 := base.lightened(var_cor + alto * 0.05)
 			var t2 := topo.lerp(Color(1.0, 0.95, 0.6) if not sakura else Color(1, 0.95, 0.97), alto * 0.12)
-			bolha(c, Vector3(r * largura * 0.95, r * 0.8, r * largura * 0.95), 0, copa_c, b2, t2, escuro, faixa, 0.82)
+			bolha(c, Vector3(r * largura * 0.95, r * 0.8, r * largura * 0.95), 1 if alto > 0.35 else 0, copa_c, b2, t2, escuro, faixa, 0.82)
 
 	func pinheiro(longe: bool) -> void:
 		var casca := Color("5b4334")

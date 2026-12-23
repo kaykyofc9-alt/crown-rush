@@ -29,8 +29,8 @@ func _ready() -> void:
 			var p := xf.origin
 			feitas[e] = true
 			var esc := xf.basis.get_scale().x
-			var alto := 2.2 * esc if not e.begins_with("rocha") else 1.5 * esc
-			var dist := 6.5 * esc
+			var alto := 3.2 * esc if not e.begins_with("rocha") else 1.5 * esc
+			var dist := 12.0 * esc
 			if e.ends_with("colossal"):
 				dist = 30.0
 				alto = 10.0
@@ -39,10 +39,12 @@ func _ready() -> void:
 				mapa.update_streaming(p)
 				veg.update_streaming(p, false)
 				await get_tree().process_frame
-			for v in 2:
+			for v in 3:
 				var ang := 0.6 + v * 2.2
-				cam.global_position = p + Vector3(cos(ang) * dist, alto, sin(ang) * dist)
-				cam.look_at(p + Vector3(0, alto * 0.8, 0))
+				var dd := dist if v < 2 else 3.5 * esc
+				var hh := alto if v < 2 else 1.2 * esc
+				cam.global_position = p + Vector3(cos(ang) * dd, hh, sin(ang) * dd)
+				cam.look_at(p + Vector3(0, (alto * 1.1 if v < 2 else 1.0 * esc), 0))
 				for k in 8:
 					await get_tree().process_frame
 				await RenderingServer.frame_post_draw
