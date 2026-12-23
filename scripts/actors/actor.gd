@@ -939,6 +939,18 @@ func _tentar_pular_obstaculo(so_testar := false, cintura_auto := 0.0) -> bool:
 				_vault_motivo = "beiral"
 				return false
 		raio.hit_from_inside = true
+	# O corpo sobe antes de passar a borda: entre o pé e a parede não pode haver laje
+	# por cima (de pé numa carteira, um salto de 2 m atravessava o forro até o sótão).
+	if topo + 0.3 > pe.y + 1.0:
+		raio.hit_from_inside = false
+		for k: float in [0.0, 0.5]:
+			var corpo := pe.lerp(Vector3(borda.x, pe.y, borda.z) - f * 0.12, k)
+			raio.from = Vector3(corpo.x, pe.y + 1.0, corpo.z)
+			raio.to = Vector3(corpo.x, topo + 0.3, corpo.z)
+			if space.intersect_ray(raio):
+				_vault_motivo = "teto"
+				return false
+		raio.hit_from_inside = true
 	var degrau_antes := false
 	if not escalada and automatico and alt <= 1.6:
 		# Uma escada pode interceptar a cintura vários degraus à frente.

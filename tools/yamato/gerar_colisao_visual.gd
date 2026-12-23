@@ -117,6 +117,7 @@ func _rodar() -> void:
 		var inv := xf.affine_inverse()
 		for i in faces.size():
 			faces[i] = inv * faces[i]
+		faces = _sem_degraus(faces, dados.escadas)
 		print("local %s: %d faces descobertas" % [tipo, faces.size() / 3])
 		_salvar(faces, SAIDA + "local_%s.res" % tipo)
 	_vegetacao()
@@ -124,6 +125,42 @@ func _rodar() -> void:
 		_ps.free_rid(c)
 	print("colisão visual pronta em %.1f s" % ((Time.get_ticks_msec() - t0) / 1000.0))
 	quit()
+
+## Os lances já têm uma rampa de colisão lisa (kit_construcao.escada). Os degraus visuais
+## ficam ~12 cm acima dela: com eles na colisão a cápsula batia em cada quina e descia a
+## escada caindo de 2 em 2 degraus. Tira as faces dos degraus (dentro do volume do lance);
+## corrimãos e paredes laterais ficam.
+func _sem_degraus(faces: PackedVector3Array, escadas: Array) -> PackedVector3Array:
+	if escadas.is_empty():
+		return faces
+	var out := PackedVector3Array()
+	var tirou := 0
+	for i in range(0, faces.size() - 2, 3):
+		var g := (faces[i] + faces[i + 1] + faces[i + 2]) / 3.0
+		var dentro := false
+		for e in escadas:
+			var a: Vector3 = e.a
+			var v: Vector3 = e.fim - a
+			var dir := Vector3(v.x, 0, v.z)
+			var comp := dir.length()
+			dir /= comp
+			var rel := g - a
+			var t := rel.dot(dir) / comp
+			if t < -0.04 or t > 1.04:
+				continue
+			var lat := absf(rel.dot(Vector3(-dir.z, 0, dir.x)))
+			if lat > float(e.largura) * 0.5 - 0.005:
+				continue
+			var y_rampa := a.y + v.y * clampf(t, 0.0, 1.0)
+			if g.y > y_rampa - 0.35 and g.y < y_rampa + 0.3:
+				dentro = true
+				break
+		if dentro:
+			tirou += 1
+		else:
+			out.append_array([faces[i], faces[i + 1], faces[i + 2]])
+	print("  degraus fora da colisão: %d faces" % tirou)
+	return out
 
 func _salvar(faces: PackedVector3Array, caminho: String) -> void:
 	if faces.is_empty():
