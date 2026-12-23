@@ -43,6 +43,8 @@ var sombras := true
 var antialias := false
 var distancia := 1.0          # 0,6 a 1,0: alcance de visão
 var vegetacao := -1           # -1 = segue a qualidade; 0..3
+var grama := -1               # -1 = segue a qualidade; 0..3 (Baixo..Ultra)
+var grama_auto := true        # reduz a grama sozinho se o FPS cair (e recupera depois)
 var efeitos := true           # partículas e brilhos extras
 # som
 var vol_musica := 0.7
@@ -83,13 +85,14 @@ func load_settings() -> void:
 	# vários sistemas indexam tabelas [Baixo, Médio, Alto, Ultra] pela qualidade
 	quality = clampi(quality, 0, 3)
 	vegetacao = clampi(vegetacao, -1, 3)
+	grama = clampi(grama, -1, 3)
 	render_scale = clampf(render_scale, 0.5, 1.0)
 	if fps_limit != 0:
 		fps_limit = clampi(fps_limit, 30, 240)
 
 const _EXTRAS := ["mira_assistida", "curva_mira", "giroscopio", "sens_giro", "giro_quando", "vibracao", "exibir_dano", "efeitos_abate", "notificacoes",
 	"sens_ponto", "sens_2x", "sens_4x", "sens_sniper", "sens_livre", "sombras", "antialias",
-	"distancia", "vegetacao", "efeitos", "vol_musica", "vol_efeitos", "vol_ui", "hud_layout"]
+	"distancia", "vegetacao", "grama", "grama_auto", "efeitos", "vol_musica", "vol_efeitos", "vol_ui", "hud_layout"]
 
 ## Sensibilidade ao mirar conforme o zoom da arma.
 func sens_mira(zoom: float) -> float:
@@ -100,6 +103,10 @@ func sens_mira(zoom: float) -> float:
 	if zoom >= 1.6:
 		return sens_2x
 	return sens_ponto
+
+## Qualidade efetiva da grama (0..3).
+func qualidade_grama() -> int:
+	return quality if grama < 0 else grama
 
 ## Qualidade efetiva da vegetação (0..3).
 func qualidade_vegetacao() -> int:

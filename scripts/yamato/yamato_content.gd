@@ -11,6 +11,7 @@ var loot_points: Array[Vector3] = []
 var _river := PackedFloat32Array()
 var _n := 0
 var vegetacao: YamatoVegetacao
+var grama: YamatoGrama
 var construcoes: YamatoConstrucoes
 var carros: Carros
 ## Vagas de buggy: 1 a cada 3 carros parados vira buggy (mesmo ponto da rua, já livre).
@@ -32,6 +33,13 @@ func setup(p_map: YamatoMap, p_quality: int) -> void:
 	vegetacao.name = "Vegetacao"
 	add_child(vegetacao)
 	vegetacao.setup(DIR, Settings.qualidade_vegetacao(), construcoes.decor)
+	grama = YamatoGrama.new()
+	grama.name = "Grama"
+	add_child(grama)
+	grama.setup(map, Settings.qualidade_grama())
+	grama.auto = Settings.grama_auto
+	grama.alvo_fps = clampf(float(Settings.fps_limit if Settings.fps_limit > 0 else 60), 30.0, 60.0)
+	Settings.changed.connect(_config_mudou)
 	carros = Carros.new()
 	carros.name = "Carros"
 	add_child(carros)
@@ -66,6 +74,13 @@ func is_water(x: float, z: float) -> bool:
 	var iz := clampi(int((z + L.MAP_SIZE * 0.5) / L.CELL + 0.5), 0, _n - 1)
 	return _river[iz * _n + ix] > map.height_at(x, z)
 
+func _config_mudou() -> void:
+	if grama:
+		grama.auto = Settings.grama_auto
+		if Settings.qualidade_grama() != grama.quality:
+			grama.aplicar_qualidade(Settings.qualidade_grama())
+
 func update_streaming(cam: Vector3, high: bool) -> void:
 	vegetacao.update_streaming(cam, high)
+	grama.update_streaming(cam, high)
 	construcoes.update_streaming(cam, high)
