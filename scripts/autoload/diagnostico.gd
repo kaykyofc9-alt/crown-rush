@@ -20,7 +20,7 @@ func _ready() -> void:
 	_arq = FileAccess.open(ATUAL, FileAccess.WRITE)
 	marca("inicio v%s %s | %s | %s | ram %d MB" % [ProjectSettings.get_setting("application/config/version", "?"),
 		OS.get_name(), OS.get_model_name(), RenderingServer.get_video_adapter_name(),
-		int(OS.get_memory_info().get("physical", 0)) / 1048576])
+		_proc_kb("/proc/meminfo", "MemTotal:") / 1024])
 	marca("config qualidade=%d escala=%.2f sombras=%s vegetacao=%d grama=%d arvores=V%d fps_lim=%d" % [Settings.quality,
 		Settings.render_scale, Settings.sombras, Settings.vegetacao, Settings.grama, Settings.versao_arvores, Settings.fps_limit])
 
@@ -54,15 +54,42 @@ func _log_motor_anterior() -> String:
 	var linhas := FileAccess.get_file_as_string("user://logs/" + str(nomes[-1])).split("\n")
 	var out: PackedStringArray = []
 	for l in linhas:
-		if "ERROR" in l or "WARNING" in l or "SCRIPT" in l or "at:" in l or "Vulkan" in l or "memory" in l.to_lower():
+		var marca_diag := l.begins_with("[diag]") and not " fps=" in l
+		if marca_diag or "ERROR" in l or "WARNING" in l or "SCRIPT" in l or "at:" in l or "Vulkan" in l or "memory" in l.to_lower():
 			out.append(l.strip_edges().left(160))
-	return "\n".join(out.slice(maxi(out.size() - 14, 0)))
+	# erros repetidos viram uma linha só (com a contagem)
+	var curto: PackedStringArray = []
+	var rep := 0
+	for i in out.size():
+		if i > 1 and out[i] == out[i - 2] and not out[i].begins_with("[diag]"):
+			rep += 1
+			continue
+		if rep > 0:
+			curto.append("   (repetiu %dx)" % (rep / 2))
+			rep = 0
+		curto.append(out[i])
+	if rep > 0:
+		curto.append("   (repetiu %dx)" % (rep / 2))
+	return "\n".join(curto.slice(maxi(curto.size() - 24, 0)))
+
+## Lê um valor em kB de /proc (Android/Linux). 0 se não der.
+static func _proc_kb(arquivo: String, chave: String) -> int:
+	var f := FileAccess.open(arquivo, FileAccess.READ)
+	if f == null:
+		return 0
+	while not f.eof_reached():
+		var l := f.get_line()
+		if l.begins_with(chave):
+			return int(l.substr(chave.length()).strip_edges().split(" ")[0])
+	return 0
 
 func marca(t: String) -> void:
 	if _arq == null:
 		return
-	_arq.store_line("%7.1f %s" % [Time.get_ticks_msec() / 1000.0, t])
+	var linha := "%7.1f %s" % [Time.get_ticks_msec() / 1000.0, t]
+	_arq.store_line(linha)
 	_arq.flush()
+	print("[diag]" + linha)   # aparece no log do motor junto dos erros (para saber quando foi)
 
 func mudar_fase(f: String) -> void:
 	fase = f
@@ -73,8 +100,9 @@ func _process(delta: float) -> void:
 	if _t < 1.0:
 		return
 	_t = 0.0
-	marca("%s fps=%d mem=%dMB vram=%dMB draw=%d prim=%dk nos=%d" % [fase, Engine.get_frames_per_second(),
-		int(OS.get_static_memory_usage()) / 1048576,
+	# memória real do processo (VmRSS) e o que o sistema ainda tem livre (MemAvailable)
+	marca("%s fps=%d mem=%dMB livre=%dMB vram=%dMB draw=%d prim=%dk nos=%d" % [fase, Engine.get_frames_per_second(),
+		_proc_kb("/proc/self/status", "VmRSS:") / 1024, _proc_kb("/proc/meminfo", "MemAvailable:") / 1024,
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576,
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME) / 1000,

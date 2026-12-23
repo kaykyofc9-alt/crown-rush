@@ -77,6 +77,8 @@ func _ready() -> void:
 	add_child(island)
 	island.build(rules, seed_value, Settings.quality)
 	island.configure_environment(env_sun[0], env_sun[1], Settings.quality)
+	_sol = env_sun[1]
+	_sombra_base = _sol.shadow_enabled
 	effects = Effects.new()
 	effects.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(effects)
@@ -936,9 +938,18 @@ func _physics_process(delta: float) -> void:
 	prof_brains_us = Time.get_ticks_usec() - t0
 	zone.tick_damage(delta, actors)
 
+## Sol e sombra: na sala de espera (Médio ou menos) a sombra fica desligada. A 260 m de
+## altura ela quase não aparece e custava ~80 mil triângulos a mais no celular fraco.
+var _sol: DirectionalLight3D
+var _sombra_base := false
+
 func _process(delta: float) -> void:
 	match_time += delta
 	_sons_perto(delta)
+	if _sol:
+		var sem := sala != null and Settings.quality <= 1
+		if _sol.shadow_enabled != (_sombra_base and not sem):
+			_sol.shadow_enabled = _sombra_base and not sem
 	island.update_streaming(rig.camera.global_position)
 	# Personagens dentro do balão acompanham o balão.
 	if is_instance_valid(ship):

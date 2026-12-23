@@ -39,6 +39,20 @@ static func malha(especie: String, lod: int, variante := 0) -> ArrayMesh:
 	return c.fechar()
 
 ## Materiais compartilhados (um de casca, um de folhas). vento: 0 desliga (qualidade Baixo).
+## Silhueta leve (~90 triângulos) das copas largas, para o "longe" no Baixo/Médio: a LOD3
+## tem ~255 e o mapa mostra milhares delas (no celular fraco isso pesava 100–330 mil
+## triângulos). Mesma paleta e proporção da LOD3; feita de 4 miolos lisos.
+const LEVES := ["folhosa", "outono", "sakura"]
+
+static func silhueta_leve(especie: String) -> ArrayMesh:
+	var c := Arvore.new(3)
+	c.rng.seed = hash(especie) * 31 + 17
+	match especie:
+		"folhosa": c.copa_leve(Paleta.temperada(), 4.0, 1.9, Vector3(3.0, 2.1, 3.0))
+		"outono": c.copa_leve(Paleta.outono(), 4.0, 1.9, Vector3(3.0, 2.1, 3.0))
+		"sakura": c.copa_leve(Paleta.sakura(), 2.7, 1.6, Vector3(3.5, 1.6, 3.5))
+	return c.fechar()
+
 static func materiais(vento: float) -> Dictionary:
 	var casca := ShaderMaterial.new()
 	casca.shader = preload("res://scripts/yamato/veg_v2_casca.gdshader")
@@ -360,6 +374,21 @@ class Arvore:
 			tufos.append(pontas[j][0] + Vector3(0, 0.3, 0))
 		for p: Vector3 in tufos:
 			tufo(p, rng.randf_range(1.25, 1.65) * (1.3 if lod >= 2 else 1.0), centro, faixa, pal)
+
+	## Copa leve: tronco de 3 lados e a copa em 4 miolos (um central e três lóbulos).
+	func copa_leve(pal: Paleta, altura: float, sobe: float, raio_copa: Vector3) -> void:
+		var pts := curva(Vector3(0, -0.25, 0), Vector3.UP, altura + 0.6, 1, Vector3.ZERO, 0.0)
+		var raios: Array[float] = [0.5, 0.26]
+		tubo(pts, raios, 3, pal.casca_a, pal.casca_b, 0.0, 0.25, 0.0, false)
+		var topo := pts[1]
+		var centro := topo + Vector3(0, sobe, 0)
+		var faixa := Vector2(topo.y - 0.6, topo.y + raio_copa.y * 2.2)
+		miolo(centro + Vector3(0, 0.3, 0), raio_copa * Vector3(1.15, 1.25, 1.15), 0, centro, faixa, pal, 0.0)
+		var giro := rng.randf() * TAU
+		for i in 3:
+			var a := giro + TAU * i / 3.0
+			var off := Vector3(cos(a) * raio_copa.x * 0.85, -raio_copa.y * 0.1, sin(a) * raio_copa.z * 0.85)
+			miolo(centro + off, raio_copa * Vector3(0.62, 0.7, 0.62), 0, centro, faixa, pal, 0.05)
 
 	## Cerejeira: tronco curto e curvo, galhos largos e visíveis, copa larga e baixa, rosada.
 	func sakura() -> void:

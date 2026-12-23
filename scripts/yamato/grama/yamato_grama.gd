@@ -123,10 +123,16 @@ func update_streaming(cam: Vector3, high: bool) -> void:
 			break
 		if _chunks.has(c) or _tarefas.has(c) or _na_fila(c):
 			continue
-		var caixa := [null]
-		var dados := _dados
-		var id := WorkerThreadPool.add_task(func() -> void: caixa[0] = Gerador.gerar(dados, c, dens), false, "grama")
-		_tarefas[c] = [id, caixa]
+		var tarefa := TarefaThread.new(Gerador.gerar, [_dados_thread(), c, dens])
+		var id := WorkerThreadPool.add_task(tarefa.rodar, false, "grama")
+		_tarefas[c] = [id, tarefa]
+
+## Cópia rasa do dicionário por tarefa: os Packed*Array são copiados só na escrita (aqui
+## ninguém escreve) e os anéis (Array de Arrays) ganham cópia profunda própria.
+func _dados_thread() -> Dictionary:
+	var d := _dados.duplicate(false)
+	d.aneis = (_dados.aneis as Array).duplicate(true)
+	return d
 
 func _na_fila(c: Vector2i) -> bool:
 	for r in _prontos:
@@ -146,7 +152,7 @@ func _process(delta: float) -> void:
 			WorkerThreadPool.wait_for_task_completion(t[0])
 			_tarefas.erase(c)
 			if not _alto:
-				_prontos.append([c, t[1][0]])
+				_prontos.append([c, (t[1] as TarefaThread).resultado])
 	var feitos := 0
 	while not _prontos.is_empty() and feitos < D.MONTAR_POR_QUADRO:
 		var r: Array = _prontos.pop_front()

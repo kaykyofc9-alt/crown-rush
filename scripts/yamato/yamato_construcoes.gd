@@ -236,6 +236,7 @@ func _poll_colisao() -> void:
 		WorkerThreadPool.wait_for_task_completion(id)
 		var dados: Array = _col_tarefas[id]
 		_col_tarefas.erase(id)
+		dados[1] = (dados[1] as TarefaThread).resultado
 		if is_instance_valid(dados[0]) and not (dados[1] as Array).is_empty():
 			# o pisável (bloco 0: chão, calçada, telhado) entra já: é onde se pousa e anda;
 			# paredes e detalhes seguem um por quadro
@@ -279,10 +280,9 @@ func _poll_colisao() -> void:
 			cont.add_child(corpo)
 			break
 		var cp := forma as ConcavePolygonShape3D
-		var saida: Array = []
-		var faces := cp.get_faces()
-		var id := WorkerThreadPool.add_task(_separar_blocos.bind(faces, saida), false, "colisao")
-		_col_tarefas[id] = [cont, saida, cp.backface_collision]
+		var tarefa := TarefaThread.new(_separar_blocos, [cp.get_faces()])
+		var id := WorkerThreadPool.add_task(tarefa.rodar, false, "colisao")
+		_col_tarefas[id] = [cont, tarefa, cp.backface_collision]
 		break
 
 func _montar_bloco(cont: Node3D, faces: PackedVector3Array, backface: bool) -> void:
@@ -298,7 +298,8 @@ func _montar_bloco(cont: Node3D, faces: PackedVector3Array, backface: bool) -> v
 	cont.add_child(corpo)
 
 ## (thread) Separa o pisável (uma forma) e agrupa o resto pelo bloco do centro.
-static func _separar_blocos(faces: PackedVector3Array, saida: Array) -> void:
+static func _separar_blocos(faces: PackedVector3Array) -> Array:
+	var saida: Array = []
 	var piso: Array = []
 	var grupos := {}   # bloco -> Array[int] (início de cada triângulo); Array é referência
 	for i in range(0, faces.size() - 2, 3):
@@ -317,6 +318,7 @@ static func _separar_blocos(faces: PackedVector3Array, saida: Array) -> void:
 		var lista: Array = grupos[k]
 		for ini in range(0, lista.size(), FACES_POR_BLOCO):
 			saida.append(_montar(faces, lista, ini, mini(ini + FACES_POR_BLOCO, lista.size())))
+	return saida
 
 static func _montar(faces: PackedVector3Array, lista: Array, ini: int, fim: int) -> PackedVector3Array:
 	var bloco := PackedVector3Array()

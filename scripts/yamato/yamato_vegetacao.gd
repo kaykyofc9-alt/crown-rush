@@ -77,9 +77,18 @@ func setup(dir: String, p_quality: int, extra := {}) -> void:
 		# Seletor V1/V2 (Settings.versao_arvores ou -- --veg=2). Só a versão escolhida é carregada;
 		# espécie sem modelo V2 fica com a V1. A colisão dos troncos é sempre a da V1.
 		if not mats2.is_empty() and ResourceLoader.exists(V2.DIR + "%s_perto.res" % e):
-			_malha_perto[e] = load(V2.DIR + "%s_perto.res" % e)
-			_malha_media[e] = load(V2.DIR + "%s_v0_l1.res" % e)
+			# Baixo/Médio (celular): um degrau abaixo. Perto = LOD1, demais = LOD2. No Galaxy
+			# A16 (Mali-G57) o LOD0 + LOD1 davam ~250 mil triângulos só nas células perto.
+			if quality <= 1 and ResourceLoader.exists(V2.DIR + "%s_v0_l2.res" % e):
+				_malha_perto[e] = load(V2.DIR + "%s_v0_l1.res" % e)
+				_malha_media[e] = load(V2.DIR + "%s_v0_l2.res" % e)
+			else:
+				_malha_perto[e] = load(V2.DIR + "%s_perto.res" % e)
+				_malha_media[e] = load(V2.DIR + "%s_v0_l1.res" % e)
 			_malha_longe[e] = load(V2.DIR + "%s_longe.res" % e)
+			# Baixo/Médio: silhueta leve (~86 triângulos em vez de ~255) nas copas largas
+			if quality <= 1 and ResourceLoader.exists(V2.DIR + "%s_longe_leve.res" % e):
+				_malha_longe[e] = load(V2.DIR + "%s_longe_leve.res" % e)
 			for m: Mesh in [_malha_perto[e], _malha_media[e], _malha_longe[e]]:
 				V2.aplicar(m, mats2)
 			continue
@@ -124,6 +133,13 @@ func _montar_longe() -> void:
 		_longe[a] = {}
 		for e in por_area[a]:
 			var lista: Array = por_area[a][e]
+			# ordem embaralhada (fixa): com a câmera alta desenha só os primeiros N e
+			# o que sobra continua espalhado pelo mapa todo
+			for i in range(lista.size() - 1, 0, -1):
+				var j := rng.randi_range(0, i)
+				var tmp = lista[i]
+				lista[i] = lista[j]
+				lista[j] = tmp
 			var mm := MultiMesh.new()
 			mm.transform_format = MultiMesh.TRANSFORM_3D
 			mm.use_custom_data = true
@@ -147,9 +163,27 @@ func _montar_longe() -> void:
 			add_child(mmi)
 			_longe[a][e] = mm
 
+## Câmera alta (sala de espera, balão): o mapa inteiro entra na tela e as árvores ficam
+## com poucos pixels. Desenha só uma fração das silhuetas (no celular fraco a sala chegava
+## a 530 mil triângulos e 1 FPS; ~190 mil eram estas árvores).
+const FRACAO_ALTO := [0.3, 0.4, 0.7, 1.0]
+var _alto_aplicado := -1
+
+func _aplicar_alto(high: bool) -> void:
+	var v := 1 if high else 0
+	if v == _alto_aplicado:
+		return
+	_alto_aplicado = v
+	var f: float = FRACAO_ALTO[quality] if high else 1.0
+	for a in _longe:
+		for e in _longe[a]:
+			var mm: MultiMesh = _longe[a][e]
+			mm.visible_instance_count = -1 if f >= 1.0 else maxi(int(mm.instance_count * f), 1)
+
 func update_streaming(cam: Vector3, high: bool) -> void:
 	# O YamatoMap já chama a cada 0,2 s. Um segundo timer baseado no delta
 	# de um único quadro atrasava a ativação dos troncos por vários segundos.
+	_aplicar_alto(high)
 	if high and _ativas.is_empty():
 		return
 	var raio: float = RAIO_PERTO[quality]
@@ -237,6 +271,8 @@ func _ativar(c: Vector2i) -> void:
 	no.set_meta("onde", onde)
 	var mms := {}
 	no.set_meta("mms", mms)
+	var mms_sombra := {}
+	no.set_meta("mms_sombra", mms_sombra)
 	for e in por_esp:
 		var lista: Array = por_esp[e]
 		var mm := MultiMesh.new()
@@ -252,10 +288,26 @@ func _ativar(c: Vector2i) -> void:
 		mmi.multimesh = mm
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if quality >= 1 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		no.add_child(mmi)
+		# V2: a sombra sai da silhueta (LOD3, ~10x menos triângulos). O sol recorta pela
+		# caixa da célula inteira (125 m), então a célula toda entrava na sombra com o LOD1.
+		if not _malha_media.is_empty() and quality >= 1 and _malha_longe.has(e):
+			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var ms := MultiMesh.new()
+			ms.transform_format = MultiMesh.TRANSFORM_3D
+			ms.use_custom_data = true
+			ms.mesh = _malha_longe[e]
+			ms.instance_count = mm.instance_count
+			ms.buffer = mm.buffer
+			var sombra := MultiMeshInstance3D.new()
+			sombra.multimesh = ms
+			sombra.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+			no.add_child(sombra)
+			mms_sombra[e] = ms
 	if not _malha_media.is_empty():
 		_trocar_lod(c, _ultima_cam)
 
 ## V2: LOD0 nas células a menos de LOD0_ENTRA m da câmera, LOD1 nas demais (com histerese).
+## (Baixo/Médio: LOD1 e LOD2.)
 ## Troca só a malha do MultiMesh: transformações, quebras e colisão continuam iguais.
 func _trocar_lod(c: Vector2i, cam: Vector3) -> void:
 	var no: Node3D = _ativas[c]
@@ -338,6 +390,9 @@ func golpear(collider: Object, forma: int, dano: float) -> Dictionary:
 		if onde.has(idx):
 			var mm: MultiMesh = mms[onde[idx][0]]
 			mm.set_instance_transform(onde[idx][1], Transform3D(Basis().scaled(Vector3.ZERO), xf.origin))
+			var ms: MultiMesh = (no.get_meta("mms_sombra", {}) as Dictionary).get(onde[idx][0])
+			if ms:
+				ms.set_instance_transform(onde[idx][1], Transform3D(Basis().scaled(Vector3.ZERO), xf.origin))
 		# a árvore/pedra pode ter várias formas (faixas): desligar todas
 		for i in formas.size():
 			if formas[i] == idx:
