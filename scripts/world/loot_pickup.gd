@@ -37,7 +37,7 @@ func label() -> String:
 		Kind.MEDKIT:
 			return "Kit médico"
 		Kind.SHIELD:
-			return "Energético ×%d" % amount if amount > 1 else "Energético"
+			return "Cápsula de escudo ×%d" % amount if amount > 1 else "Cápsula de escudo"
 		Kind.GRENADE:
 			return "Granada ×%d" % amount if amount > 1 else "Granada"
 		Kind.NUCLEO:

@@ -18,7 +18,7 @@ const DICAS := [
 	"A picareta derruba árvores e amassa carros.",
 	"A tempestade fecha devagar: veja o tempo no topo da tela.",
 	"Deslize correndo com o botão próprio para escapar de tiros.",
-	"Energético recarrega o escudo; kit médico cura a vida.",
+	"Cápsula de escudo recarrega o escudo; kit médico cura a vida.",
 ]
 
 const PASTA_BANNERS := "res://assets/ui/carregamento/banner_%d.jpg"

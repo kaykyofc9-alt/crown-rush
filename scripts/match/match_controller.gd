@@ -625,7 +625,7 @@ func drop_inventory(a: Actor) -> void:
 func _spawn_actors(seed_value: int) -> void:
 	var names := BOT_NAMES.duplicate()
 	names.shuffle()
-	player = _make_actor("Ghost", true, Color(0.36, 0.16, 0.55))
+	player = _make_actor(Perfil.nome, true, Color(0.36, 0.16, 0.55))
 	foco = player
 	for i in rules.bot_count:
 		var a := _make_actor(names[i % names.size()], false, BOT_COLORS[i % BOT_COLORS.size()])
