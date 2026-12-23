@@ -107,8 +107,8 @@ func setup(p_movement: MovementConfig, p_rules: MatchConfig, p_arena: Node, p_na
 	if is_player:
 		hoodie = Catalogo.cor_item(Perfil.equipado_em("skins"))
 	hoodie_color = hoodie
-	# jogador: personagem escolhido; bots: metade de cada (fixo por bot)
-	var quem := Perfil.personagem if is_player else ("feminina" if absi(hash(name)) % 2 == 1 else "ghost")
+	# jogador: personagem escolhido; bots: os quatro misturados (fixo por bot)
+	var quem: String = Perfil.personagem if is_player else ["ghost", "feminina", "benny", "aurora"][absi(hash(name)) % 4]
 	visual.build(hoodie, Color(0.2, 0.42, 0.95), quem if is_player else quem + "_bot")
 	visual.set_weapon(inventory.held().data)
 	Toon.set_range(visual, 140.0)

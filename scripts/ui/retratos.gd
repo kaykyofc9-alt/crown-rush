@@ -1,7 +1,7 @@
 class_name Retratos
 extends RefCounted
 ## Retratos dos personagens na interface (perfil, HUD, cartões). O Ghost muda com a skin
-## equipada; a Aya tem um só, porque a roupa dela não troca de cor.
+## equipada; os outros têm um só, porque a roupa deles não troca de cor.
 
 const PASTA := "res://assets/ui/retratos/%s.webp"
 
@@ -11,8 +11,9 @@ static func textura(nome: String) -> Texture2D:
 
 ## Retrato do personagem com a skin dada ("skin_xxx"; vazio = a equipada).
 static func de(quem: String, skin := "") -> Texture2D:
-	if quem == "feminina":
-		return textura("aya")
+	quem = quem.trim_suffix("_bot")
+	if quem != "ghost":
+		return textura("aya" if quem == "feminina" else quem)
 	var t := textura(skin if skin != "" else Perfil.equipado_em("skins"))
 	return t if t != null else textura("skin_ghost")
 

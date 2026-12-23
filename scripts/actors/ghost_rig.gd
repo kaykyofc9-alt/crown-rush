@@ -15,6 +15,10 @@ const PERSONAGENS := {
 		"res://assets/ghost/ghost_cor.jpg", "res://assets/ghost/ghost_cor_bot.jpg", "res://assets/ghost/ghost_relevo.jpg", true],
 	"feminina": ["res://assets/feminina/feminina_jogador.scn", "res://assets/feminina/feminina_bot.scn",
 		"res://assets/feminina/feminina_cor.jpg", "res://assets/feminina/feminina_cor_bot.jpg", "res://assets/feminina/feminina_relevo.jpg", false],
+	"aurora": ["res://assets/aurora/aurora_jogador.scn", "res://assets/aurora/aurora_bot.scn",
+		"res://assets/aurora/aurora_cor.jpg", "res://assets/aurora/aurora_cor_bot.jpg", "res://assets/aurora/aurora_relevo.jpg", false],
+	"benny": ["res://assets/benny/benny_jogador.scn", "res://assets/benny/benny_bot.scn",
+		"res://assets/benny/benny_cor.jpg", "res://assets/benny/benny_cor_bot.jpg", "res://assets/benny/benny_relevo.jpg", false],
 }
 var personagem := "ghost"
 

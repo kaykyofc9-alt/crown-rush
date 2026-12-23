@@ -76,7 +76,7 @@ func build(hoodie_color: Color, pants_color := Color(0.2, 0.42, 0.95), p_estilo 
 	hoodie = hoodie_color
 	pants = pants_color
 	estilo = p_estilo
-	if (estilo.begins_with("ghost") or estilo.begins_with("feminina")) and ResourceLoader.exists(GhostRig.CENA_JOGADOR):
+	if GhostRig.PERSONAGENS.has(estilo.trim_suffix("_bot")) and ResourceLoader.exists(GhostRig.CENA_JOGADOR):
 		_montar_rig()
 		return
 	var tons := [Color(0.94, 0.76, 0.6), Color(0.78, 0.57, 0.42), Color(0.55, 0.37, 0.25), Color(0.36, 0.24, 0.17)]
