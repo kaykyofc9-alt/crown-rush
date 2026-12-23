@@ -87,13 +87,14 @@ func load_settings() -> void:
 	quality = clampi(quality, 0, 3)
 	vegetacao = clampi(vegetacao, -1, 3)
 	grama = clampi(grama, -1, 3)
+	versao_arvores = clampi(versao_arvores, 1, 2)
 	render_scale = clampf(render_scale, 0.5, 1.0)
 	if fps_limit != 0:
 		fps_limit = clampi(fps_limit, 30, 240)
 
 const _EXTRAS := ["mira_assistida", "curva_mira", "giroscopio", "sens_giro", "giro_quando", "vibracao", "exibir_dano", "efeitos_abate", "notificacoes",
 	"sens_ponto", "sens_2x", "sens_4x", "sens_sniper", "sens_livre", "sombras", "antialias",
-	"distancia", "vegetacao", "grama", "grama_auto", "efeitos", "vol_musica", "vol_efeitos", "vol_ui", "hud_layout"]
+	"distancia", "vegetacao", "versao_arvores", "grama", "grama_auto", "efeitos", "vol_musica", "vol_efeitos", "vol_ui", "hud_layout"]
 
 ## Sensibilidade ao mirar conforme o zoom da arma.
 func sens_mira(zoom: float) -> float:

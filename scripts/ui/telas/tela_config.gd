@@ -154,9 +154,10 @@ func _graficos() -> void:
 	_deslizante("Distância de visão", "distancia", 0.6, 1.0, 0.05)
 	_deslizante("Escala de renderização", "render_scale", 0.5, 1.0, 0.05)
 	_opcoes("Vegetação", ["Auto", "Baixa", "Média", "Alta", "Ultra"], Settings.vegetacao + 1, func(i: int) -> void: Settings.vegetacao = i - 1)
+	_opcoes("Árvores", ["Novas", "Clássicas"], 0 if Settings.versao_arvores == 2 else 1, func(i: int) -> void: Settings.versao_arvores = 2 - i)
 	_opcoes("Grama", ["Auto", "Baixa", "Média", "Alta", "Ultra"], Settings.grama + 1, func(i: int) -> void: Settings.grama = i - 1)
 	_chave("Grama automática (reduz se o FPS cair)", "grama_auto")
-	_nota("Sombras, distância e vegetação valem a partir da próxima partida. A grama muda na hora.")
+	_nota("Sombras, distância, vegetação e árvores valem a partir da próxima partida. A grama muda na hora.")
 
 func _som() -> void:
 	_deslizante("Volume geral", "master_volume", 0.0, 1.0, 0.05)

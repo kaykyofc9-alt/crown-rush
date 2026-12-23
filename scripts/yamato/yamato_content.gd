@@ -27,15 +27,18 @@ func setup(p_map: YamatoMap, p_quality: int) -> void:
 	construcoes = YamatoConstrucoes.new()
 	construcoes.name = "Construcoes"
 	add_child(construcoes)
+	Diagnostico.marca("carrega construcoes")
 	construcoes.setup(DIR, quality)
 	loot_points = construcoes.loot_points
 	vegetacao = YamatoVegetacao.new()
 	vegetacao.name = "Vegetacao"
 	add_child(vegetacao)
+	Diagnostico.marca("carrega vegetacao")
 	vegetacao.setup(DIR, Settings.qualidade_vegetacao(), construcoes.decor)
 	grama = YamatoGrama.new()
 	grama.name = "Grama"
 	add_child(grama)
+	Diagnostico.marca("carrega grama")
 	grama.setup(map, Settings.qualidade_grama())
 	grama.auto = Settings.grama_auto
 	grama.alvo_fps = clampf(float(Settings.fps_limit if Settings.fps_limit > 0 else 60), 30.0, 60.0)
@@ -51,6 +54,7 @@ func setup(p_map: YamatoMap, p_quality: int) -> void:
 		else:
 			resto.append_array(dados.slice(i, i + 7))
 	carros.setup(resto)
+	Diagnostico.marca("mapa carregado")
 
 ## Golpe de picareta no cenário (árvores, pedras, carros). Vazio = não é destrutível.
 func golpear(collider: Object, forma: int, ponto: Vector3, dano: float) -> Dictionary:

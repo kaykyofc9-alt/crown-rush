@@ -39,6 +39,10 @@ func _ready() -> void:
 	_montar_ui()
 	Perfil.mudou.connect(atualizar_topo)
 	atualizar_topo()
+	Diagnostico.mudar_fase("menu")
+	if Diagnostico.crash_texto != "":
+		_mostrar_crash.call_deferred(Diagnostico.crash_texto)
+		Diagnostico.crash_texto = ""
 
 # ---------------------------------------------------------------- cena 3D
 func _montar_cena() -> void:
@@ -508,6 +512,49 @@ func confirmar(texto: String, ok: Callable) -> void:
 		ok.call())
 	h.add_child(sim)
 	Tema.entrar(p, Vector2(0, 20))
+
+## Diagnóstico: o jogo fechou sozinho na última vez. Mostra o registro para o jogador copiar.
+func _mostrar_crash(texto: String) -> void:
+	var fundo := ColorRect.new()
+	fundo.color = Color(0, 0, 0, 0.7)
+	fundo.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_ui.add_child(fundo)
+	var p := Tema.painel(18)
+	p.set_anchors_preset(Control.PRESET_FULL_RECT)
+	p.offset_left = 60
+	p.offset_right = -60
+	p.offset_top = 30
+	p.offset_bottom = -30
+	fundo.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	p.add_child(v)
+	v.add_child(Tema.rotulo("O JOGO FECHOU SOZINHO NA ÚLTIMA VEZ", 20, Tema.AMARELO))
+	var dica := Tema.rotulo("Toque em COPIAR e cole na conversa (ou tire um print desta tela).", 15, Color.WHITE, false)
+	v.add_child(dica)
+	var caixa := TextEdit.new()
+	caixa.text = texto
+	caixa.editable = false
+	caixa.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	caixa.add_theme_font_size_override("font_size", 14)
+	caixa.add_theme_color_override("font_readonly_color", Color(0.92, 0.94, 1.0))
+	caixa.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+	v.add_child(caixa)
+	caixa.scroll_vertical = 99999
+	var h := HBoxContainer.new()
+	h.alignment = BoxContainer.ALIGNMENT_CENTER
+	h.add_theme_constant_override("separation", 16)
+	v.add_child(h)
+	var copiar := Tema.botao("COPIAR", "primario", 18)
+	copiar.custom_minimum_size = Vector2(200, 48)
+	copiar.pressed.connect(func() -> void:
+		DisplayServer.clipboard_set(texto)
+		mostrar_toast("Copiado!"))
+	h.add_child(copiar)
+	var fechar := Tema.botao("FECHAR", "escuro", 18)
+	fechar.custom_minimum_size = Vector2(200, 48)
+	fechar.pressed.connect(fundo.queue_free)
+	h.add_child(fechar)
 
 # ---------------------------------------------------------------- navegação
 func abrir(nome: String, sub := "") -> void:

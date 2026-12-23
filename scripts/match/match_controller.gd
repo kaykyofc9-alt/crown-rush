@@ -58,6 +58,7 @@ var _ultimo_seg := -1
 
 func _ready() -> void:
 	process_physics_priority = -10   # bots decidem antes dos Actors se moverem
+	Diagnostico.mudar_fase("carregando partida")
 	stress = "--stress" in OS.get_cmdline_user_args()
 	autopilot = "--autopilot" in OS.get_cmdline_user_args()
 	_rng.randomize()
@@ -381,6 +382,7 @@ func _spawn_estruturas(seed_value: int) -> void:
 const NA_SALA := 16
 
 func _abrir_sala() -> void:
+	Diagnostico.mudar_fase("sala")
 	aquecendo = true
 	espera_restante = rules.waiting_time
 	sala = SalaEspera.new()
@@ -429,6 +431,7 @@ func _tick_sala(delta: float) -> void:
 		_fechar_sala()
 
 func _fechar_sala() -> void:
+	Diagnostico.mudar_fase("balao")
 	aquecendo = false
 	Sfx.play("vai", -2.0)
 	hud.fade(0.35)
@@ -918,6 +921,7 @@ func _finish(victory: bool, place: int) -> void:
 		player.visual.set_crown(true)
 	await get_tree().create_timer(1.2 if victory else 1.0).timeout
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	Diagnostico.mudar_fase("resultado")
 	match_ended.emit(victory, place)
 
 # ---------------------------------------------------------------- laço
