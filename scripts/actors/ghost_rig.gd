@@ -79,6 +79,19 @@ var dirigindo := false           # sentado ao volante (Buggy)
 var volante := 0.0                # -1..1 esterço (mãos giram o volante)
 var vault := -1.0                 # pulo de obstáculo 0..1 (negativo = não)
 var vault_mao := Vector3.ZERO     # onde as mãos apoiam (espaço do personagem)
+## Rolamento de queda alta: tempo no clipe "rolar" (s; negativo = não) e direção (radianos em
+## volta de Y, 0 = para a frente do corpo).
+var rolar := -1.0
+var rolar_ang := 0.0
+## Pendurado no drone: 0 = não, 1 = mão na alça; drone_mao = alça (espaço do personagem).
+var drone := 0.0
+var drone_mao := Vector3.ZERO
+var _drone_ar := false
+var _rolando := false
+var _mx_ant := []                 # pose congelada na troca de clipe (some aos poucos)
+var _mx_ant_quadril := Vector3.ZERO
+var _w_ant := 0.0
+var _v_ant := 1.0
 var vault_subir := false          # sobe em cima em vez de passar por cima
 var vault_escalada := false       # borda alta: agarra, fica pendurado e puxa o corpo
 var _vault_apoio := 0.0
@@ -311,7 +324,16 @@ func atualizar(dt: float) -> void:
 	if skel == null:
 		return
 	dt = minf(dt, 0.1)
+	# rolando ou pendurado no drone a arma vai para as costas (some): corpo de mãos livres
+	var arma_mao := arma
+	if rolar >= 0.0 or drone > 0.0:
+		arma = -1
+	_atualizar(dt)
+	arma = arma_mao
+
+func _atualizar(dt: float) -> void:
 	_t += dt
+	_drone_ar = drone > 0.0 and not on_floor and alive
 	_recuo = move_toward(_recuo, 0.0, dt * 9.0)
 	_golpe = move_toward(_golpe, 0.0, dt * 2.4) if arma == WeaponData.Kind.MELEE else 0.0
 	_queda = move_toward(_queda, 0.0, dt * 3.2)
@@ -429,6 +451,20 @@ func atualizar(dt: float) -> void:
 		pe_d = Vector3(-0.15, 0.09 + trem, 0.58)
 		polo_perna = Vector3(0, 1.0, 0.25)
 		cab = Vector3(0.38, 0.12, 0)
+	elif _drone_ar:
+		# pendurado pela mão direita: o corpo pende da alça e fica para trás com a velocidade;
+		# pernas quase esticadas, pés cruzados (o esquerdo na frente)
+		var inc := clampf(vel_local.z * 0.04, -0.14, 0.34)
+		var lat := clampf(vel_local.x * 0.03, -0.2, 0.2)
+		var pende := Basis(Vector3.BACK, -lat) * Basis(Vector3.RIGHT, inc)
+		var bal := sin(_t * 2.1) * 0.02
+		hp = drone_mao + pende * Vector3(0.1, -0.985, -0.01)
+		hrot = Vector3(inc + bal, 0.16, -lat)
+		col = Vector3(-0.1, -0.1, 0.05)
+		cab = Vector3(-0.12 - inc * 0.6 - pitch * 0.25, 0.0, 0.0)
+		pe_e = hp + pende * Vector3(-0.1, -0.77, 0.05 + bal)
+		pe_d = hp + pende * Vector3(0.09, -0.73, -0.1 + bal)
+		arma_vis = false
 	elif stance == Actor.Stance.PRONE:
 		deit = 1.0
 		hp = Vector3(0, 0.95, 0)
@@ -509,10 +545,26 @@ func atualizar(dt: float) -> void:
 	var no_ar_mx := state == Actor.State.GROUND and not on_floor and _ar > 0.06
 	_mx_ar = move_toward(_mx_ar, 1.0 if no_ar_mx else 0.0, dt * (7.0 if no_ar_mx else 5.0))
 	var quer_mx := MIXAMO_ATIVO and ((not alive and state != Actor.State.SKYDIVE and state != Actor.State.PARACHUTE)
-		or (alive and state == Actor.State.GROUND and (on_floor or _ar < 0.12 or _mx_ar > 0.0) \
+		or (alive and state == Actor.State.GROUND and (on_floor or _ar < 0.12 or _mx_ar > 0.0 or rolar >= 0.0) and not _drone_ar \
 		and not sliding and not dirigindo and (_emote == "" or _emote == "emote_vitoria")))
 	if quer_mx:
+		if (rolar >= 0.0) != _rolando:
+			# entra e sai do rolamento a partir da pose em que está, sem estalo
+			_rolando = rolar >= 0.0
+			if _w_mx > 0.0 and not _mx.is_empty():
+				_mx_ant = _mx.duplicate()
+				_mx_ant_quadril = _mx_quadril
+				_w_ant = 1.0
+				_v_ant = 9.0 if _rolando else 4.5
 		quer_mx = _mx_amostrar(dt, agach_mx, md)
+		if _w_ant > 0.0 and quer_mx:
+			var wa := smoothstep(0.0, 1.0, _w_ant)
+			for i in 22:
+				var qa: Quaternion = _mx[i]
+				var qb: Quaternion = _mx_ant[i]
+				_mx[i] = qa.slerp(-qb if qa.dot(qb) < 0.0 else qb, wa)
+			_mx_quadril = _mx_quadril.lerp(_mx_ant_quadril, wa)
+			_w_ant -= dt * _v_ant
 	_w_mx = move_toward(_w_mx, 1.0 if quer_mx else 0.0, dt * ((14.0 if vault >= 0.0 else 5.0) if quer_mx else 9.0))
 
 	# lobby: emotes
@@ -693,6 +745,16 @@ func atualizar(dt: float) -> void:
 		alvo_d = BARRA + Vector3(-0.32, -0.055, -0.04)
 		polo_e = ombro_e + Vector3(0.32, -0.48, 0.06)
 		polo_d = ombro_d + Vector3(-0.32, -0.48, 0.06)
+	elif drone > 0.0:
+		# direita na alça do drone, esquerda descansando atrás das costas
+		var pega := smoothstep(0.0, 1.0, drone)
+		alvo_d = solto[1].lerp(drone_mao, pega)
+		polo_d = ombro_d + G[SPINE2].basis * Vector3(-0.45, 0.05, 0.12)
+		palma_d = PALMA * pega
+		livre_d = false
+		var costas := 1.0 if _drone_ar else 0.0
+		alvo_e = (solto[0] as Vector3).lerp(G[SPINE] * Vector3(-0.03, 0.0, -0.2), costas)
+		polo_e = (solto[2] as Vector3).lerp(ombro_e + G[SPINE2].basis * Vector3(0.55, -0.35, -0.3), costas)
 	elif item == "shield":
 		# energético: lata na mão direita, leva à boca em goles; a outra mão solta
 		alvo_d = G[SPINE2] * Vector3(-0.16, -0.08, 0.29).lerp(Vector3(-0.03, 0.29, 0.15), gole)
@@ -862,7 +924,7 @@ func atualizar(dt: float) -> void:
 			var lev := clampf(((_pe[lado] as Vector3).y - 0.135) / 0.15, 0.0, 1.0)
 			pe_b = Basis(Vector3.UP, _hq.get_euler().y * 0.5) * Basis(Vector3.RIGHT, lev * 0.45)
 			if not on_floor:
-				pe_b = G[f - 1].basis * Basis(Vector3.RIGHT, -0.25)
+				pe_b = G[f - 1].basis * Basis(Vector3.RIGHT, 0.7 if _drone_ar else -0.25)
 		_global(f, pe_b)
 		_fk(f + 1, Basis(Vector3.RIGHT, -0.3 * clampf(((_pe[lado] as Vector3).y - 0.135) / 0.1, 0.0, 1.0)) if not deitado else Basis())
 
@@ -885,7 +947,8 @@ func atualizar(dt: float) -> void:
 	var w_vault_br := _w_mx * (1.0 - _vault_apoio * (0.92 if vault_escalada else 0.5)) if vault >= 0.0 else 0.0
 	# (no vault/escalada o peso dos braços é o do vault: com a mão no apoio, o IK manda)
 	var w_br := w_vault_br if vault >= 0.0 else _w_mx_bracos
-	_mx_cadeia([L_SH, L_ARM, L_FORE, L_HAND, R_SH, R_ARM, R_FORE, R_HAND], w_br)
+	_mx_cadeia([L_SH, L_ARM, L_FORE, L_HAND], w_br)
+	_mx_cadeia([R_SH, R_ARM, R_FORE, R_HAND], w_br * (1.0 - drone))
 	_mx_sobrepor(dt)
 	arma_global = _arma_xf
 	_atualizar_props(item, gole)
@@ -943,6 +1006,14 @@ func _calib_arma() -> Transform3D:
 	_calib[chave] = res
 	_calib_xf = res
 	return res
+
+## Velocidade para a frente (m/s) do clipe de rolar no tempo t: o corpo anda igual à animação.
+static func rolar_vel(t: float) -> float:
+	var c := _clipe("rolar")
+	if c == null:
+		return 0.0
+	var q := clampi(int(t * c.fps), 0, c.quadros - 4)
+	return maxf(c.vel.z + (c.quadril[q + 3].z - c.quadril[q].z) * c.fps / 3.0, 0.0)
 
 static func _clipe(nome: String) -> ClipeMixamo:
 	if not _clipes.has(nome):
@@ -1148,6 +1219,15 @@ func _mx_amostrar(dt: float, agach: bool, md: Vector3) -> bool:
 		return acc > 0.0
 	if vault >= 0.0:
 		return _mx_vault()
+	if rolar >= 0.0 and _clipe("rolar") != null:
+		acc = _mx_somar("rolar", rolar, 1.0, 0.0)
+		# quem anda é o corpo (Actor usa rolar_vel): o quadril só sobe e desce
+		_mx_quadril = Vector3(0.0, _mx_quadril.y, 0.0)
+		if absf(rolar_ang) > 0.01:
+			var gq := Quaternion(Vector3.UP, rolar_ang)
+			for i in 22:
+				_mx[i] = gq * (_mx[i] as Quaternion)
+		return acc > 0.0
 	if stance == Actor.Stance.PRONE:
 		var cd := _clipe("deitado_frente")
 		if cd != null and speed > 0.05:
@@ -1408,65 +1488,18 @@ func _atualizar_props(item: String, gole: float) -> void:
 		var b := G[SPINE2].basis * Basis(Vector3.RIGHT, 1.45 * gole)
 		_lata.transform = Transform3D(b, G[R_HAND].origin + G[SPINE2].basis * Vector3(0.01, 0.03, 0.05))
 
+## Os mesmos modelos do chão, no tamanho da mão.
 func _criar_props() -> void:
-	var cor := func(c: Color) -> StandardMaterial3D:
-		var mt := StandardMaterial3D.new()
-		mt.albedo_color = c
-		mt.roughness = 0.5
-		return mt
 	_kit = Node3D.new()
-	skel.add_child(_kit)
-	var caixa := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(0.2, 0.14, 0.08)
-	caixa.mesh = bm
-	caixa.material_override = cor.call(Color(0.86, 0.12, 0.14))
-	_kit.add_child(caixa)
-	for tam in [Vector3(0.09, 0.028, 0.01), Vector3(0.028, 0.09, 0.01)]:
-		var cruz := MeshInstance3D.new()
-		var cm := BoxMesh.new()
-		cm.size = tam
-		cruz.mesh = cm
-		cruz.position = Vector3(0, 0, 0.042)
-		cruz.material_override = cor.call(Color.WHITE)
-		_kit.add_child(cruz)
-	var alca := MeshInstance3D.new()
-	var am := BoxMesh.new()
-	am.size = Vector3(0.08, 0.02, 0.03)
-	alca.mesh = am
-	alca.position = Vector3(0, 0.08, 0)
-	alca.material_override = cor.call(Color(0.2, 0.2, 0.22))
-	_kit.add_child(alca)
 	_lata = Node3D.new()
-	skel.add_child(_lata)
-	var corpo_lata := MeshInstance3D.new()
-	var cl := CylinderMesh.new()
-	cl.top_radius = 0.033
-	cl.bottom_radius = 0.033
-	cl.height = 0.13
-	cl.radial_segments = 14
-	corpo_lata.mesh = cl
-	corpo_lata.material_override = cor.call(Color(0.1, 0.75, 0.95))
-	_lata.add_child(corpo_lata)
-	var faixa := MeshInstance3D.new()
-	var fm := CylinderMesh.new()
-	fm.top_radius = 0.0335
-	fm.bottom_radius = 0.0335
-	fm.height = 0.04
-	fm.radial_segments = 14
-	faixa.mesh = fm
-	faixa.material_override = cor.call(Color(1.0, 0.85, 0.1))
-	_lata.add_child(faixa)
-	var tampa := MeshInstance3D.new()
-	var tm := CylinderMesh.new()
-	tm.top_radius = 0.027
-	tm.bottom_radius = 0.032
-	tm.height = 0.012
-	tm.radial_segments = 14
-	tampa.mesh = tm
-	tampa.position = Vector3(0, 0.07, 0)
-	tampa.material_override = cor.call(Color(0.8, 0.82, 0.85))
-	_lata.add_child(tampa)
+	for par: Array in [[_kit, "kit", 0.42], [_lata, "capsula", 0.46]]:
+		skel.add_child(par[0])
+		var mi := MeshInstance3D.new()
+		mi.mesh = LootPickup.malha_pronta(par[1])
+		mi.material_override = LootPickup.material_realista()
+		mi.scale = Vector3.ONE * float(par[2])
+		mi.position.y = -0.33 * float(par[2])   # os modelos têm o centro a 0,33 m do chão
+		(par[0] as Node3D).add_child(mi)
 
 # ---------------------------------------------------------------- partes da pose
 ## Deslocamento do pé ao longo da passada: fase 0..apoio no chão (desliza para trás na

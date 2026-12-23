@@ -196,8 +196,18 @@ func _teste_drone() -> void:
 	_ok(p.usar_drone(), "drone ativa")
 	var ymax := y0
 	var foto := false
+	var p0 := p.global_position
+	var frente := -p.global_basis.z
+	var direita := p.global_basis.x
+	var p1 := Vector3.INF
 	for i in 400:
 		await get_tree().physics_frame
+		# primeira metade sem tocar no analógico; depois, todo para a direita
+		if p1 == Vector3.INF and p.global_position.y > y0 + 11.0:
+			p1 = p.global_position
+			_ok((p1 - p0).dot(frente) > 2.5, "sobe indo para a frente sozinho (%.1f m)" % (p1 - p0).dot(frente))
+		if p1 != Vector3.INF:
+			p.input.move = Vector2(1, 0)
 		ymax = maxf(ymax, p.global_position.y)
 		if not foto and p.global_position.y > y0 + 8.0:
 			foto = true
@@ -205,6 +215,9 @@ func _teste_drone() -> void:
 		if not p.drone.ativo():
 			break
 	_ok(absf(ymax - y0 - ED.DRONE_ALTURA) < 1.5, "drone sobe %.1f m (alvo %d)" % [ymax - y0, ED.DRONE_ALTURA])
+	p.input.move = Vector2.ZERO
+	_ok(p1 != Vector3.INF and (p.global_position - p1).dot(direita) > 5.0, "o analógico dirige o drone (%.1f m para a direita)" % (p.global_position - p1).dot(direita))
+	_ok(p.visual.drone == 0.0, "soltou a alça no topo")
 	_ok(p.state == Actor.State.PARACHUTE, "no topo abre o planador (estado %d)" % p.state)
 	_ok(p.drone.recarga_restante() > ED.DRONE_RECARGA - 5.0, "recarga de %d s começou" % ED.DRONE_RECARGA)
 	_ok(not p.usar_drone(), "em recarga não usa")
@@ -225,5 +238,16 @@ func _teste_drone() -> void:
 		await get_tree().physics_frame
 		if p.is_on_floor():
 			break
+	var chao0 := p.global_position
 	await _esperar(0.2)
 	_ok(p.health < p.max_health, "queda depois do drone destruído dá dano (%.0f de %.0f)" % [p.health, p.max_health])
+	_ok(p.alive and p.rolando(), "caiu de muito alto: rola no chão")
+	await _foto("rolando")
+	await _esperar(1.0)
+	_ok(not p.rolando() and p.visual.rolar < 0.0, "levantou do rolamento e devolveu o controle (andou %.1f m)" % chao0.distance_to(p.global_position))
+	# pulo baixo não rola
+	p.health = p.max_health
+	p.global_position.y += 3.0
+	p._peak_y = p.global_position.y
+	await _esperar(0.9)
+	_ok(p.is_on_floor() and not p.rolando(), "queda de 3 m não rola")

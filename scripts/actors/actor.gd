@@ -418,6 +418,8 @@ func arremessar(v: Vector3, de: PhysicsBody3D = null, tempo := 0.9) -> void:
 		visual.vault_escalada = false
 		collision_mask = MASCARA_MOVER
 	_slide_t = 0.0
+	_rolar_t = -1.0
+	visual.rolar = -1.0
 	_jump_hold = 0.0
 	velocity = v
 	_arremesso_t = tempo
@@ -444,6 +446,9 @@ func _ground_move(delta: float) -> void:
 		return
 	if _arremesso_t > 0.0:
 		_fim_arremesso(delta)
+	if _rolar_t >= 0.0:
+		_rolar(delta)
+		return
 	var on_floor := is_on_floor()
 	# pular perto de um obstáculo baixo/janela: apoia a mão e passa por cima
 	if input.jump_pressed and on_floor and _slide_t <= 0.0 and stance != Stance.PRONE and _tentar_pular_obstaculo():
@@ -604,11 +609,14 @@ func _ground_move(delta: float) -> void:
 		_peak_y = maxf(_peak_y, global_position.y)
 	elif not _was_on_floor:
 		var drop := _peak_y - global_position.y
-		visual.land()
+		if drop < movement.roll_min_height or _arremesso_t > 0.0:
+			visual.land()
 		if drop > 1.6 and arena.has_method("spawn_poeira"):
 			arena.spawn_poeira(global_position, clampf(drop / 10.0, 0.0, 1.0), true)
 		if drop > movement.fall_damage_min_height:
 			take_damage((drop - movement.fall_damage_min_height) * movement.fall_damage_per_meter, null, false, "Queda", true)
+		if drop >= movement.roll_min_height and alive and _arremesso_t <= 0.0:
+			_iniciar_rolamento()
 		if is_player:
 			Sfx.play("land_forte" if drop > 5.0 else "land", -3.0)
 	if now_floor:
@@ -618,6 +626,46 @@ func _ground_move(delta: float) -> void:
 	# Abaixo do nível do mar: empurra de volta para cima (sem nado na v0.1).
 	if global_position.y < -1.5:
 		velocity.y = 4.0
+
+## Queda de muito alto: rola no chão na direção em que vinha. A velocidade é a do próprio
+## clipe (os pés e o ombro não patinam) e o controle volta quando ele fica de pé.
+const ROLAR_INI := 0.5    # no clipe: pés tocam o chão
+const ROLAR_FIM := 1.55   # no clipe: já em pé, saindo andando
+var _rolar_t := -1.0
+var _rolar_dir := Vector3.ZERO
+
+func _iniciar_rolamento() -> void:
+	_rolar_t = ROLAR_INI
+	_rolar_dir = Vector3(velocity.x, 0.0, velocity.z)
+	_rolar_dir = _rolar_dir.normalized() if _rolar_dir.length() > 1.0 else -global_basis.z
+	_set_stance(Stance.STAND)
+	_cancel_use()
+	_sprinting = false
+	_jump_buffer = 0.0
+
+func _rolar(delta: float) -> void:
+	_rolar_t += delta * movement.roll_speed
+	var v := _rolar_dir * GhostRig.rolar_vel(_rolar_t) * movement.roll_speed
+	velocity = Vector3(v.x, maxf(velocity.y - movement.gravity * delta, -movement.max_fall_speed), v.z)
+	_slide()
+	visual.degrau_fisica(delta)
+	var d := _rolar_dir.rotated(Vector3.UP, -yaw)
+	visual.rolar_ang = atan2(-d.x, -d.z)
+	var chao := is_on_floor()
+	if chao:
+		_peak_y = global_position.y
+	_was_on_floor = chao
+	# acabou, ou rolou para fora de uma beirada (cai normalmente dali)
+	if _rolar_t >= ROLAR_FIM or not alive or (not chao and ground_height_below() < global_position.y - 0.6):
+		_rolar_t = -1.0
+	visual.rolar = _rolar_t
+
+func rolando() -> bool:
+	return _rolar_t >= 0.0
+
+## Mãos ocupadas: rolando ou pendurado no drone não atira nem recarrega.
+func maos_ocupadas() -> bool:
+	return rolando() or (drone != null and drone.fase == DroneElevacao.Fase.SUBINDO)
 
 var _parede_n := Vector3.ZERO
 var _intencao := Vector3.ZERO
@@ -1187,6 +1235,9 @@ func _update_weapon(delta: float) -> void:
 		if input.fire_pressed or input.fire:
 			construir_agora()
 		return
+	if maos_ocupadas():
+		aiming = false
+		return
 	var w := inventory.held()
 	if w == null:
 		aiming = false
@@ -1744,6 +1795,9 @@ func _die(attacker: Actor, source: String, headshot: bool) -> void:
 	if veiculo:
 		_sair_veiculo()
 	alive = false
+	_rolar_t = -1.0
+	visual.rolar = -1.0
+	visual.drone = 0.0
 	state = State.DEAD
 	health = 0.0
 	collision_layer = 0
@@ -1758,7 +1812,7 @@ func _die(attacker: Actor, source: String, headshot: bool) -> void:
 # ------------------------------------------------------------------ cura
 ## Sem slot, a IA escolhe automaticamente. O jogador só usa o item selecionado.
 func start_heal(slot := -1) -> void:
-	if _use_left > 0.0 or state != State.GROUND:
+	if _use_left > 0.0 or state != State.GROUND or maos_ocupadas():
 		return
 	var bandage := slot != Inventory.ENERGETICO and inventory.bandages > 0 and health < rules.bandage_cap
 	if bandage and health < max_health * 0.75:

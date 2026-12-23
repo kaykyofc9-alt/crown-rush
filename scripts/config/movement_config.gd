@@ -56,6 +56,10 @@ extends Resource
 @export_group("Queda")
 @export var fall_damage_min_height := 8.0
 @export var fall_damage_per_meter := 6.0
+## Queda a partir desta altura (m): o personagem cai rolando.
+@export var roll_min_height := 6.0
+## Ritmo do rolamento (1 = velocidade original da animação).
+@export var roll_speed := 1.15
 
 @export_group("Salto do balão")
 ## Velocidade horizontal planando (analógico para frente) — dá para escolher onde cair.

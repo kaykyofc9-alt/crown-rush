@@ -13,7 +13,6 @@ var _hit_t := 0.0
 var _hit_head := false
 var _hit_kill := false
 var _damage_t := 0.0
-var _damage_dir := 0.0
 var _fire_kick := 0.0
 var _show_fps := false
 var _fps_smooth := 60.0
@@ -108,12 +107,11 @@ func efeito_abate() -> void:
 func on_fired() -> void:
 	_fire_kick = 1.0
 
-func flash_damage(attacker: Actor) -> void:
+func flash_damage(attacker: Actor, dano := 20.0, capa := false) -> void:
 	_damage_t = 0.6
 	Settings.vibrar(25)
-	if attacker != null and is_instance_valid(arena.rig):
-		var to := attacker.global_position - arena.player.global_position
-		_damage_dir = atan2(-to.x, -to.z) - arena.rig.yaw
+	if attacker != null and attacker != arena.player:
+		_marcar_tiro(attacker, dano, capa)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("debug_fps"):
@@ -157,6 +155,10 @@ func _process(delta: float) -> void:
 		_sons[i][1] = float(_sons[i][1]) - delta * 0.8
 		if float(_sons[i][1]) <= 0.0:
 			_sons.remove_at(i)
+	for i in range(_tiros.size() - 1, -1, -1):
+		_tiros[i].t += delta
+		if _tiros[i].t > TIRO_DURA:
+			_tiros.remove_at(i)
 	for m in 3:
 		_mat_pulso[m] = maxf(float(_mat_pulso[m]) - delta, 0.0)
 	if arena != null and arena.player != null:
@@ -211,9 +213,6 @@ func _draw() -> void:
 	if _damage_t > 0.0 or (p.alive and p.health < p.max_health * 0.25):
 		var a := maxf(_damage_t * 0.5, (0.25 if p.health < p.max_health * 0.25 else 0.0))
 		draw_rect(Rect2(Vector2.ZERO, s), Color(1, 0, 0, a * 0.35))
-		if _damage_t > 0.0:
-			var dirv := Vector2(sin(-_damage_dir), -cos(-_damage_dir))
-			draw_circle(c + dirv * 130.0 * k, 14.0 * k, Color(1, 0.2, 0.2, _damage_t))
 
 	# Mira de quadril: círculo fino + ponto. O raio mostra a dispersão real.
 	if p.alive and p.state == Actor.State.GROUND and not scoped and not assistindo:
@@ -258,6 +257,7 @@ func _draw() -> void:
 	if p.alive and not scoped and not assistindo:
 		_draw_sons(c, k)
 	if p.alive and not assistindo:
+		_draw_tiros(c, k)
 		_draw_granadas(c, k, p)
 
 	# Efeito de abate (opção "Efeitos de abate").
@@ -382,19 +382,94 @@ var _scope_in := 0.0
 var _sons: Array = []
 var _pe_poly := PackedVector2Array()
 
-func marcar_som(pos: Vector3, tipo: int) -> void:
+## Marcas ao mesmo tempo por tipo (passos, tiros, veículos).
+const SOM_MAX := [3, 5, 2]
+func marcar_som(pos: Vector3, tipo: int, quem := 0) -> void:
 	# mesma origem recente: só renova (não empilha ícones)
+	var iguais := 0
+	var velha := -1
 	for m: Array in _sons:
-		if int(m[2]) == tipo and (m[0] as Vector3).distance_squared_to(pos) < 4.0:
+		if int(m[2]) != tipo:
+			continue
+		iguais += 1
+		if velha < 0 or float(m[1]) < float(_sons[velha][1]):
+			velha = _sons.find(m)
+		if (quem != 0 and int(m[3]) == quem) or (m[0] as Vector3).distance_squared_to(pos) < 4.0:
 			m[0] = pos
 			m[1] = 1.0
 			return
-	_sons.append([pos, 1.0, tipo])
-	if _sons.size() > 10:
-		_sons.pop_front()
+	if iguais >= int(SOM_MAX[tipo]):
+		_sons.remove_at(velha)
+	_sons.append([pos, 1.0, tipo, quem])
+
+# ---------------------------------------------------------------- de onde vêm os tiros
+## Quem acertou o jogador vira uma seta dupla em volta da mira, apontando para o atirador e
+## girando com a câmera: vermelha na vida, azul enquanto o escudo segura, dourada se foi capa.
+## Mais dano = seta maior. Rajada do mesmo atirador reforça a mesma seta.
+const TIRO_DURA := 1.6
+const TIRO_VIDA := Color(1.0, 0.2, 0.16)
+const TIRO_ESCUDO := Color(0.25, 0.7, 1.0)
+const TIRO_CAPA := Color(1.0, 0.76, 0.18)
+var _tiros: Array[Dictionary] = []   # {quem, pos, t, dano, cor}
+
+func _marcar_tiro(quem: Actor, dano: float, capa: bool) -> void:
+	var cor := TIRO_CAPA if capa else (TIRO_ESCUDO if arena.player.shield > 0.0 else TIRO_VIDA)
+	for m in _tiros:
+		if m.quem == quem.get_instance_id():
+			m.dano = minf(m.dano * (1.0 - m.t / TIRO_DURA) + dano, 120.0)
+			m.pos = quem.global_position
+			m.t = 0.0
+			m.cor = cor
+			return
+	_tiros.append({"quem": quem.get_instance_id(), "pos": quem.global_position, "t": 0.0, "dano": dano, "cor": cor})
+	if _tiros.size() > 6:
+		_tiros.pop_front()
+
+func _draw_tiros(c: Vector2, k: float) -> void:
+	var cam := get_viewport().get_camera_3d()
+	if _tiros.is_empty() or cam == null:
+		return
+	for m in _tiros:
+		var v: Vector3 = cam.global_basis.inverse() * ((m.pos as Vector3) - cam.global_position)
+		var ang := atan2(v.x, -v.z)
+		var dir := Vector2(sin(ang), -cos(ang))
+		var t: float = m.t
+		var a := 1.0 - smoothstep(TIRO_DURA * 0.55, TIRO_DURA, t)
+		var soco := 1.0 - smoothstep(0.0, 0.16, t)          # entra grande e assenta
+		var forca := clampf(float(m.dano) / 70.0, 0.0, 1.0)
+		var cor: Color = m.cor
+		var raio := (118.0 + 16.0 * soco) * k
+		# faixa curva em degradê atrás da seta: mais forte no meio, some nas pontas
+		var meia := lerpf(0.26, 0.5, forca)
+		var pts := PackedVector2Array()
+		var cores := PackedColorArray()
+		var n := 14
+		for i in n + 1:
+			var u := float(i) / n * 2.0 - 1.0
+			pts.append(c + Vector2.from_angle(ang - PI * 0.5 + u * meia) * raio)
+			cores.append(Color(cor, a * (1.0 - u * u)))
+		draw_polyline_colors(pts, cores, (5.0 + 3.0 * forca) * k, true)
+		var esc := lerpf(1.15, 1.6, forca) * (1.0 + 0.35 * soco) * k
+		_seta(c + dir * (raio + 15.0 * k), ang, esc, cor.lerp(Color.WHITE, soco * 0.6), a)
+		# segunda seta, menor, correndo para fora
+		var corre := fmod(t * 1.8, 1.0)
+		_seta(c + dir * (raio + (26.0 + 12.0 * corre) * k * lerpf(1.0, 1.25, forca)), ang, esc * 0.68, cor, a * (1.0 - corre) * 0.85)
+
+## Seta em V apontando para cima (girada por "ang"): sombra, corpo e filete claro.
+func _seta(pos: Vector2, ang: float, esc: float, cor: Color, a: float) -> void:
+	if a <= 0.01:
+		return
+	var pt := PackedVector2Array([Vector2(0, -9), Vector2(13, 6), Vector2(8.5, 8), Vector2(0, -1), Vector2(-8.5, 8), Vector2(-13, 6)])
+	draw_set_transform(pos, ang, Vector2(esc, esc))
+	var sombra := pt.duplicate()
+	sombra.append(pt[0])
+	draw_polyline(sombra, Color(0, 0, 0, 0.5 * a), 3.4, true)
+	draw_colored_polygon(pt, Color(cor, a))
+	draw_polyline(PackedVector2Array([pt[5], pt[0], pt[1]]), Color(cor.lerp(Color.WHITE, 0.65), a), 1.5, true)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 ## Marcas de som em volta da mira (estilo "efeitos sonoros visuais"): um arco no anel na
-## direção do som e o ícone logo fora dele — pegadas brancas (passos), estouro laranja
+## direção do som e o ícone logo fora dele — pegadas brancas (passos), setinha laranja
 ## (tiro), roda amarela (veículo). Mais perto = arco mais largo, ícone maior e mais forte.
 const SOM_COR := [Color(1, 1, 1), Color(1.0, 0.42, 0.22), Color(1.0, 0.82, 0.25)]
 const SOM_ALCANCE := [32.0, 110.0, 70.0]
@@ -436,11 +511,9 @@ func _draw_sons(c: Vector2, k: float) -> void:
 					_elipse(o + Vector2(0, 6.0), Vector2(3.4, 3.6), Color(0, 0, 0, 0.5 * a), 1.35)
 					_elipse(o + Vector2(0, 6.0), Vector2(3.4, 3.6), Color(cor, 0.95 * a), 1.0)
 			1:
-				draw_circle(Vector2.ZERO, 6.5, Color(0, 0, 0, 0.45 * a))
-				draw_circle(Vector2.ZERO, 5.0, Color(cor, 0.95 * a))
-				for i in 8:
-					var r := Vector2.from_angle(TAU * i / 8.0)
-					draw_line(r * 7.5, r * (12.5 if i % 2 == 0 else 10.0), Color(cor, 0.9 * a), 2.2)
+				# tiro ouvido: setinha para fora, com um tranco quando o som chega
+				var tranco := clampf((float(m[1]) - 0.8) * 5.0, 0.0, 1.0)
+				_seta(c + dir * (raio + (13.0 + 6.0 * tranco) * k), ang, lerpf(0.75, 1.05, perto) * k, cor, a)
 			_:
 				draw_arc(Vector2.ZERO, 8.0, 0.0, TAU, 20, Color(0, 0, 0, 0.45 * a), 4.5)
 				draw_arc(Vector2.ZERO, 8.0, 0.0, TAU, 20, Color(cor, 0.95 * a), 3.0)
@@ -1002,6 +1075,7 @@ func _assistir() -> void:
 	_lobby_t = -1.0
 	_elim_t = -1.0
 	_damage_t = 0.0
+	_tiros.clear()
 	_btn_lobby = null
 	_end_panel.queue_free()
 	_end_panel = null

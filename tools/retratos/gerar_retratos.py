@@ -10,7 +10,7 @@ SKINS = {"carmesim": (.75,.1,.15), "artico": (.35,.65,.95), "jade": (.15,.62,.4)
 def salvar(im, nome): im.resize((256, 256), Image.LANCZOS).save(OUT + nome + ".webp", quality=90)
 g = Image.open(SRC + "/retrato_ghost.png").convert("RGB")
 salvar(g, "skin_ghost")
-for arq, nome in (("aya", "aya"), ("aurora", "aurora"), ("ben", "ben")):
+for arq, nome in (("aya", "aya"), ("aurora", "aurora"), ("benny", "benny")):
     if os.path.exists(f"{SRC}/retrato_{arq}.png"):
         salvar(Image.open(f"{SRC}/retrato_{arq}.png").convert("RGB"), nome)
 # máscara da jaqueta: contorno desenhado à mão em volta dela (coordenadas em 500 px)

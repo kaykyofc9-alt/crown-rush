@@ -1,7 +1,7 @@
 class_name DroneElevacao
 extends Node3D
-## Drone Crow Lift: segurado acima da cabeça, sobe o personagem 25 m a 10 m/s e, no topo,
-## abre o planador. Tem 100 de vida (tiros e explosões o acertam: esfera analítica na lista
+## Drone Crow Lift: o personagem pendura-se na alça com uma mão, sobe 25 m a 10 m/s já indo
+## para a frente (o analógico dirige) e, no topo, abre o planador. Tem 100 de vida (tiros e explosões o acertam: esfera analítica na lista
 ## de barreiras do EscudoEnergia). Destruído no meio da subida: o personagem cai e leva
 ## dano de queda normal. Recarga de 30 s. Não funciona com escudo ligado nem sob teto.
 const D := preload("res://scripts/data/escudo_dados.gd")
@@ -57,7 +57,7 @@ func usar() -> bool:
 	vida = D.DRONE_VIDA
 	usos += 1
 	_modelo.visible = true
-	_modelo.position = Vector3(0, 2.6, 0)
+	_modelo.transform = Transform3D(Basis(), Vector3(LADO, ALTO + 0.6, 0))
 	_modelo.scale = Vector3.ONE * 0.2
 	if not EscudoEnergia.barreiras.has(self):
 		EscudoEnergia.barreiras.append(self)
@@ -68,21 +68,30 @@ func usar() -> bool:
 ## o movimento (o Actor não roda o movimento normal nesse passo).
 func conduzir(delta: float) -> bool:
 	_t += delta
-	for h in _helices:
-		h.rotate_y(delta * 40.0)
+	for i in _helices.size():
+		_helices[i].rotate_y(delta * (38.0 if i % 2 == 0 else -38.0))
 	if not dono.alive:
 		_encerrar(false)
 		return false
 	if fase == Fase.ARMANDO:
-		_modelo.scale = Vector3.ONE * lerpf(0.2, 1.0, clampf(_t / D.DRONE_ATIVACAO, 0.0, 1.0))
-		_modelo.position.y = lerpf(2.6, 2.15, clampf(_t / D.DRONE_ATIVACAO, 0.0, 1.0))
+		_modelo.scale = Vector3.ONE * lerpf(0.2, 1.0, clampf(_t / D.DRONE_ATIVACAO * 1.6, 0.0, 1.0))
+		_modelo.position.y = ALTO + 0.6 * (1.0 - smoothstep(0.0, 1.0, _t / D.DRONE_ATIVACAO))
+		_segurar(clampf(_t / D.DRONE_ATIVACAO, 0.05, 1.0))
 		if _t >= D.DRONE_ATIVACAO:
 			fase = Fase.SUBINDO
 			_y_alvo = dono.global_position.y + D.DRONE_ALTURA
 		return false   # armando: o personagem ainda está no chão
-	# subindo: velocidade vertical fixa, um pouco de controle lateral
-	var dir := dono._wish_dir() * 3.0
-	dono.velocity = Vector3(dir.x, D.DRONE_VELOCIDADE, dir.z)
+	# subindo: vertical fixa; na horizontal vai para a frente e obedece ao analógico
+	var dir := dono._wish_dir()
+	var alvo := dir * D.DRONE_DIRIGIR if dir.length() > 0.1 else -dono.global_basis.z * D.DRONE_AVANCO
+	var hv := Vector3(dono.velocity.x, 0.0, dono.velocity.z).move_toward(alvo, D.DRONE_ACELERA * delta)
+	dono.velocity = Vector3(hv.x, D.DRONE_VELOCIDADE, hv.z)
+	# o drone inclina para onde vai, como um de verdade
+	var loc := dono.global_basis.inverse() * hv
+	var giro := Basis.from_euler(Vector3(clampf(loc.z * 0.03, -0.24, 0.24), 0.0, clampf(-loc.x * 0.03, -0.24, 0.24)))
+	_modelo.basis = _modelo.basis.orthonormalized().slerp(giro, 1.0 - exp(-delta * 7.0))
+	_modelo.position = Vector3(LADO, ALTO + sin(_t * 9.0) * 0.012, 0)
+	_segurar(1.0)
 	dono.move_and_slide()
 	var bateu := dono.is_on_ceiling()
 	if not bateu:
@@ -93,6 +102,16 @@ func conduzir(delta: float) -> bool:
 		_encerrar(true)
 	return true
 
+const LADO := 0.06     # o drone fica um pouco para o lado da mão direita
+const ALTO := 2.42     # altura do centro do drone acima dos pés
+const ALCA := Vector3(0, -0.42, 0)
+
+## Diz ao corpo onde está a alça (o visual olha para +Z; o Actor, para -Z).
+func _segurar(peso: float) -> void:
+	var g := _modelo.position + _modelo.basis.orthonormalized() * ALCA
+	dono.visual.drone = peso
+	dono.visual.drone_mao = Vector3(-g.x, g.y, -g.z)
+
 ## Fim da subida: no topo abre o planador; destruído/interrompido: cai.
 func _encerrar(planar: bool) -> void:
 	var subindo := fase == Fase.SUBINDO
@@ -100,6 +119,7 @@ func _encerrar(planar: bool) -> void:
 	recarga_ate = EscudoEnergia.agora() + D.DRONE_RECARGA
 	EscudoEnergia.barreiras.erase(self)
 	_modelo.visible = false
+	dono.visual.drone = 0.0
 	if not dono.alive or not subindo:
 		return
 	if planar and dono.global_position.y - dono.ground_height_below() > dono.movement.glider_min_height:
@@ -141,50 +161,15 @@ func absorver(dano: float, ponto: Vector3, atacante: Actor) -> float:
 		_encerrar(false)
 	return 0.0
 
+## Drone de carga (tools/itens/gerar_itens.gd): uma malha para o corpo e quatro hélices.
 func _montar() -> Node3D:
 	var raiz := Node3D.new()
-	var corpo := Color(0.12, 0.13, 0.17)
-	var amarelo := Color(1.0, 0.78, 0.15)
-	var mi := func(m: Mesh, cor: Color, pos: Vector3, brilho := 0.0) -> MeshInstance3D:
-		var x := Toon.mesh_instance(m, Toon.mat(cor, brilho, false), raiz)
-		x.position = pos
-		x.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		return x
-	var b := BoxMesh.new()
-	b.size = Vector3(0.42, 0.12, 0.42)
-	mi.call(b, corpo, Vector3.ZERO)
-	var topo := CylinderMesh.new()
-	topo.top_radius = 0.12
-	topo.bottom_radius = 0.18
-	topo.height = 0.08
-	mi.call(topo, amarelo, Vector3(0, 0.1, 0))
-	var olho := SphereMesh.new()
-	olho.radius = 0.06
-	olho.height = 0.12
-	mi.call(olho, Color(0.3, 0.85, 1.0), Vector3(0, -0.02, -0.22), 2.0)
-	# alça (o personagem segura por baixo)
-	var alca := CylinderMesh.new()
-	alca.top_radius = 0.025
-	alca.bottom_radius = 0.025
-	alca.height = 0.35
-	mi.call(alca, corpo, Vector3(0, -0.22, 0))
+	var mat := LootPickup.material_realista()
+	var corpo := Toon.mesh_instance(LootPickup.malha_pronta("drone"), mat, raiz)
+	corpo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for k in 4:
 		var ang := PI * 0.25 + PI * 0.5 * k
-		var dirv := Vector3(cos(ang), 0, sin(ang))
-		var braco := BoxMesh.new()
-		braco.size = Vector3(0.05, 0.04, 0.34)
-		var br: MeshInstance3D = mi.call(braco, corpo, dirv * 0.3)
-		br.rotation.y = -ang + PI * 0.5
-		var motor := CylinderMesh.new()
-		motor.top_radius = 0.05
-		motor.bottom_radius = 0.06
-		motor.height = 0.08
-		mi.call(motor, amarelo, dirv * 0.46 + Vector3(0, 0.03, 0))
-		var helice := Node3D.new()
-		helice.position = dirv * 0.46 + Vector3(0, 0.09, 0)
-		raiz.add_child(helice)
-		var pa := BoxMesh.new()
-		pa.size = Vector3(0.36, 0.012, 0.05)
-		Toon.mesh_instance(pa, Toon.mat(Color(0.85, 0.88, 0.95), 0.0, false), helice)
-		_helices.append(helice)
+		var h := Toon.mesh_instance(LootPickup.malha_pronta("helice"), mat, raiz, Vector3(cos(ang) * 0.47, 0.07, sin(ang) * 0.47))
+		h.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_helices.append(h)
 	return raiz

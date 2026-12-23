@@ -5,9 +5,15 @@ extends RefCounted
 
 const PASTA := "res://assets/ui/retratos/%s.webp"
 
+## Guarda as texturas usadas: quem desenha direto no canvas (HUD) não segura a referência, e a
+## textura liberada no meio do quadro saía como um círculo branco.
+static var _tex := {}
+
 static func textura(nome: String) -> Texture2D:
-	var c := PASTA % nome
-	return load(c) if ResourceLoader.exists(c) else null
+	if not _tex.has(nome):
+		var c := PASTA % nome
+		_tex[nome] = load(c) if ResourceLoader.exists(c) else null
+	return _tex[nome]
 
 ## Retrato do personagem com a skin dada ("skin_xxx"; vazio = a equipada).
 static func de(quem: String, skin := "") -> Texture2D:

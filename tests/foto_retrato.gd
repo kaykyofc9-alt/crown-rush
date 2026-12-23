@@ -18,7 +18,7 @@ func _ready() -> void:
 	cam.make_current()
 	cam.fov = 25.0
 	get_window().size = Vector2i(900, 900)
-	for quem: String in ["ghost", "feminina"]:
+	for quem: String in ["ghost", "feminina", "benny", "aurora"]:
 		var cv := CharacterVisual.new()
 		cv.lobby = true
 		add_child(cv)

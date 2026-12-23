@@ -48,6 +48,8 @@ const CLIPES := {
 	# pulo andando/correndo sem arma: passada longa para a frente, braços balançando
 	"pulo_frente": ["C:/Users/rkaka/Downloads/Running Jump.fbx", -1, false],
 	"pouso": ["Hard Landing.fbx", 0, false],
+	# queda de muito alto: toca o chão, rola para a frente e sai em pé
+	"rolar": ["mx6/Falling To Roll.fbx", 2, false],
 	"aplaudir": ["Clapping.fbx", 0, true],
 	"rir": ["Laughing.fbx", 0, true],
 	"provocar": ["Taunt.fbx", 0, true],

@@ -36,6 +36,10 @@ const LENTIDAO := [1.0, 0.8, 0.7, 0.75]
 const DRONE_ALTURA := 25.0
 const DRONE_VELOCIDADE := 10.0
 const DRONE_VIDA := 100.0
+# sobe levando o personagem para a frente; o analógico escolhe a direção desde o começo
+const DRONE_AVANCO := 4.5            # m/s sem mexer no analógico
+const DRONE_DIRIGIR := 8.0           # m/s com o analógico no máximo
+const DRONE_ACELERA := 14.0
 const DRONE_RECARGA := 30.0
 const DRONE_ATIVACAO := 0.35
 const DRONE_RAIO_ACERTO := 0.55

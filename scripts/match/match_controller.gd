@@ -645,6 +645,7 @@ func _make_actor(n: String, is_player: bool, color: Color) -> Actor:
 	a.died.connect(_on_actor_died)
 	a.visible = false
 	a.collision_layer = 0
+	a.team = actors.size()   # solo: cada um é o seu time (sem isto os avisos de som tratavam todos como aliados)
 	actors.append(a)
 	return a
 
@@ -670,7 +671,7 @@ func _build_ui() -> void:
 	player.parachute_opened.connect(func() -> void:
 		rig.shake = maxf(rig.shake, 0.7)
 		Settings.vibrar(35))
-	player.damaged.connect(func(_amt: float, _h: bool, att: Actor) -> void: hud.flash_damage(att))
+	player.damaged.connect(func(amt: float, h: bool, att: Actor) -> void: hud.flash_damage(att, amt, h))
 
 func _start_ship() -> void:
 	var a := _rng.randf() * TAU
@@ -810,26 +811,40 @@ func _sons_perto(delta: float) -> void:
 		return
 	_sons_t = 0.2
 	var pp := player.global_position
+	var passos := []   # [distância², inimigo]
 	for a in actors:
 		if a == player or not a.alive or a.team == player.team or a.state != Actor.State.GROUND:
 			continue
 		var d2 := a.global_position.distance_squared_to(pp)
 		if a.veiculo != null:
 			if a.veiculo.motorista == a and d2 < SOM_VEICULO_DIST * SOM_VEICULO_DIST and absf(a.veiculo.velocidade) > 1.0:
-				hud.marcar_som(a.veiculo.global_position, 2)
+				hud.marcar_som(a.veiculo.global_position, 2, a.get_instance_id())
 			continue
 		var hv := Vector2(a.velocity.x, a.velocity.z).length()
 		if hv < 1.2 or not a.is_on_floor() or a.stance == Actor.Stance.PRONE:
 			continue
 		var alcance := SOM_AGACHADO_DIST if a.stance == Actor.Stance.CROUCH else SOM_PASSO_DIST
 		if d2 < alcance * alcance:
-			hud.marcar_som(a.global_position, 0)
+			passos.append([d2, a])
+	# só os mais próximos, e um por direção: muita gente em volta não vira uma roda de pegadas
+	passos.sort_custom(func(x: Array, y: Array) -> bool: return x[0] < y[0])
+	var dirs: Array[float] = []
+	for par: Array in passos:
+		var quem: Actor = par[1]
+		var v := quem.global_position - pp
+		var ang := atan2(v.x, v.z)
+		if dirs.any(func(o: float) -> bool: return absf(angle_difference(o, ang)) < 0.6):
+			continue
+		dirs.append(ang)
+		hud.marcar_som(quem.global_position, 0, quem.get_instance_id())
+		if dirs.size() >= HUD.SOM_MAX[0]:
+			break
 
 func on_tiro_inimigo(a: Actor) -> void:
 	if player == null or not player.alive or a.team == player.team:
 		return
 	if a.global_position.distance_squared_to(player.global_position) < 110.0 * 110.0:
-		hud.marcar_som(a.global_position, 1)
+		hud.marcar_som(a.global_position, 1, a.get_instance_id())
 
 func spawn_sangue(pos: Vector3, dir: Vector3, forte: bool) -> void:
 	if Settings.efeitos and pos.distance_squared_to(rig.camera.global_position) < 70.0 * 70.0:

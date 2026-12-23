@@ -235,7 +235,7 @@ static func _malha(t: int) -> ArrayMesh:
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	match t:
 		D.Tipo.DOME:
-			_casca(st, Vector3(0, D.DOME_ALTURA, 0), D.DOME_RAIO, 0.0, PI, -PI, PI, 24, 14)
+			_casca(st, Vector3(0, D.DOME_ALTURA, 0), D.DOME_RAIO, 0.0, PI, -PI, PI, 36, 18, false)
 		D.Tipo.GUARD:
 			var m := deg_to_rad(D.GUARD_MEIO_ANGULO)
 			# calota virada para -Z: longitude em volta de -Z, latitude limitada
@@ -258,14 +258,15 @@ static func _malha(t: int) -> ArrayMesh:
 					var u1 := float(i + 1) / n * 3.0
 					var v0 := y0 / D.BASTION_ALTURA * 1.6
 					var v1 := y1 / D.BASTION_ALTURA * 1.6
-					_quad(st, q00, q10, q11, q01, Vector2(u0, v0), Vector2(u1, v0), Vector2(u1, v1), Vector2(u0, v1))
+					_quad(st, q00, q10, q11, q01, Vector2(u0, v0), Vector2(u1, v0), Vector2(u1, v1), Vector2(u0, v1),
+						[_beira(i, j, n, 6), _beira(i + 1, j, n, 6), _beira(i + 1, j + 1, n, 6), _beira(i, j + 1, n, 6)])
 	st.generate_normals()
 	var m := st.commit()
 	_malhas[t] = m
 	return m
 
 ## Pedaço de esfera: theta (0 = topo .. PI = base), phi em volta do eixo Y (0 = +X; -Z = PI/2... usa atan2).
-static func _casca(st: SurfaceTool, c: Vector3, r: float, th0: float, th1: float, ph0: float, ph1: float, nph: int, nth: int) -> void:
+static func _casca(st: SurfaceTool, c: Vector3, r: float, th0: float, th1: float, ph0: float, ph1: float, nph: int, nth: int, aberta := true) -> void:
 	for i in nph:
 		for j in nth:
 			var p: Callable = func(ii: int, jj: int) -> Vector3:
@@ -275,9 +276,15 @@ static func _casca(st: SurfaceTool, c: Vector3, r: float, th0: float, th1: float
 				return c + Vector3(sin(th) * sin(ph), cos(th), sin(th) * cos(ph)) * r
 			var uv: Callable = func(ii: int, jj: int) -> Vector2:
 				return Vector2(float(ii) / nph * (ph1 - ph0) / PI * 2.0, float(jj) / nth * (th1 - th0) / PI * 2.0)
-			_quad(st, p.call(i, j), p.call(i + 1, j), p.call(i + 1, j + 1), p.call(i, j + 1), uv.call(i, j), uv.call(i + 1, j), uv.call(i + 1, j + 1), uv.call(i, j + 1))
+			_quad(st, p.call(i, j), p.call(i + 1, j), p.call(i + 1, j + 1), p.call(i, j + 1), uv.call(i, j), uv.call(i + 1, j), uv.call(i + 1, j + 1), uv.call(i, j + 1),
+				[_beira(i, j, nph, nth), _beira(i + 1, j, nph, nth), _beira(i + 1, j + 1, nph, nth), _beira(i, j + 1, nph, nth)] if aberta else [0.0, 0.0, 0.0, 0.0])
 
-static func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, ua: Vector2, ub: Vector2, uc: Vector2, ud: Vector2) -> void:
-	for v in [[a, ua], [b, ub], [c, uc], [a, ua], [c, uc], [d, ud]]:
+## 1 na beirada de um escudo aberto, 0 por dentro (o shader acende a moldura).
+static func _beira(i: int, j: int, ni: int, nj: int) -> float:
+	return 1.0 if i == 0 or j == 0 or i == ni or j == nj else 0.0
+
+static func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, ua: Vector2, ub: Vector2, uc: Vector2, ud: Vector2, be: Array) -> void:
+	for v in [[a, ua, be[0]], [b, ub, be[1]], [c, uc, be[2]], [a, ua, be[0]], [c, uc, be[2]], [d, ud, be[3]]]:
 		st.set_uv(v[1])
+		st.set_color(Color(v[2], 0, 0))
 		st.add_vertex(v[0])

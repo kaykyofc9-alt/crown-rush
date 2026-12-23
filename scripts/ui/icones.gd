@@ -283,10 +283,15 @@ static func desenhar(ci: CanvasItem, nome: String, c: Vector2, r: float, cor: Co
 				ci.draw_line(c + Vector2(-r * 0.85, r * 0.75), c + Vector2(r * 0.85, r * 0.75), Color(az, 0.5), w)
 			else:
 				ci.draw_arc(c + Vector2(-r * 0.9, 0), r * 1.2, -0.55, 0.55, 12, az, w * 2.2)
-		"pocao":   # frasco azul
-			ci.draw_circle(c + Vector2(0, r * 0.2), r * 0.62, Color(0.3, 0.6, 1.0, 0.95))
-			ci.draw_rect(Rect2(c + Vector2(-r * 0.2, -r * 0.75), Vector2(r * 0.4, r * 0.4)), Color(0.75, 0.88, 1.0))
-			ci.draw_circle(c + Vector2(-r * 0.2, 0.0), r * 0.15, Color(1, 1, 1, 0.6))
+		"pocao":   # cápsula de escudo: vidro azul com tampas escuras e filetes de ouro
+			var az := Color(0.2, 0.72, 1.0)
+			var esc := Color(0.16, 0.21, 0.32)
+			ci.draw_rect(Rect2(c + Vector2(-r * 0.4, -r * 0.6), Vector2(r * 0.8, r * 1.2)), az)
+			ci.draw_rect(Rect2(c + Vector2(-r * 0.28, -r * 0.45), Vector2(r * 0.16, r * 0.9)), Color(1, 1, 1, 0.65))
+			for lado in [-1.0, 1.0]:
+				ci.draw_rect(Rect2(c + Vector2(-r * 0.5, lado * r * 0.65 - r * 0.2), Vector2(r, r * 0.4)), esc)
+				ci.draw_rect(Rect2(c + Vector2(-r * 0.5, lado * r * 0.62 - r * 0.05), Vector2(r, r * 0.1)), Color(1.0, 0.78, 0.25))
+			ci.draw_rect(Rect2(c + Vector2(-r * 0.17, -r * 1.0), Vector2(r * 0.34, r * 0.18)), Color(0.8, 0.83, 0.88))
 
 static func _semicirculo(c: Vector2, r: float, cima := true) -> PackedVector2Array:
 	var pts := PackedVector2Array()

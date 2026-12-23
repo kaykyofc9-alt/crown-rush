@@ -23,6 +23,8 @@ var _alma_halo: MeshInstance3D
 var _faiscas: Array[MeshInstance3D] = []
 var _faisca_vel: Array[Vector3] = []
 var _som: AudioStreamPlayer3D
+var _cauda: Array[MeshInstance3D] = []
+var _rastro: Array[Vector3] = []
 var _entrada := Vector3.ZERO
 var _saida := Vector3.ZERO
 var _cor := Color(0.55, 0.85, 1.0)
@@ -100,6 +102,14 @@ func _process(delta: float) -> void:
 	var tam := nasce * (1.0 - smoothstep(0.85, 1.0, puxa))
 	_alma.scale = Vector3.ONE * maxf(tam * (1.0 + sin(t * 11.0) * 0.08), 0.001)
 	_alma.visible = tam > 0.01
+	_rastro.push_front(_alma.global_position)
+	if _rastro.size() > 32:
+		_rastro.pop_back()
+	for i in _cauda.size():
+		var q := mini((i + 1) * 3, _rastro.size() - 1)
+		_cauda[i].visible = _alma.visible
+		_cauda[i].global_position = _rastro[q] + Vector3(0, -0.05 * (i + 1), 0)
+		_cauda[i].scale = Vector3.ONE * maxf(tam * (0.62 - i * 0.1), 0.001)
 	_alma_halo.rotation.z = t * 2.0
 	# --- feixe: liga quando o drone chega, segue o drone, apaga quando a alma entra
 	var luz := smoothstep(1.2, 1.5, t) * (1.0 - smoothstep(3.0, 3.35, t))
@@ -110,8 +120,7 @@ func _process(delta: float) -> void:
 		_feixe.global_position = Vector3(topo.x, topo.y - alt * 0.5, topo.z)
 		_feixe.scale = Vector3(1.0 + sin(t * 20.0) * 0.04, alt, 1.0 + sin(t * 20.0) * 0.04)
 		_feixe.basis = Basis(Vector3.UP, t * 1.5).scaled(_feixe.scale)
-		var fm := _feixe.material_override as StandardMaterial3D
-		fm.albedo_color = Color(_cor.r, _cor.g, _cor.b, 0.22 * luz)
+		(_feixe.material_override as ShaderMaterial).set_shader_parameter("forca", luz)
 	# --- corpo: com o feixe, encolhe e se desfaz em faíscas --------------------
 	if _corpo_morto and is_instance_valid(_corpo_morto) and not _sumiu:
 		var s := clampf((t - 2.2) / 0.8, 0.0, 1.0)
@@ -194,46 +203,6 @@ static func _malha(nome: String) -> Mesh:
 		return _malhas[nome]
 	var m: Mesh
 	match nome:
-		"casco":
-			var s := SphereMesh.new()
-			s.radius = 0.24
-			s.height = 0.3
-			s.radial_segments = 14
-			s.rings = 7
-			m = s
-		"cupula":
-			var s := SphereMesh.new()
-			s.radius = 0.15
-			s.height = 0.15
-			s.is_hemisphere = true
-			s.radial_segments = 12
-			s.rings = 4
-			m = s
-		"braco":
-			var b := BoxMesh.new()
-			b.size = Vector3(0.36, 0.035, 0.05)
-			m = b
-		"motor":
-			var c := CylinderMesh.new()
-			c.top_radius = 0.045
-			c.bottom_radius = 0.05
-			c.height = 0.07
-			c.radial_segments = 8
-			m = c
-		"rotor":
-			var c := CylinderMesh.new()
-			c.top_radius = 0.15
-			c.bottom_radius = 0.15
-			c.height = 0.006
-			c.radial_segments = 14
-			m = c
-		"anel":
-			var tr := TorusMesh.new()
-			tr.inner_radius = 0.145
-			tr.outer_radius = 0.165
-			tr.rings = 14
-			tr.ring_segments = 4
-			m = tr
 		"olho":
 			var s := SphereMesh.new()
 			s.radius = 0.06
@@ -241,10 +210,6 @@ static func _malha(nome: String) -> Mesh:
 			s.radial_segments = 10
 			s.rings = 5
 			m = s
-		"garra":
-			var b := BoxMesh.new()
-			b.size = Vector3(0.025, 0.13, 0.025)
-			m = b
 		"feixe":
 			var c := CylinderMesh.new()
 			c.top_radius = 0.12
@@ -254,13 +219,6 @@ static func _malha(nome: String) -> Mesh:
 			c.cap_top = false
 			c.cap_bottom = false
 			m = c
-		"orbe":
-			var s := SphereMesh.new()
-			s.radius = 0.13
-			s.height = 0.26
-			s.radial_segments = 12
-			s.rings = 6
-			m = s
 		"halo":
 			var q := QuadMesh.new()
 			q.size = Vector2(0.75, 0.75)
@@ -275,41 +233,38 @@ static func _malha(nome: String) -> Mesh:
 func _montar() -> void:
 	_drone = Node3D.new()
 	add_child(_drone)
-	var casco := _mat("casco", Color(0.93, 0.94, 0.97), false)
-	var escuro := _mat("escuro", Color(0.16, 0.17, 0.22), false)
-	var dourado := _mat("dourado", Color(1.0, 0.78, 0.25), false)
-	# corpo arredondado branco com faixa dourada e cúpula escura em cima
-	_mi(_drone, _malha("casco"), casco, Vector3.ZERO)
-	var faixa := _mi(_drone, _malha("anel"), dourado, Vector3(0, -0.01, 0))
-	faixa.scale = Vector3(1.48, 1.0, 1.48)
-	_mi(_drone, _malha("cupula"), escuro, Vector3(0, 0.1, 0))
-	# 4 braços em X com motores e hélices (discos translúcidos girando)
+	# casco perolado com filetes de ouro e relicário embaixo: uma malha só + quatro hélices
+	var mr := LootPickup.material_realista()
+	_mi(_drone, LootPickup.malha_pronta("drone_alma"), mr, Vector3.ZERO)
 	for i in 4:
 		var a := PI * 0.25 + i * PI * 0.5
-		var d := Vector3(cos(a), 0, sin(a))
-		var braco := _mi(_drone, _malha("braco"), escuro, d * 0.3 + Vector3(0, 0.03, 0))
-		braco.rotation.y = -a
-		_mi(_drone, _malha("motor"), escuro, d * 0.47 + Vector3(0, 0.06, 0))
-		var rotor := _mi(_drone, _malha("rotor"), _mat("helice", Color(0.85, 0.9, 1.0, 0.28), true, true), d * 0.47 + Vector3(0, 0.1, 0))
-		_rotores.append(rotor)
-		_mi(_drone, _malha("anel"), dourado, d * 0.47 + Vector3(0, 0.1, 0))
-	# olho/lente embaixo (pisca) e duas garrinhas
-	_olho = _mi(_drone, _malha("olho"), _mat("olho_%d" % get_instance_id(), _cor, true, true), Vector3(0, -0.14, 0))
+		_rotores.append(_mi(_drone, LootPickup.malha_pronta("helice_alma"), mr, Vector3(cos(a) * 0.44, 0.024, sin(a) * 0.44)))
+	# coração do relicário: acende com a cor da alma
+	_olho = _mi(_drone, _malha("olho"), _mat("olho_%d" % get_instance_id(), _cor, true, true), Vector3(0, -0.15, 0))
 	(_olho.material_override as StandardMaterial3D).blend_mode = BaseMaterial3D.BLEND_MODE_MIX
-	for s in [-1.0, 1.0]:
-		_mi(_drone, _malha("garra"), escuro, Vector3(0.09 * s, -0.17, 0), Vector3(0, 0, 0.35 * s))
 	# feixe de luz (cone translúcido aditivo)
-	_feixe = _mi(self, _malha("feixe"), _mat("feixe", Color(_cor.r, _cor.g, _cor.b, 0.0), true, true), Vector3.ZERO)
+	_feixe = _mi(self, _malha("feixe"), _mat_feixe(), Vector3.ZERO)
 	_feixe.visible = false
 	# alma: núcleo brilhante + halo em billboard
 	_alma = Node3D.new()
 	add_child(_alma)
-	_alma_nucleo = _mi(_alma, _malha("orbe"), _mat("nucleo", Color(1, 1, 1, 0.95), true, true), Vector3.ZERO)
+	var nm := _mat("nucleo", Color(1, 1, 1, 1), true, true)
+	nm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	nm.billboard_keep_scale = true
+	nm.albedo_texture = _textura_brilho()
+	_alma_nucleo = _mi(_alma, _malha("halo"), nm, Vector3.ZERO)
+	_alma_nucleo.scale = Vector3.ONE * 0.55
 	var hm := _mat("halo", Color(_cor.r, _cor.g, _cor.b, 0.55), true, true)
 	hm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	hm.billboard_keep_scale = true
 	hm.albedo_texture = _textura_brilho()
 	_alma_halo = _mi(_alma, _malha("halo"), hm, Vector3.ZERO)
 	_alma.visible = false
+	# véu da alma: brilhos menores que a seguem com atraso, como uma cauda
+	for i in 5:
+		var v := _mi(self, _malha("halo"), hm, Vector3.ZERO)
+		v.visible = false
+		_cauda.append(v)
 	# faíscas do corpo se desfazendo
 	var fmat := _mat("faisca", Color(_cor.r, _cor.g, _cor.b, 0.9), true, true)
 	fmat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
@@ -320,6 +275,12 @@ func _montar() -> void:
 		_faiscas.append(f)
 		var a := randf() * TAU
 		_faisca_vel.append(Vector3(cos(a), randf_range(0.6, 1.4), sin(a)) * randf_range(0.3, 0.8))
+
+func _mat_feixe() -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = preload("res://shaders/feixe_alma.gdshader")
+	m.set_shader_parameter("cor", _cor)
+	return m
 
 static var _tex_brilho: Texture2D
 ## Mancha radial suave (gerada uma vez) para o halo e as faíscas.
