@@ -3,7 +3,7 @@ extends Node3D
 ## As cenas partilham malhas e formas, mas cada instância tem seus próprios marcadores.
 const Plantas := preload("res://scripts/buildings/pilotos.gd")
 const Urbanas := preload("res://scripts/buildings/urbanas.gd")
-@export_enum("biblioteca","escola","castelo","hospital","hotel","delegacia","bombeiros","prefeitura","residencial","residencial_grande","arranha_ceu","casa_sunset") var tipo := "biblioteca"
+@export_enum("biblioteca","escola","castelo","hospital","hotel","delegacia","bombeiros","prefeitura","residencial","residencial_grande","arranha_ceu","casa_sunset","torre_neo","casa_tropical","chale_gelo","casa_adobe","galpao_ferro","loja_crow","terminal_aero","lab_omega","vestiario_arena") var tipo := "biblioteca"
 static var _cache := {}
 var dados: Dictionary
 var loot: Array[Vector3] = []

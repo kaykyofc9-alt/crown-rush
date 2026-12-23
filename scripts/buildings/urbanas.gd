@@ -12,6 +12,17 @@ const PLANTAS := {
 	"arranha_ceu":[22,4,9,"80cddd","1f355b","28669e"],
 	# casa piloto de Sunset Hills (expansão): sobrado de 2 andares, tons de pôr do sol
 	"casa_sunset":[16,2,2,"ffe2bd","8a3f2c","f07c3e"],
+	# expansão (bairros e POIs grandes). 7º campo = planta-base: o interior, a fachada e as
+	# rotas seguem a da base; muda a largura, a altura e a paleta.
+	"torre_neo":[22,4,8,"bdefff","1b2140","8a4dff","arranha_ceu"],
+	"casa_tropical":[16,2,2,"fff2a6","2f6b3a","ff6f5e","casa_sunset"],
+	"chale_gelo":[16,2,2,"eef6ff","5a4438","4f8fd6","casa_sunset"],
+	"casa_adobe":[16,1,1,"eab07a","7a4a2a","2f8f86","casa_sunset"],
+	"galpao_ferro":[24,2,3,"c3c7cc","3a3f47","e58a1f","bombeiros"],
+	"loja_crow":[24,2,2,"fff4ea","2a2340","e83f6f","prefeitura"],
+	"terminal_aero":[24,2,2,"eef4fa","24364f","2e86de","prefeitura"],
+	"lab_omega":[24,3,3,"d9dee8","1c1530","9b4dff","hospital"],
+	"vestiario_arena":[24,2,2,"f6f6f6","26203a","f5c400","delegacia"],
 }
 const DISTANTE := "Panorama"
 const TROCA := 210.0
@@ -22,8 +33,8 @@ var eixo: float
 var altura: float
 
 func gerar(tipo: String) -> Dictionary:
-	uso = tipo
-	var planta: Array = PLANTAS[uso]
+	var planta: Array = PLANTAS[tipo]
+	uso = planta[6] if planta.size() > 6 else tipo
 	largura = planta[0]
 	eixo = largura/2-3.1
 	altura = planta[2]*H

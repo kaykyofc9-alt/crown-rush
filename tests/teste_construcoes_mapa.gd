@@ -6,6 +6,8 @@ var mapa: YamatoMap
 var falhas := 0
 var casos := []
 var vias: Array
+var _ja_isolado := {}
+var _prox_bot := 0
 
 func _ok(condicao: bool, msg: String) -> void:
 	if not condicao:
@@ -35,14 +37,54 @@ func _ready() -> void:
 	for c in mapa._content.construcoes.locais:
 		tipos[c.tipo] = true
 		_validar(c)
-	# Validar os spawns antes de isolar as coletas em quarteirões vizinhos.
-	for c in mapa._content.construcoes.locais:
-		_preparar_bot(c, partida.brains[casos.size()])
 	for nome in ["biblioteca","escola","castelo","hospital","hotel","delegacia","bombeiros","prefeitura","residencial","residencial_grande","arranha_ceu"]:
 		_ok(tipos.has(nome), "ausente "+nome)
-	await _percorrer(false)
-	partida.zone.radius = 50.0
-	await _percorrer(true)
+	# Percursos em rodadas de construções a mais de 130 m umas das outras: o isolamento
+	# (90 m) e a escolha do bot não se misturam entre vizinhas de um mesmo complexo, e os
+	# bots são reaproveitados de uma rodada para a outra.
+	var restantes: Array = mapa._content.construcoes.locais.duplicate()
+	# depuração: -- --tipo=escola testa só um tipo
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--tipo="):
+			restantes = restantes.filter(func(c): return c.tipo == arg.substr(7))
+	var rodada_n := 0
+	while not restantes.is_empty():
+		var rodada: Array = []
+		for c in restantes:
+			if rodada.size() >= partida.brains.size():
+				break
+			var longe := true
+			for outro in rodada:
+				if outro.global_position.distance_to(c.global_position) < 130.0:
+					longe = false
+					break
+			if longe:
+				rodada.append(c)
+		for c in rodada:
+			restantes.erase(c)
+		for caso in casos:
+			caso.brain.actor.state = Actor.State.IN_SHIP
+			caso.brain.actor.visible = false
+			caso.brain.actor.collision_layer = 0
+			caso.brain._think = 0
+		casos.clear()
+		partida.zone.radius = 3000
+		rodada_n += 1
+		print("RODADA %d: %d construções" % [rodada_n, rodada.size()])
+		for c in rodada:
+			# bots novos primeiro; um reaproveitado volta sem mochila e sem rota antiga
+			var brain: BotBrain = partida.brains[_prox_bot % partida.brains.size()]
+			_prox_bot += 1
+			if _prox_bot > partida.brains.size():
+				brain.actor.reiniciar_para_balao(brain.actor.inventory.melee.data)
+				brain.target_pickup = null
+				brain._rota = PackedVector3Array()
+				brain._destino = Vector3.INF
+				brain.mode = BotBrain.Mode.LOOT
+			_preparar_bot(c, brain)
+		await _percorrer(false)
+		partida.zone.radius = 50.0
+		await _percorrer(true)
 	if "--todos" in OS.get_cmdline_user_args():
 		await _todos_os_pontos()
 	print("CONSTRUCOES_MAPA_FIM falhas=%d" % falhas)
@@ -140,8 +182,15 @@ func _preparar_bot(c: Node3D, brain: BotBrain) -> void:
 	bot.visible = true
 	var alvo: LootPickup
 	var segundo: Vector3 = c.dados.andares[1]
+	var pular := 0
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--ponto="):
+			pular = int(arg.substr(8))
 	for ponto: Vector3 in c.loot:
 		if not is_equal_approx(ponto.y, segundo.y):
+			continue
+		if pular > 0:
+			pular -= 1
 			continue
 		var itens := partida.pickups_near(c.to_global(ponto),0.06)
 		if not itens.is_empty():
@@ -155,6 +204,14 @@ func _preparar_bot(c: Node3D, brain: BotBrain) -> void:
 				if partida.abrir_bau_perto(bot):
 					alvo = partida._all_pickups[-3]
 					break
+	# Já recolhido no isolamento de uma vizinha (rodada anterior): repor um item no ponto
+	# real do 2º andar. O sorteio de cada ponto já foi conferido em _validar.
+	if alvo == null and _ja_isolado.has(c):
+		for ponto: Vector3 in c.loot:
+			if is_equal_approx(ponto.y, segundo.y) and partida.bau_perto(c.to_global(ponto), 0.06) == null:
+				partida._spawn_item(LootPickup.Kind.BANDAGE, 1, c.to_global(ponto))
+				alvo = partida._all_pickups[-1]
+				break
 	_ok(alvo != null, c.tipo+" sem loot no segundo andar")
 	if alvo == null:
 		return
@@ -162,6 +219,9 @@ func _preparar_bot(c: Node3D, brain: BotBrain) -> void:
 	for item in partida._all_pickups:
 		if is_instance_valid(item) and item != alvo and item.global_position.distance_to(c.global_position) < 90.0:
 			partida.take_pickup(item, null)
+	for outro in mapa._content.construcoes.locais:
+		if outro.global_position.distance_to(c.global_position) < 90.0:
+			_ja_isolado[outro] = true
 	_posicionar(c, brain, alvo, Vector3(0,0.08,16 if c.tipo == "castelo" else 9.5))
 
 func _posicionar(c: Node3D, brain: BotBrain, alvo: LootPickup, inicio: Vector3) -> void:

@@ -71,3 +71,53 @@ comércio pequeno (mesmo kit) → só então POIs grandes, um por vez, com medid
   embasamento); 0 falhas.
 - Foto aérea conferida (2 andares, terraço com pergolado, sacadas, pórtico).
 - Não medido: FPS no celular com a casa (APK não gerado nesta rodada).
+
+
+## 4. Construções grandes (bairros e POIs) — dez/2026
+
+Pedido: colocar os bairros e POIs grandes onde não há casas nem construções, podendo tirar
+árvores. Feito por ferramenta, sem regerar o mapa (ponto de restauração: tag
+`antes-construcoes-grandes`; sequência completa em `tools/yamato/aplicar_expansao.sh`).
+
+- `tools/yamato/lotes_expansao.gd`: grade de ocupação de 4 m (pisos e paredes das malhas de
+  construção, estradas, água, POIs + 25 m, Bairro Central, lotes existentes). Árvores não
+  contam. Cada lugar procura o lote de menor corte/aterro no bioma certo, perto de estrada.
+- `tools/yamato/construir_expansao.gd`: aplaina o lote (rampa de 16 m que não toca estrada
+  nem água), tira as árvores do lote, põe os prédios exploráveis (registros em `locais`,
+  kit urbano com interior, escadas, loot e rotas dos bots) e monta os marcos nos ladrilhos.
+- 9 tipos novos no kit (`urbanas.gd` PLANTAS, 7º campo = planta-base do interior):
+  torre_neo, casa_tropical, chale_gelo, casa_adobe, galpao_ferro, loja_crow, terminal_aero,
+  lab_omega, vestiario_arena. Custo de geração no carregamento: ~0,9 s no PC de teste.
+
+| Lugar | Centro | Prédios exploráveis | Marcos |
+|---|---|---|---|
+| Crow Airport | (−637, 481) | 2 terminais | pista 300 × 30 m com faixas, pátio, hangar com avião, torre de controle |
+| Crow Arena | (710, −427) | vestiário | campo, arquibancada em anel com 2 entradas, 4 torres de luz |
+| Fazenda Esmeralda | (−447, 444) | casa da fazenda | celeiro com mezanino, 2 silos, plantação cercada, trator, fardos |
+| Iron Industries | (−252, −476) | 2 galpões | fundição com telhado dente de serra, 3 silos, 2 chaminés, contêineres |
+| Crow Shopping | (487, −457) | 3 alas de loja | galeria coberta com néon, estacionamento com vagas e carros, totem |
+| Porto Dourado | (412, −23) | 2 armazéns | pilhas de contêineres, pórtico dourado, cabeços, farolete (margem do rio) |
+| Rush Park | (−610, −286) | bilheteria | roda-gigante, carrossel, montanha-russa em anel, barracas |
+| Academia Central | (410, 568) | escola + alojamento | quadra com traves e arquibancada, mastro |
+| Complexo Ômega | (−805, −213) | 2 laboratórios | cúpula do reator, 2 antenas, heliponto, cerca com portão |
+| Neo Crow City | (−346, −229) | 2 torres neo + arranha-céu + residencial | praça com fonte e totens de néon |
+| Sunset Hills | (−555, −131) | 6 casas + sobrado | rua interna, cercas, postes |
+| Vila Tropical | (−767, −392) | 5 casas | passarelas de madeira, mirante, palmeiras |
+| Frost Village | (−64, −426) | 4 chalés | fogueira, lenha, trenó, pinheiros nevados |
+| Dust Town | (248, 909) | 3 casas de adobe + saloon | caixa-d'água, carroça |
+
+Totais: 40 prédios exploráveis, 44 pontos de loot externo, 15 mil triângulos de marcos em 34
+ladrilhos, 969 árvores tiradas dos lotes. O bioma místico só existe em volta da Vila Lúmen
+(ocupada), por isso o Complexo Ômega ficou numa floresta.
+
+Limitações: os marcos (fundição, hangar, celeiro, arquibancada) são sólidos por fora; o
+interior explorável é o dos prédios do kit. Não há estradas novas até os lotes (o acesso é
+pelo terreno). Os nomes novos não aparecem no mapa/minimapa como POI.
+
+## 5. Ruas revisadas — dez/2026
+
+`tools/yamato/refazer_ruas.gd` + `auditar_ruas.gd` (sequência em `aplicar_correcao_ruas.sh`).
+Auditoria antes → depois: estrada no ar 153 grupos / 25 681 m² → 5 / 43 m² (bordas de
+junção); rua passando por muro 16 → 4 (restos milimétricos); rua sobre piso de cidade
+3632 m² → 166 m² (encostos de 5 cm). Pontes emendadas na altura do tabuleiro; nas junções a
+pista secundária passa por baixo da principal (sem faixas por cima).
