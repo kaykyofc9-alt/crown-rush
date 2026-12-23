@@ -121,3 +121,9 @@ Auditoria antes → depois: estrada no ar 153 grupos / 25 681 m² → 5 / 43 m²
 junção); rua passando por muro 16 → 4 (restos milimétricos); rua sobre piso de cidade
 3632 m² → 166 m² (encostos de 5 cm). Pontes emendadas na altura do tabuleiro; nas junções a
 pista secundária passa por baixo da principal (sem faixas por cima).
+
+Testes (dez/2026): CHECK_OK; MECANICAS_FIM falhas=0; SMOKE_OK min_fps=37 no PC (antes 43;
+pico de física no pouso, 54–60 FPS depois); teste_construcoes_mapa com 52 prédios em 7
+rodadas: 1 falha, a da escola com `--ponto=1`. Essa falha já existia: repete na escola
+original. Saindo do 2º andar por esse ponto, o bot escala a parede da sala até a laje do
+telhado (y 7,2) e fica preso.
