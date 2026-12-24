@@ -1,22 +1,23 @@
-# Pilotos: armas V2 e ciclo de dia e noite
+# Armas V2 e ciclo de dia e noite
 
-Os dois estão **desligados por padrão**, à espera da aprovação do dono do jogo.
+**Aprovados pelo dono do jogo e ligados por padrão** desde 24/12/2026.
 Ligar/desligar: `project.godot`, seção `[crown_rush]`.
 
 | Chave | Original | Novo | Teste rápido |
 |---|---|---|---|
-| `armas_versao` | `1` | `2` | `-- --armas=2` |
-| `ciclo_dia_noite` | `false` | `true` | `-- --ciclo=1 --hora=17` |
+| `armas_versao` | `1` | `2` | `-- --armas=1` ou `2` |
+| `ciclo_dia_noite` | `false` | `true` | `-- --ciclo=0` ou `1`, `--hora=17` |
 
 ## Voltar ao original
 1. Basta pôr `armas_versao=1` e `ciclo_dia_noite=false`: nada do sistema novo é carregado.
+   Os ícones originais estão em `tools/armas/v1/icones/`: copiar para `assets/ui/armas/`.
 2. Para apagar de vez o código novo: tags do Git `armas-v1` e `luz-original` (mesmo commit, 71d900b),
    por exemplo `git checkout armas-v1 -- scripts/actors/weapon_models.gd`.
 3. Cópia avulsa do código das armas originais: `tools/armas/v1/` (não vai no APK).
 
 ## Armas V2
 - Só o visual muda. Dano, cadência, recuo, dispersão, pente, recarga, boca do cano, pontos das mãos
-  e ícones são os mesmos. A picareta continua a original.
+  são os mesmos. Ícones refeitos com `tools/armas/gerar_icones.tscn`. A picareta continua a original.
 - Fonte: `tools/armas/modelar.py` (Blender, sem janela) → `tools/armas/fonte/*.glb` →
   `tools/armas/importar.gd` e `importar_texturas.py` → `assets/armas_v2/`.
 
@@ -62,3 +63,13 @@ Refazer: `tests/bench_armas.tscn` e `tests/bench_render.tscn -- --livre`. **Nenh
 
 A memória de vídeo não pôde ser medida neste PC (o contador não mudou); o cálculo pelo tamanho das
 texturas dá cerca de 10 MB para as 5 armas. O gerente do ciclo custa 0,0034 ms de CPU por quadro a 60 FPS.
+
+### Engasgos de 1 em 1 segundo (corrigido em 24/12/2026)
+Não eram do ciclo nem das armas: o registro contra crash (`diagnostico.gd`) imprimia no log e relia o
+arquivo a cada segundo, ~28 ms de uma vez no PC. Agora a linha periódica só vai para `diag_atual.txt` (0,2 ms).
+Carro por 12 s, quadros acima de 33 ms: antes 0 a 11 por rodada (nos dois modos), depois 0 em 3 rodadas.
+Refazer: `tests/diag_custo.tscn` e `tests/bench_carro.tscn`. Quanto isso pesava no celular não foi medido.
+
+### Uso à noite
+`tests/foto_noite_usos.tscn` fotografa ao meio-dia e à meia-noite 8 interiores, carro, drone e planador.
+Os interiores ficam com 75% a 79% da claridade do dia.

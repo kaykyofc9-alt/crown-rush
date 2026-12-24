@@ -65,9 +65,9 @@ environment/defaults/default_clear_color=Color(0.5, 0.82, 1, 1)
 [crown_rush]
 
 ; 1 = armas originais, 2 = armas V2 (aguardando aprovação)
-armas_versao=1
+armas_versao=2
 ; ciclo de dia e noite (aguardando aprovação)
-ciclo_dia_noite=false
+ciclo_dia_noite=true
 
 [shader_globals]
 

@@ -57,6 +57,12 @@ func _ready() -> void:
 	m.set("aquecendo", false)
 	m.espera_restante = 99999.0
 	var p := m.player
+	if m.sala == null:       # com --sem-espera: partida de verdade, sai do balão pelo caminho normal
+		m.eject(p)
+		var xz: Vector2 = preload("res://scripts/yamato/yamato_layout.gd").poi_position("kyoto") + Vector2(-420, 60)
+		p.global_position = Vector3(xz.x, m.island.height_at(xz.x, xz.y) + 0.3, xz.y)
+		p.velocity = Vector3.ZERO
+		p.reset_physics_interpolation()
 	p.state = Actor.State.GROUND
 	p.visible = true
 	p.collision_layer = Actor.LAYER_ACTORS

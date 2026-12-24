@@ -85,6 +85,7 @@ func setup(env: Environment, luz: DirectionalLight3D, mapa: Node, relogio: Calla
 	_env.background_color = Color.BLACK
 	# o Sky não pode enxergar o sol: cada passo do sol refaria a radiância (custava 1 a 3 ms de GPU)
 	_luz.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
+	_luz.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF   # gira fora do passo de física
 	_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	_env.fog_aerial_perspective = 0.0               # a cor da neblina já segue o horizonte

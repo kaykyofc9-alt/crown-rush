@@ -83,13 +83,16 @@ static func _proc_kb(arquivo: String, chave: String) -> int:
 			return int(l.substr(chave.length()).strip_edges().split(" ")[0])
 	return 0
 
-func marca(t: String) -> void:
+## "eco" = também no log do motor. A linha de cada segundo vai sem eco: só o print custava ~12 ms no
+## PC (e a releitura do log mais um tanto): o jogo engasgava ~28 ms a cada segundo.
+func marca(t: String, eco := true) -> void:
 	if _arq == null:
 		return
 	var linha := "%7.1f %s" % [Time.get_ticks_msec() / 1000.0, t]
 	_arq.store_line(linha)
 	_arq.flush()
-	print("[diag]" + linha)   # aparece no log do motor junto dos erros (para saber quando foi)
+	if eco:
+		print("[diag]" + linha)   # aparece no log do motor junto dos erros (para saber quando foi)
 
 ## Últimas linhas do registro desta sessão (para copiar pelas Configurações).
 func texto_atual(linhas := 60) -> String:
@@ -106,14 +109,15 @@ func _process(delta: float) -> void:
 	if _t < 1.0:
 		return
 	_t = 0.0
-	var erros := _erros_novos()
+	# os erros do motor só são contados fora da partida; o log inteiro entra no relatório de crash
+	var erros := _erros_novos() if fase == "menu" else 0
 	# memória real do processo (VmRSS) e o que o sistema ainda tem livre (MemAvailable)
 	marca("%s fps=%d mem=%dMB livre=%dMB vram=%dMB draw=%d prim=%dk nos=%d" % [fase, Engine.get_frames_per_second(),
 		_proc_kb("/proc/self/status", "VmRSS:") / 1024, _proc_kb("/proc/meminfo", "MemAvailable:") / 1024,
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576,
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME) / 1000,
-		get_tree().get_node_count()] + _camera_txt() + (" ERROS_MOTOR+%d" % erros if erros > 0 else ""))
+		get_tree().get_node_count()] + _camera_txt() + (" ERROS_MOTOR+%d" % erros if erros > 0 else ""), false)
 
 ## Estado da câmera de jogo: estado, distância real até o alvo, lateral, FOV e tela.
 func _camera_txt() -> String:
