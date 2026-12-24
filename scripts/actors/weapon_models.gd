@@ -17,7 +17,71 @@ const MADEIRA := Color(0.38, 0.24, 0.13)
 const COURO := Color(0.16, 0.11, 0.08)
 const ACO := Color(0.62, 0.64, 0.66)
 
+# ------------------------------------------------------------------ versões V1 e V2
+## 1 = armas originais (feitas por código, abaixo); 2 = armas V2 (assets/armas_v2, modeladas no
+## Blender: tools/armas). Só a versão escolhida é carregada. Vem do projeto
+## (crown_rush/armas_versao) e pode ser trocada para teste com "-- --armas=2".
+## A picareta e qualquer arma sem V2 continuam com o modelo original.
+static var versao := _versao_inicial()
+
+static func _versao_inicial() -> int:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--armas="):
+			return int(a.get_slice("=", 1))
+	return int(ProjectSettings.get_setting("crown_rush/armas_versao", 1))
+
+const PASTA_V2 := "res://assets/armas_v2/"
+## Boca do cano: a mesma da V1 (o tiro sai daqui, então não pode mudar com o visual).
+const BOCA := {"faisca_ar": Vector3(0, 0.04, 0.68), "vespa_smg": Vector3(0, 0.04, 0.42), "trovao": Vector3(0, 0.05, 0.71),
+	"agulha": Vector3(0, 0.04, 1.06), "rojao": Vector3(0, 0.045, 0.21)}
+static var _v2 := {}        # id -> {mesh, mat}
+
+static func tem_v2(id: String) -> bool:
+	return versao == 2 and BOCA.has(id) and ResourceLoader.exists(PASTA_V2 + id + ".res")
+
+## Carrega antes da partida, para não engasgar ao pegar a arma pela primeira vez.
+static func preparar(armas: Array) -> void:
+	for d: WeaponData in armas:
+		if tem_v2(d.id):
+			_dados_v2(d.id)
+
+static func _dados_v2(id: String) -> Dictionary:
+	if not _v2.has(id):
+		var m := ORMMaterial3D.new()
+		m.albedo_texture = load(PASTA_V2 + id + "_albedo.png")
+		m.orm_texture = load(PASTA_V2 + id + "_orm.png")
+		m.metallic = 1.0
+		m.roughness = 1.0
+		m.ao_enabled = true
+		m.ao_light_affect = 0.35
+		if Settings.quality > 0:   # no gráfico Baixo o relevo sai (menos uma textura por pixel)
+			m.normal_enabled = true
+			m.normal_texture = load(PASTA_V2 + id + "_normal.png")
+		var b := StandardMaterial3D.new()   # filetes de energia: cor viva, sem estourar no branco
+		var cor: Color = load("res://resources/weapons/%s.tres" % id).color
+		b.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		b.albedo_color = cor.lightened(0.18)
+		_v2[id] = {"brilho": b, "mesh": load(PASTA_V2 + id + ".res"), "mat": m}
+	return _v2[id]
+
+static func _build_v2(data: WeaponData) -> Node3D:
+	var d := _dados_v2(data.id)
+	var n := Node3D.new()
+	var mi := MeshInstance3D.new()
+	mi.mesh = d.mesh
+	mi.set_surface_override_material(0, d.mat)
+	if mi.mesh.get_surface_count() > 1:
+		mi.set_surface_override_material(1, d.brilho)
+	n.add_child(mi)
+	var mz := Marker3D.new()
+	mz.name = "Muzzle"
+	mz.position = BOCA[data.id]
+	n.add_child(mz)
+	return n
+
 static func build(data: WeaponData) -> Node3D:
+	if tem_v2(data.id):
+		return _build_v2(data)
 	if not _cache.has(data.id):
 		_cache[data.id] = _montar(data)
 	var c: Dictionary = _cache[data.id]

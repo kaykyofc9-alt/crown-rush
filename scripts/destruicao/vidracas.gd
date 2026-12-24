@@ -11,6 +11,15 @@ const ESPESSURA := 0.06
 static var _formas := {}     # tamanho -> BoxShape3D compartilhada
 static var _mat: Material
 static var _quad: QuadMesh
+static var _mat_troca: Material     # ciclo de dia e noite: vidro que acende (null = original)
+
+## Troca o material de todas as vidraças, as já montadas e as próximas. null volta ao original.
+static func trocar_material(m: Material) -> void:
+	_mat_troca = m
+	for v in (Engine.get_main_loop() as SceneTree).get_nodes_in_group("vidracas"):
+		for c in v.get_children():
+			if c is MultiMeshInstance3D:
+				c.material_override = m if m != null else _mat
 ## Efeitos da partida (cacos); a partida preenche ao começar.
 static var efeitos: Node = null
 
@@ -22,6 +31,7 @@ var _donos := PackedInt32Array()
 var _mm: MultiMesh
 
 func montar(lista: PackedFloat32Array, alcance: float) -> void:
+	add_to_group("vidracas")
 	collision_layer = Actor.LAYER_VIDRO
 	collision_mask = 0
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
@@ -59,7 +69,7 @@ func montar(lista: PackedFloat32Array, alcance: float) -> void:
 		shape_owner_set_transform(dono, xf)
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = _mm
-	mmi.material_override = _mat
+	mmi.material_override = _mat_troca if _mat_troca != null else _mat
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mmi.visibility_range_end = alcance
 	mmi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF

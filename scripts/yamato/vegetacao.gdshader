@@ -2,6 +2,7 @@
 shader_type spatial;
 render_mode diffuse_lambert_wrap, specular_disabled;
 uniform float vento = 1.0;
+global uniform float noite;
 
 void vertex() {
 	if (COLOR.a > 0.5 && vento > 0.0) {
@@ -16,5 +17,5 @@ void fragment() {
 	ALBEDO = COLOR.rgb;
 	ROUGHNESS = 1.0;
 	BACKLIGHT = COLOR.rgb * (0.3 * COLOR.a);
-	EMISSION = COLOR.rgb * mix(0.08, 0.18, COLOR.a);
+	EMISSION = COLOR.rgb * mix(0.08, 0.18, COLOR.a) * mix(1.0, 0.25, noite);
 }

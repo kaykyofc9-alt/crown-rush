@@ -61,3 +61,21 @@ lights_and_shadows/directional_shadow/size.mobile=1024
 lights_and_shadows/directional_shadow/soft_shadow_filter_quality=0
 lights_and_shadows/directional_shadow/soft_shadow_filter_quality.mobile=0
 environment/defaults/default_clear_color=Color(0.5, 0.82, 1, 1)
+
+[crown_rush]
+
+; 1 = armas originais, 2 = armas V2 (aguardando aprovação)
+armas_versao=1
+; ciclo de dia e noite (aguardando aprovação)
+ciclo_dia_noite=false
+
+[shader_globals]
+
+noite={
+"type": "float",
+"value": 0.0
+}
+cidade_acesa={
+"type": "float",
+"value": 0.0
+}

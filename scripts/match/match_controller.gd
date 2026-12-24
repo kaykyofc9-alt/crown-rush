@@ -35,6 +35,7 @@ var melee: WeaponData
 var alive_count := 0
 var finished := false
 var match_time := 0.0
+var ciclo: DayNightCycleManager     # null = iluminação original
 var stress := false
 var autopilot := false   # teste: o jogador é controlado por um bot
 
@@ -80,6 +81,7 @@ func _ready() -> void:
 	for f in ["faisca_ar", "vespa_smg", "trovao", "agulha", "rojao"]:
 		weapons.append(load("res://resources/weapons/%s.tres" % f))
 	melee = load("res://resources/weapons/martelo.tres")
+	WeaponModels.preparar(weapons)
 
 	var env_sun := _build_environment()
 	island = YamatoMap.new() if yamato else IslandBuilder.new()
@@ -88,6 +90,14 @@ func _ready() -> void:
 	island.configure_environment(env_sun[0], env_sun[1], Settings.quality)
 	_sol = env_sun[1]
 	_sombra_base = _sol.shadow_enabled
+	if yamato and DayNightCycleManager.ligado():
+		ciclo = DayNightCycleManager.new()
+		add_child(ciclo)
+		ciclo.setup(env_sun[0], _sol, island, func() -> float: return match_time, Settings.quality)
+		if OS.is_debug_build():
+			var painel := DayNightDebugPanel.new()
+			add_child(painel)
+			painel.setup(ciclo)
 	effects = Effects.new()
 	effects.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(effects)
