@@ -9,6 +9,6 @@ godlike, legendary, crown_master, crown_slayer, headshot (todos `.ogg`, até ~1,
 Só entra voz original ou com licença que permita uso e distribuição no jogo.
 
 ## Voz atual
-Feminina "Cori" (Piper 2023.11.14-2, modelo `en_GB-cori-high` de `rhasspy/piper-voices`, treinado com
+Feminina "Kristin" (Piper 2023.11.14-2, modelo `en_US-kristin-medium` de `rhasspy/piper-voices`, treinado com
 gravações do LibriVox, dados em domínio público segundo a ficha do modelo). Falas geradas para o Crown Rush;
 nenhum áudio de outro jogo. Tratamento: corte de silêncio e graves, leve brilho e volume nivelado.
