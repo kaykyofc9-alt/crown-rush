@@ -747,6 +747,12 @@ func _draw_armas(s: Vector2, k: float, p: Actor) -> void:
 			draw_rect(r, Color(1, 0.8, 0.15), false, 3.0 * k)
 		else:
 			draw_rect(r, Color(1, 1, 1, 0.18), false, 1.0)
+	if not Settings.is_touch() and p.pode_mexer_mochila():
+		# PC: lembrete da tecla da mochila
+		var cm := Vector2(x0 + 6 * sw + 5 * gap + 34 * k, y0 + sw * 0.42)
+		draw_circle(cm, 25 * k, Color(0, 0, 0, 0.35))
+		Icones.desenhar(self, "mochila", cm, 14 * k, Color.WHITE)
+		_text(cm + Vector2(0, 42 * k), "TAB", int(14 * k), Color(1, 1, 1, 0.8), true)
 	# munição (acima da barra)
 	if held and not held.is_melee():
 		var reserva: int = inv.ammo.get(held.data.ammo_type, 0)

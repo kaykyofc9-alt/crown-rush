@@ -21,6 +21,7 @@ var dirigindo := false       # no veículo: mostra o botão de olhar para trás
 var construindo := false     # modo construir: mostra os botões das peças
 var tem_escudo := false      # pegou o Núcleo de Escudo: mostra os 3 botões de escudo
 var escudo_ligado := 0       # tipo ligado (destaca o botão)
+var pode_mochila := false    # no chão e vivo: mostra o botão da mochila
 var sprint_lock := false     # botão CORRER: corrida travada (anda para frente sozinho)
 var font: Font
 
@@ -38,7 +39,7 @@ func _ready() -> void:
 			_buttons[nome].alfa = float(o.get("alfa", 1.0))
 
 ## Botões que o jogador pode mover no editor de HUD.
-const EDITAVEIS := ["sprint", "fire", "aim", "weapon", "crouch", "jump", "reload", "slot_m", "prone", "slide", "olho", "tras", "e_guard", "e_bastion", "e_dome"]
+const EDITAVEIS := ["sprint", "fire", "aim", "weapon", "crouch", "jump", "reload", "slot_m", "prone", "slide", "olho", "tras", "mochila", "e_guard", "e_bastion", "e_dome"]
 
 ## Arte dos botões (recortada da referência de HUD do projeto). Sem arte: base vazia + ícone.
 const ARTE := {"sprint": "correr", "fire": "fogo", "aim": "mira", "weapon": "trocar", "crouch": "agachar",
@@ -96,6 +97,7 @@ static func layout_padrao() -> Dictionary:
 	add.call("e_guard", Vector2(48, -410), 28, "escudo_guard", Vector2(0, 1))
 	add.call("e_bastion", Vector2(115, -440), 28, "escudo_bastion", Vector2(0, 1))
 	add.call("e_dome", Vector2(182, -410), 28, "escudo_dome", Vector2(0, 1))
+	add.call("mochila", Vector2(280, -58), 30, "mochila", Vector2(0.5, 1))
 	# barra de itens (6 casas de 76 px, centrada)
 	for i in 6:
 		add.call("hot%d" % i, Vector2(-200 + i * 80, -58), 38, "", Vector2(0.5, 1))
@@ -106,7 +108,21 @@ func _btn_center(b: Dictionary) -> Vector2:
 	var a: Vector2 = b.anchor
 	return Vector2(a.x * s.x, a.y * s.y) + b.pos * _scale
 
+## Mochila aberta: só o joystick e o CORRER continuam valendo (o resto fica atrás do painel).
+var mochila_aberta := false
+
+func abrir_mochila(on: bool) -> void:
+	mochila_aberta = on
+	_look_fingers.clear()
+	_look_accum = Vector2.ZERO
+	_pressed_pulse.clear()
+	for k in _down.keys():
+		if k != "sprint":
+			_down.erase(k)
+
 func _is_visible(name: String) -> bool:
+	if mochila_aberta:
+		return name == "sprint" and not in_ship
 	if in_ship:
 		return name == "eject"
 	if name == "eject":
@@ -115,6 +131,8 @@ func _is_visible(name: String) -> bool:
 		return context_swap != ""
 	if name == "tras":
 		return dirigindo
+	if name == "mochila":
+		return not dirigindo and pode_mochila
 	if name.begins_with("e_"):
 		return tem_escudo and not dirigindo
 	if name == "construir" or name.begins_with("b_"):

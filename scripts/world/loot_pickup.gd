@@ -12,6 +12,9 @@ var weapon: WeaponData
 var ammo_type := 1
 var amount := 1
 var taken := false
+var pente := -1              # balas no pente de uma arma largada (-1 = cheia)
+## Quem jogou fora: não volta a pegar sozinho enquanto não se afastar do item.
+var largado_por: Node3D = null
 var _spin: Node3D
 var _t := 0.0
 

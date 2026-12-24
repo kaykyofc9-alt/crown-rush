@@ -134,6 +134,9 @@ func _process(delta: float) -> void:
 			inp.prone_pressed = true
 		if touch.pressed("slide"):
 			inp.slide_pressed = true
+		touch.pode_mochila = actor.pode_mexer_mochila()
+		if touch.pressed("mochila"):
+			arena.mochila.abrir()
 		if touch.pressed("reload"):
 			inp.reload_pressed = true
 		if touch.pressed("swap"):
@@ -216,6 +219,14 @@ func _process(delta: float) -> void:
 				inp.fire = true
 			else:
 				inp.switch_to = -1
+
+	if arena.mochila != null and arena.mochila.aberta:
+		# mexendo na mochila: anda, mas não atira, não mira e não gira a câmera
+		inp.fire = false
+		inp.fire_pressed = false
+		inp.aim = false
+		_aim_toggle = false
+		look = Vector2.ZERO
 
 	# Sensibilidade (geral e na mira) + curva de aceleração.
 	var sens := Settings.sensitivity * (Settings.sens_mira(rig.zoom) if actor.aiming else (Settings.sens_livre if actor.state != Actor.State.GROUND else 1.0))

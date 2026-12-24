@@ -1540,7 +1540,8 @@ func _soltar_casa(casa: int) -> void:
 		_perder_drone()
 		return
 	if casa >= 0 and casa < Inventory.SLOTS and inventory.slots[casa] != null:
-		arena.spawn_weapon_pickup((inventory.slots[casa] as WeaponInstance).data, pos)
+		var solta: WeaponInstance = inventory.slots[casa]
+		arena.spawn_weapon_pickup(solta.data, pos, solta.mag)
 		inventory.slots[casa] = null
 	elif casa == Inventory.KIT:
 		if inventory.medkits > 0:
@@ -1989,14 +1990,21 @@ func _cancel_use() -> void:
 func _auto_pickup() -> void:
 	if state != State.GROUND:
 		return
+	# o que foi jogado fora volta a valer depois que a pessoa se afasta
+	for i in range(_jogados.size() - 1, -1, -1):
+		var j = _jogados[i]
+		if not is_instance_valid(j) or j.taken or j.global_position.distance_squared_to(global_position) > 9.0:
+			if is_instance_valid(j):
+				j.largado_por = null
+			_jogados.remove_at(i)
 	var near: Array = arena.pickups_near(global_position, 1.6)
 	for p in near:
-		if not is_instance_valid(p) or p.taken:
+		if not is_instance_valid(p) or p.taken or p.largado_por == self:
 			continue
 		if p.kind == LootPickup.Kind.WEAPON:
 			if inventory.has_weapon_id(p.weapon.id):
 				# Arma repetida vira munição.
-				inventory.ammo[p.weapon.ammo_type] = inventory.ammo.get(p.weapon.ammo_type, 0) + p.weapon.magazine
+				inventory.ammo[p.weapon.ammo_type] = inventory.ammo.get(p.weapon.ammo_type, 0) + (p.weapon.magazine if p.pente < 0 else p.pente)
 				arena.take_pickup(p, self)
 				continue
 			var slot := inventory.free_slot()
@@ -2013,6 +2021,97 @@ func _auto_pickup() -> void:
 		else:
 			_take_consumable(p)
 
+func _arma_do_chao(p: LootPickup) -> WeaponInstance:
+	var w := WeaponInstance.new(p.weapon, true)
+	if p.pente >= 0:
+		w.mag = mini(p.pente, p.weapon.magazine)
+	return w
+
+# ------------------------------------------------------------------ mochila
+var _jogados: Array = []      # itens que esta pessoa jogou fora e ainda estão por perto
+
+func pode_mexer_mochila() -> bool:
+	return alive and state == State.GROUND and veiculo == null
+
+## Troca duas casas da barra. O que está na mão continua na mão. false = não pode.
+func trocar_casas(a: int, b: int) -> bool:
+	if not pode_mexer_mochila() or not inventory.trocar_casas(a, b):
+		return false
+	inventory_changed.emit()
+	return true
+
+## Joga no chão, à frente, o que está numa casa da barra (0..4).
+func descartar_casa(casa: int) -> bool:
+	if not pode_mexer_mochila():
+		return false
+	var itens: Array = []
+	var pt := _ponto_descarte()
+	if casa == inventory.granada_slot and inventory.granadas > 0:
+		itens.append(arena._spawn_item(LootPickup.Kind.GRENADE, inventory.granadas, pt))
+		inventory.granadas = 0
+		inventory.granada_slot = Inventory.SEM_CASA
+	elif casa == inventory.drone_slot and drone != null:
+		itens.append(arena._spawn_item(LootPickup.Kind.DRONE, 1, pt))
+		_perder_drone()
+	elif casa >= 0 and casa < Inventory.SLOTS and inventory.slots[casa] != null:
+		var w: WeaponInstance = inventory.slots[casa]
+		itens.append(arena.spawn_weapon_pickup(w.data, pt, w.mag))
+		inventory.slots[casa] = null
+	elif casa == Inventory.KIT:
+		if inventory.medkits > 0:
+			itens.append(arena._spawn_item(LootPickup.Kind.MEDKIT, inventory.medkits, pt))
+		if inventory.bandages > 0:
+			itens.append(arena._spawn_item(LootPickup.Kind.BANDAGE, inventory.bandages, pt))
+		inventory.medkits = 0
+		inventory.bandages = 0
+	elif casa == Inventory.ENERGETICO and inventory.shield_potions > 0:
+		itens.append(arena._spawn_item(LootPickup.Kind.SHIELD, inventory.shield_potions, pt))
+		inventory.shield_potions = 0
+	if itens.is_empty():
+		return false
+	_jogar(itens, pt)
+	if casa == inventory.current:
+		_cancel_use()
+		# fica com outra arma na mão; sem nenhuma, a picareta
+		inventory.current = inventory.best_slot()
+		_on_weapon_changed()
+	inventory_changed.emit()
+	return true
+
+## Joga fora a reserva de um tipo de munição (o pente da arma não muda).
+func descartar_municao(tipo: int) -> bool:
+	var n: int = inventory.ammo.get(tipo, 0)
+	if n <= 0 or not pode_mexer_mochila():
+		return false
+	inventory.ammo[tipo] = 0
+	var pt := _ponto_descarte()
+	_jogar([arena._spawn_item(LootPickup.Kind.AMMO, n, pt, tipo)], pt)
+	inventory_changed.emit()
+	return true
+
+func _jogar(itens: Array, pt: Vector3) -> void:
+	for i in itens.size():
+		var p: LootPickup = itens[i]
+		# no piso onde a pessoa está (andar de casa, telhado, sala de espera)
+		p.global_position = pt + global_basis.x * 0.6 * i
+		p.largado_por = self
+		_jogados.append(p)
+		p.voar(global_position + Vector3(0, 1.1, 0) - global_basis.z * 0.3, 0.0)
+	if is_player:
+		Sfx.play("espalhar", -8.0)
+
+## Ponto livre no chão à frente (não atravessa parede).
+func _ponto_descarte() -> Vector3:
+	var dir := Vector3(-sin(yaw), 0, -cos(yaw)).rotated(Vector3.UP, randf_range(-0.25, 0.25))
+	var de := global_position + Vector3(0, 0.6, 0)
+	var dist := randf_range(1.6, 2.0)
+	var h := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(de, de + dir * dist, MASCARA_CORPO, [get_rid()]))
+	if h:
+		dist = maxf(de.distance_to(h.position) - 0.3, 0.2)
+	var p := de + dir * dist
+	var ch := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(p, p + Vector3.DOWN * 12.0, LAYER_WORLD))
+	return ch.position if ch else global_position
+
 func _bot_prefers(d: WeaponData) -> bool:
 	var worst := 9999.0
 	for w in inventory.slots:
@@ -2021,7 +2120,7 @@ func _bot_prefers(d: WeaponData) -> bool:
 	return d.rarity > worst
 
 func _give_weapon(p: LootPickup, slot: int) -> void:
-	inventory.slots[slot] = WeaponInstance.new(p.weapon, true)
+	inventory.slots[slot] = _arma_do_chao(p)
 	var had_melee := inventory.current == -1
 	arena.take_pickup(p, self)
 	if had_melee:
@@ -2094,8 +2193,8 @@ func _swap_weapon(p: LootPickup) -> void:
 		_soltar_casa(slot)   # a casa tinha o drone: cai no chão
 	var old: WeaponInstance = inventory.slots[slot]
 	if old != null:
-		arena.spawn_weapon_pickup(old.data, global_position + Vector3(0, 0.3, 0) - global_basis.z * 0.8)
-	inventory.slots[slot] = WeaponInstance.new(p.weapon, true)
+		arena.spawn_weapon_pickup(old.data, global_position + Vector3(0, 0.3, 0) - global_basis.z * 0.8, old.mag)
+	inventory.slots[slot] = _arma_do_chao(p)
 	inventory.current = slot
 	arena.take_pickup(p, self)
 	_on_weapon_changed()

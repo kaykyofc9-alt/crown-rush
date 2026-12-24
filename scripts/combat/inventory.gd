@@ -68,6 +68,53 @@ func gastar_granada() -> void:
 		granadas = 0
 		granada_slot = SEM_CASA
 
+## O que ocupa uma casa: "arma", "granada", "drone", "kit", "energetico" ou "".
+func conteudo(casa: int) -> String:
+	if casa == granada_slot and granadas > 0:
+		return "granada"
+	if casa == drone_slot:
+		return "drone"
+	if casa >= 0 and casa < SLOTS:
+		return "arma" if slots[casa] != null else ""
+	if casa == KIT:
+		return "kit" if bandages + medkits > 0 else ""
+	if casa == ENERGETICO:
+		return "energetico" if shield_potions > 0 else ""
+	return ""
+
+## Kit e energético têm casa própria; armas e drone usam as 3 primeiras; granada, qualquer uma.
+func pode_trocar_casas(a: int, b: int) -> bool:
+	if a == b or mini(a, b) < 0 or maxi(a, b) > ENERGETICO:
+		return false
+	var ca := conteudo(a)
+	var cb := conteudo(b)
+	return (ca != "" or cb != "") and _cabe(ca, b) and _cabe(cb, a)
+
+func _cabe(que: String, casa: int) -> bool:
+	match que:
+		"arma", "drone":
+			return casa < SLOTS
+		"kit":
+			return casa == KIT
+		"energetico":
+			return casa == ENERGETICO
+	return true
+
+func trocar_casas(a: int, b: int) -> bool:
+	if not pode_trocar_casas(a, b):
+		return false
+	if maxi(a, b) < SLOTS:
+		var w = slots[a]
+		slots[a] = slots[b]
+		slots[b] = w
+	granada_slot = _outra(granada_slot, a, b)
+	drone_slot = _outra(drone_slot, a, b)
+	current = _outra(current, a, b)
+	return true
+
+static func _outra(v: int, a: int, b: int) -> int:
+	return b if v == a else (a if v == b else v)
+
 func has_weapon_id(id: String) -> bool:
 	for w in slots:
 		if w != null and w.data.id == id:

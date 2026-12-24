@@ -25,6 +25,7 @@ var ship: DropShip
 var rig: CameraRig
 var hud: HUD
 var touch: TouchControls
+var mochila: Mochila
 var controller: PlayerController
 var player: Actor
 var actors: Array[Actor] = []
@@ -460,6 +461,9 @@ func _fechar_sala() -> void:
 
 ## Botão voltar do Android / ESC: abre (ou fecha) o menu de pausa.
 func voltar() -> void:
+	if mochila != null and mochila.aberta:
+		mochila.fechar()
+		return
 	hud.toggle_pause()
 
 func _random_loot(p: Vector3, municao: Vector3) -> void:
@@ -513,21 +517,24 @@ func _loot_y(pos: Vector3) -> float:
 		return maxf(pos.y, chao)
 	return chao
 
-func spawn_weapon_pickup(d: WeaponData, pos: Vector3) -> void:
+func spawn_weapon_pickup(d: WeaponData, pos: Vector3, pente := -1) -> LootPickup:
 	var p := LootPickup.new()
+	p.pente = pente
 	p.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(p)
 	p.global_position = Vector3(pos.x, _loot_y(pos), pos.z)
 	p.setup_weapon(d)
 	_register_pickup(p)
+	return p
 
-func _spawn_item(k: LootPickup.Kind, amount: int, pos: Vector3, ammo := 1) -> void:
+func _spawn_item(k: LootPickup.Kind, amount: int, pos: Vector3, ammo := 1) -> LootPickup:
 	var p := LootPickup.new()
 	p.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(p)
 	p.global_position = Vector3(pos.x, _loot_y(pos), pos.z)
 	p.setup_item(k, amount, ammo)
 	_register_pickup(p)
+	return p
 
 func pickups_near(pos: Vector3, radius: float) -> Array:
 	var out := []
@@ -660,6 +667,9 @@ func _build_ui() -> void:
 	touch = TouchControls.new()
 	layer.add_child(touch)
 	touch.visible = Settings.is_touch()
+	mochila = Mochila.new()
+	layer.add_child(mochila)
+	mochila.setup(self)
 	hud.setup(self)
 	controller = PlayerController.new()
 	add_child(controller)
