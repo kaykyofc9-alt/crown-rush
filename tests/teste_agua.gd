@@ -392,7 +392,7 @@ func _bots() -> void:
 		if lista.size() >= 6:
 			break
 		var x: Actor = b.actor
-		if x == p:
+		if x == p or not x.alive:      # uma etapa anterior pode ter eliminado o bot
 			continue
 		x.state = Actor.State.GROUND
 		x.visible = true
@@ -422,5 +422,8 @@ func _bots() -> void:
 	var afogou := 0.0
 	for x in lista:
 		afogou += x.agua.folego.dano_total
+	for x in lista:
+		if not saiu.has(x) or x.agua.folego.dano_total > 0.0:
+			print("BOT NA AGUA %s vivo=%s em %s inicio=%s dano=%.0f" % [x.display_name, x.alive, x.global_position, q, x.agua.folego.dano_total])
 	_ok(saiu.size() == lista.size() and afogou == 0.0, "bots saíram do mar fundo sem se afogar (%d de %d em 45 s)" % [saiu.size(), lista.size()])
 	_ok(atirou == 0, "nenhum bot atirou molhado")

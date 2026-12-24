@@ -13,5 +13,12 @@ func _ready() -> void:
 	await get_tree().create_timer(6.0).timeout
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png(pasta + "/lobby100.png")
+	menu.abrir("config", "")
+	await get_tree().create_timer(1.0).timeout
+	for sc in menu.find_children("*", "ScrollContainer", true, false):
+		sc.scroll_vertical = 60
+	await get_tree().create_timer(0.3).timeout
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(pasta + "/config_mira.png")
 	menu._cartoes_br.get_node("BR50").pressed.emit()
 	get_tree().quit()

@@ -30,7 +30,8 @@ func _ler_anterior() -> void:
 	var txt := FileAccess.get_file_as_string(ATUAL).strip_edges()
 	var linhas := txt.split("\n")
 	var ultima := linhas[linhas.size() - 1] if linhas.size() > 0 else ""
-	if ultima.begins_with(FIM) or ultima.begins_with(PAUSA) or txt.is_empty():
+	# cada linha começa com a hora: a marca fica no fim dela
+	if ultima.ends_with(FIM) or ultima.ends_with(PAUSA) or txt.is_empty():
 		return
 	var motor := _log_motor_anterior()
 	var ini := maxi(linhas.size() - 30, 0)

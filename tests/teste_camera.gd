@@ -171,9 +171,35 @@ func _olho_livre() -> void:
 
 ## Corrida em linha reta com o FPS limitado a 30/60/120: o passo da câmera por quadro tem
 ## que ser regular (sem tranco da física a 60 Hz).
+## Direção com mais espaço livre (o carro sorteado pode estar de cara para um muro).
+func _rumo_livre(de: Vector3) -> float:
+	var melhor := 0.0
+	var melhor_d := -1.0
+	var espaco := p.get_world_3d().direct_space_state
+	for i in 24:
+		var a := i * TAU / 24.0
+		var dir := Vector3(-sin(a), 0.0, -cos(a))
+		var livre := 24.0
+		for lado: float in [-0.4, 0.4]:
+			for h: float in [0.5, 1.3]:
+				var o := de + Vector3(cos(a), 0.0, -sin(a)) * lado + Vector3.UP * h
+				var r := espaco.intersect_ray(PhysicsRayQueryParameters3D.create(o, o + dir * 24.0, Actor.MASCARA_MOVER, [p.get_rid()]))
+				if not r.is_empty():
+					livre = minf(livre, o.distance_to(r.position))
+		if livre > melhor_d:
+			melhor_d = livre
+			melhor = a
+	print("CAMERA caminho livre %.0f m" % melhor_d)
+	return melhor
+
 func _fps_real() -> void:
+	var inicio := p.global_position
+	var rumo := _rumo_livre(inicio)
 	for fps in [30, 60, 120]:
 		Engine.max_fps = fps
+		p.global_position = inicio
+		p.reset_physics_interpolation()
+		p.yaw = rumo
 		p.input.move = Vector2(0, 1)
 		p.input.sprint = true
 		await _esperar(0.8)

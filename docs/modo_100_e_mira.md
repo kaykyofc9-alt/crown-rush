@@ -30,3 +30,20 @@ Partida inteira: `res://tests/teste_partida_cheia.tscn -- --sem-espera --autopil
 ## Voltar atrás
 - Antes do modo de 100: tag `cinquenta-original`. Antes da mira (já com o modo de 100): tag `mira-original`.
 - `git checkout <tag> -- scripts config resources project.godot` restaura os arquivos sem apagar o histórico.
+
+## Resultados medidos (24/12/2026)
+PC de desenvolvimento (Celeron 6305, Intel UHD, 3,8 GB), Godot de editor, 1280x640, qualidade Média. **Não medido em celular.**
+
+| Cena | FPS antes | FPS depois | 1% piores antes | 1% piores depois |
+|---|---|---|---|---|
+| 50 espalhados | 39,4 | 75,2 | 15,4 | 34,0 |
+| 100 espalhados | 5,7 | 47,3 | 4,2 | 17,0 |
+| 50 juntos no mesmo ponto | 8,8 | 26,7 | - | 13,1 |
+| 100 juntos no mesmo ponto | 4,0 | 12,5 | - | 7,2 |
+| 100, sendo 30 num bairro | 4,7 | 20,4 | - | 10,7 |
+| Salto com 50 / 100 | - | 116 / 93 | - | 67 / 52 |
+
+- Partida inteira simulada: 100 em 18min25s e 50 em 15min44s, sem teleporte e sem erro de script.
+- 5 partidas de 100 seguidas: +0,4 MB entre a 2ª e a 5ª (`tests/teste_seguidas.tscn`).
+- Bots parados: de 48% das amostras de 30 s para 2% (`tests/teste_partida_cheia.tscn`).
+- Assistência de mira: 0,11 a 0,15 ms por quadro em média; mesmo comportamento a 30/60/90/120 FPS.
