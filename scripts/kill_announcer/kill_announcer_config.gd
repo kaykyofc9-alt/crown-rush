@@ -32,7 +32,7 @@ extends Resource
 @export var ordem_atlas: PackedStringArray = ["normal", "headshot", "double_kill", "triple_kill", "quadra_kill", "penta_kill",
 	"unstoppable", "dominating", "godlike", "legendary", "crown_master", "crown_slayer"]
 @export var colunas_atlas := 4
-@export var lado := 150.0
+@export var lado := 112.0
 @export var duracao_normal := 1.2
 @export var duracao_headshot := 1.5
 @export var duracao_conquista := 1.8

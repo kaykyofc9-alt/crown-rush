@@ -81,6 +81,7 @@ func atualizar(dt: float) -> bool:
 
 func _seco() -> void:
 	corpo = null
+	_fundo_t = 0.0
 	fundo = 0.0
 	superficie = -INF
 	estado = Estado.DISABLED if apagado else Estado.VEHICLE_DRY

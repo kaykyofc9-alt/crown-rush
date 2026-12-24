@@ -159,6 +159,7 @@ func update(delta: float) -> void:
 					comando = minf(comando, clampf((dist - 13.0) / 11.0, -1.0, 1.0))
 				inp.move = Vector2(0, comando)
 			return
+	_dano_rec = maxf(_dano_rec - delta * actor.max_health * 0.14, 0.0)
 	_cover_cd -= delta
 	_evitar_t -= delta
 	_melee_pausa -= delta
@@ -209,7 +210,7 @@ func _decide() -> void:
 	var outside := not zone.is_inside(pos)
 	var outside_next := zone.phase_index >= 0 and Vector2(pos.x, pos.z).distance_to(zone.next_center) > zone.next_radius * 0.9
 
-	if actor.health < actor.max_health * 0.4 and inv.heal_count() > 0 and (enemy == null or pos.distance_to(enemy.global_position) > 30.0) and not outside:
+	if actor.health < actor.max_health * 0.4 and inv.heal_count() > 0 and (inv.medkits > 0 or not actor.agua.molhado()) and (enemy == null or pos.distance_to(enemy.global_position) > 30.0) and not outside:
 		mode = Mode.HEAL
 		return
 	if enemy != null and not has_gun:
@@ -480,7 +481,6 @@ func _unstick(delta: float) -> void:
 
 func _fight(delta: float) -> void:
 	var inp := actor.input
-	_dano_rec = maxf(_dano_rec - delta * actor.max_health * 0.14, 0.0)
 	_recuo_t -= delta
 	if enemy == null or not enemy.alive:
 		mode = Mode.ROAM

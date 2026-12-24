@@ -28,6 +28,9 @@ func _ready() -> void:
 	_modelo.visible = false
 	add_child(_modelo)
 
+func _exit_tree() -> void:
+	EscudoEnergia.barreiras.erase(self)
+
 func ativo() -> bool:
 	return fase != Fase.PARADO
 
@@ -95,7 +98,7 @@ func conduzir(delta: float) -> bool:
 	_modelo.basis = _modelo.basis.orthonormalized().slerp(giro, 1.0 - exp(-delta * 7.0))
 	_modelo.position = Vector3(LADO, ALTO + sin(_t * 9.0) * 0.012, 0)
 	_segurar(1.0)
-	dono.move_and_slide()
+	dono._slide()          # respeita o passo dobrado dos bots distantes
 	var bateu := dono.is_on_ceiling()
 	if not bateu:
 		var cabeca := dono.global_position + Vector3.UP * 2.6

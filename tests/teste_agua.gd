@@ -322,6 +322,26 @@ func _kit_e_drone() -> void:
 				break
 		_ok(p.state == Actor.State.PARACHUTE and topo > q.y + 22.0, "drone tira da água e abre o planador (%.0f m acima)" % (topo - q.y))
 		p.state = Actor.State.GROUND
+	# morrer com o drone ligado: ele some junto
+	_por(q - Vector3.UP * 1.44)
+	p.drone.recarga_ate = 0.0
+	await _passos(5)
+	p.input.drone_pressed = true
+	await _passos(20)
+	var ligado := p.drone.ativo()
+	var b: Actor = m.brains[0].actor
+	b.drone = DroneElevacao.new(b)
+	b.add_child(b.drone)
+	b.state = Actor.State.GROUND
+	b.global_position = q + Vector3(6, -1.44, 0)
+	await _passos(5)
+	b.usar_drone()
+	await _passos(20)
+	var bl := b.drone.ativo()
+	b.take_damage(9999.0, null, false, "Afogamento", true)
+	_ok(ligado and bl and not b.drone.ativo() and not EscudoEnergia.barreiras.has(b.drone), "morrer com o drone ligado desliga o drone")
+	await _passos(420)
+	p.state = Actor.State.GROUND
 	# pousa de planador no mar
 	_por(q + Vector3.UP * 30.0)
 	p.state = Actor.State.SKYDIVE
@@ -385,20 +405,22 @@ func _bots() -> void:
 	p.state = Actor.State.DEAD
 	var atirou := 0
 	var mags := []
+	var saiu := {}
 	for x in lista:
 		mags.append(x.inventory.slots[0].mag if x.inventory.slots[0] else 0)
 	for i in 60 * 45:
 		await get_tree().physics_frame
 		for k in lista.size():
 			var x: Actor = lista[k]
+			x.health = 100.0       # em terra eles brigam: aqui só importa a água
+			if not x.agua.molhado():
+				saiu[x] = true
 			if x.agua.molhado() and x.inventory.slots[0] and x.inventory.slots[0].mag < mags[k]:
 				atirou += 1
 			elif x.inventory.slots[0]:
 				mags[k] = x.inventory.slots[0].mag
-	var fora := 0
-	var vivos := 0
+	var afogou := 0.0
 	for x in lista:
-		vivos += 1 if x.alive else 0
-		fora += 1 if not x.agua.nadando else 0
-	_ok(fora >= 5, "bots saíram da água fundo (%d de %d em 45 s; vivos %d)" % [fora, lista.size(), vivos])
+		afogou += x.agua.folego.dano_total
+	_ok(saiu.size() == lista.size() and afogou == 0.0, "bots saíram do mar fundo sem se afogar (%d de %d em 45 s)" % [saiu.size(), lista.size()])
 	_ok(atirou == 0, "nenhum bot atirou molhado")

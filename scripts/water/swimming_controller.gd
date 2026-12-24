@@ -63,13 +63,14 @@ func atualizar(delta: float) -> void:
 	# em terra alta nem consulta
 	var y := -INF
 	if pos.y < m.nivel_max + 0.2:
-		y = m.superficie(pos.x, pos.z)
+		y = m.amostrar(pos.x, pos.z)
 	var imm := y - pos.y if y > -INF else 0.0
 	var dentro := imm > (0.0 if corpo != null else 0.05)
 	if dentro:
 		superficie = y
 		imersao = imm
-		var c := m.corpo_em(pos.x, pos.z)
+		var c := m.amostra_corpo
+		_terreno = m.amostra_chao
 		_medir_chao(delta, pos)
 		if corpo == null:
 			corpo = c
@@ -108,6 +109,13 @@ func atualizar(delta: float) -> void:
 	if dano > 0.0:
 		dono.take_damage(dano, null, false, "Afogamento", true)
 
+var _terreno := 0.0
+## Fora da água na conta deste passo, mas o movimento acabou de levar para dentro dela.
+func acabou_de_entrar() -> bool:
+	var m := WaterManager.atual
+	var p := dono.global_position
+	return corpo == null and m != null and p.y < m.nivel_max and m.superficie(p.x, p.z) - p.y > 0.05
+
 func _altura_boca() -> float:
 	if dono.veiculo:
 		return 0.95
@@ -120,6 +128,7 @@ func _altura_boca() -> float:
 			return 0.4
 	return cfg.boca
 
+var _raio: PhysicsRayQueryParameters3D
 func _medir_chao(delta: float, pos: Vector3) -> void:
 	_chao_t -= delta
 	if _chao_t > 0.0:
@@ -127,8 +136,12 @@ func _medir_chao(delta: float, pos: Vector3) -> void:
 		return
 	_chao_t = 0.1
 	var de := Vector3(pos.x, pos.y + 0.9, pos.z)
-	var q := PhysicsRayQueryParameters3D.create(de, de + Vector3.DOWN * 7.0, Actor.LAYER_WORLD, [dono.get_rid()])
-	var h := dono.get_world_3d().direct_space_state.intersect_ray(q)
+	if _raio == null:
+		_raio = PhysicsRayQueryParameters3D.create(de, de, Actor.LAYER_WORLD, [dono.get_rid()])
+		_chao_t = randf() * 0.1      # espalha as sondagens entre os quadros
+	_raio.from = de
+	_raio.to = de + Vector3.DOWN * 7.0
+	var h := dono.get_world_3d().direct_space_state.intersect_ray(_raio)
 	_chao_y = h.position.y if h else pos.y - 7.0
 	profundidade = superficie - _chao_y
 
@@ -212,7 +225,7 @@ func mover(delta: float) -> void:
 		vy = minf(vy, (alvo_y - dono.global_position.y) * 6.0)
 	if not mergulhado:
 		vel = cfg.nado_rapido if rapido else cfg.nado_normal
-		var onda := WaterManager.atual.onda(dono.global_position.x, dono.global_position.z) if corpo.perfil.altura_onda > 0.0 else 0.0
+		var onda := WaterManager.atual.onda_de(corpo, superficie - _terreno, dono.global_position.x, dono.global_position.z)
 		vy = clampf((alvo_y + onda * 0.6 - dono.global_position.y) * 4.0, -cfg.descer, cfg.subir)
 	if dono.using_item() != "":
 		vel *= dono.movement.heal_mult

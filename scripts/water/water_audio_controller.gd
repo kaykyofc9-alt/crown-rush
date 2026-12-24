@@ -21,7 +21,7 @@ func atualizar(delta: float, foco: Actor, submersa: bool) -> void:
 		var efeitos := AudioServer.get_bus_volume_db(AudioServer.get_bus_index("Efeitos")) - AudioServer.get_bus_volume_db(AudioServer.get_bus_index("Interface"))
 		var alvo := (-9.0 + minf(efeitos, 0.0)) if submersa else -60.0
 		_sub.volume_db = move_toward(_sub.volume_db, alvo, delta * 140.0)
-		if submersa and not _sub.playing:
+		if submersa and alvo > -45.0 and not _sub.playing:
 			_sub.play()
 		elif _sub.playing and _sub.volume_db <= -58.0:
 			_sub.stop()

@@ -137,9 +137,9 @@ func _posicionar() -> void:
 	_medalha.position = c - _medalha.size * 0.5
 	_brilho.size = Vector2(l, l) * 1.9
 	_brilho.position = c - _brilho.size * 0.5
-	_nome.add_theme_font_size_override("font_size", int(30 * _k))
-	_nome.size = Vector2(tela.x, 38 * _k)
+	_nome.add_theme_font_size_override("font_size", int(25 * _k))
+	_nome.size = Vector2(tela.x, 32 * _k)
 	_nome.position = Vector2(c.x - tela.x * 0.5, c.y + l * 0.46)
-	_linha.add_theme_font_size_override("font_size", int(17 * _k))
+	_linha.add_theme_font_size_override("font_size", int(16 * _k))
 	_linha.size = Vector2(tela.x, 24 * _k)
-	_linha.position = _nome.position + Vector2(0, 36 * _k)
+	_linha.position = _nome.position + Vector2(0, 30 * _k)

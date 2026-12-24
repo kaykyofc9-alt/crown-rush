@@ -976,8 +976,8 @@ func _on_actor_died(victim: Actor, killer: Actor, source: String, headshot: bool
 	else:
 		text = "%s foi eliminado (%s)" % [victim.display_name, source]
 	kill_feed.emit(text, headshot)
-	if not aquecendo and not finished:
-		abates.registrar(victim, killer, source, headshot)
+	if not aquecendo:
+		abates.registrar(victim, killer, source, headshot, match_time)
 	if killer == player and not Settings.medalhas_abate:
 		message.emit("Eliminou %s! %d abate(s)" % [victim.display_name, player.kills])
 	if espectador != null:

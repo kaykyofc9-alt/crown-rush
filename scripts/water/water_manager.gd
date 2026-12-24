@@ -54,6 +54,22 @@ func corpo_em(x: float, z: float) -> WaterBody:
 			melhor = c
 	return melhor
 
+## Altura e região numa consulta só: devolve a altura (-INF = terra) e deixa a região em
+## amostra_corpo e o terreno em amostra_chao.
+var amostra_corpo: WaterBody
+var amostra_chao := 0.0
+func amostrar(x: float, z: float) -> float:
+	amostra_corpo = null
+	amostra_chao = mapa.height_at(x, z)
+	var y := amostra_chao
+	for c in corpos:
+		if c.nivel_max > y:
+			var h := c.altura(x, z)
+			if h > y:
+				y = h
+				amostra_corpo = c
+	return y if amostra_corpo else -INF
+
 ## Altura da água nesse ponto, ou -INF se ali é terra.
 func superficie(x: float, z: float) -> float:
 	var chao := mapa.height_at(x, z)
@@ -72,10 +88,15 @@ static func sobre_agua(p: Vector3) -> bool:
 
 ## Balanço visual da onda nesse ponto (0 no Baixo). Perto da margem ela some, como no shader.
 func onda(x: float, z: float) -> float:
-	var c := corpo_em(x, z)
-	if c == null or _amp == 0.0:
+	if _amp == 0.0:
 		return 0.0
-	var fundo := c.altura(x, z) - mapa.height_at(x, z)
+	var y := amostrar(x, z)
+	return onda_de(amostra_corpo, y - amostra_chao, x, z) if amostra_corpo else 0.0
+
+## O mesmo, para quem já sabe a região e a profundidade do terreno ali.
+func onda_de(c: WaterBody, fundo: float, x: float, z: float) -> float:
+	if _amp == 0.0 or c.perfil.altura_onda <= 0.0:
+		return 0.0
 	return WaterSurfaceSampler.onda(x, z, tempo * c.perfil.velocidade_onda, c.perfil.altura_onda) * smoothstep(0.3, 4.0, fundo)
 
 func _process(delta: float) -> void:

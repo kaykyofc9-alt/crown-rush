@@ -129,7 +129,7 @@ func _process(delta: float) -> void:
 	pool.atualizar(_man.tempo, Color(luz, luz, luz))
 	audio.atualizar(delta, _arena.foco, camera.submersa)
 	for a: Actor in _arena.actors:
-		if a.agua.corpo != null and a.visible and a.veiculo == null and _perto(a.global_position):
+		if a.alive and a.agua.corpo != null and a.visible and a.veiculo == null and _perto(a.global_position):
 			_pessoa(delta, a)
 	for v: Veiculo in _arena.veiculos:
 		if v.agua.corpo != null and _perto(v.global_position):

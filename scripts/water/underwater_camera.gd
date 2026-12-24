@@ -55,6 +55,10 @@ func _process(delta: float) -> void:
 	_mat.set_shader_parameter("forca", forca)
 	_mat.set_shader_parameter("tempo", _man.tempo)
 	if submersa:
+		# trocou de espectador direto para outra água
+		var c := _man.corpo_em(p.x, p.z)
+		if c:
+			_perfil = c.perfil
 		var luz := _luz()
 		var fundo := clampf((y - p.y) / 9.0, 0.0, 1.0)
 		var cor := _perfil.cor_submersa * luz * lerpf(1.0, 0.55, fundo)

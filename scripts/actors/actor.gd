@@ -182,8 +182,10 @@ func _physics_process(delta: float) -> void:
 					agua.mover(delta)
 				else:
 					_ground_move(delta)
-	_update_weapon(delta)
-	_update_healing(delta)
+	# entrou na água neste mesmo passo: nem o tiro nem o item saem mais
+	if not ((input.fire or input.fire_pressed or _use_left > 0.0) and agua.acabou_de_entrar()):
+		_update_weapon(delta)
+		_update_healing(delta)
 	_pickup_timer -= delta
 	if _pickup_timer <= 0.0:
 		_pickup_timer = 0.15
@@ -667,7 +669,7 @@ func _guardar_na_agua() -> void:
 ## Saiu da água: a arma que estava na mão volta. Se o botão de tiro continuou apertado,
 ## só atira depois de soltar.
 func _sacar_fora_da_agua() -> void:
-	_soltar_gatilho = true
+	_soltar_gatilho = is_player      # bots não têm "botão preso"
 	var w := inventory.held()
 	if veiculo == null and alive:
 		visual.set_weapon(w.data if w else null)
@@ -2030,6 +2032,8 @@ func _die(attacker: Actor, source: String, headshot: bool) -> void:
 	alive = false
 	_rolar_t = -1.0
 	visual.rolar = -1.0
+	if drone != null and drone.ativo():
+		drone._encerrar(false)
 	visual.drone = 0.0
 	state = State.DEAD
 	health = 0.0
