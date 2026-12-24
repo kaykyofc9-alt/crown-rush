@@ -369,6 +369,10 @@ func _mensagem(m: int, d: Dictionary) -> void:
 				if venci and not player.alive:
 					_reviver_eu(player.global_position)
 				_finish(venci, player.place)
+			elif not equipes and not finished and int(d.v) == actors.find(player):
+				player.place = 1         # a última eliminação foi enquanto a conexão estava caída
+				alive_count = 1
+				_finish(true, 1)
 
 func _estado(d: Dictionary) -> void:
 	if int(d.do_mapa) != _itens_do_mapa:
@@ -448,6 +452,9 @@ func _veiculos_vieram(b: PackedByteArray) -> void:
 		var n := b[p]
 		if n < veiculos.size():
 			var v: Veiculo = veiculos[n]
+			if not v.estados_rede.is_empty() and quando < int(v.estados_rede[-1][0]):
+				p += Protocolo.TAM_VEICULO   # notícia velha que chegou depois
+				continue
 			if v.estados_rede.is_empty() or quando > int(v.estados_rede[-1][0]):
 				v.estados_rede.append([quando, Protocolo.ler_pos(b, p + 1), Protocolo.de_ang(b.decode_u16(p + 9)), b.decode_s16(p + 11) / 300.0, b.decode_s8(p + 13) / 127.0, b[p + 15] & 64 != 0])
 				if v.estados_rede.size() > 12:
@@ -481,7 +488,8 @@ func _participante(i: int, f: Array) -> void:
 		a.visible = false
 		a.collision_layer = 0
 		if a == player and not finished and not equipes:
-			_finish(false, alive_count + 1)      # voltou depois de eliminado
+			player.place = int(f[7])
+			_finish(false, player.place)      # voltou depois de eliminado
 
 func _foto(b: PackedByteArray) -> void:
 	if b.size() < 52:
@@ -813,6 +821,9 @@ func _rodada(d: Dictionary) -> void:
 			_placar.avisar("PREPARE-SE!  Primeiro a %d vence" % d.meta, d.t)
 			Sfx.play("contagem" if Sfx.has_method("tem") and Sfx.tem("contagem") else "ui")
 		Partida4x4.Fase.LUTA:
+			if not player.alive and espectador == null:
+				hud.assistir_rodada()    # voltou já eliminado nesta rodada
+				return
 			_placar.avisar("LUTE!", 1.2)
 			Sfx.play("vai", -2.0)
 		Partida4x4.Fase.FIM:

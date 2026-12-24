@@ -33,6 +33,8 @@ var rede: ServidorRede
 var cfg: ConfigServidor
 var pessoas: Array[Pessoa] = []
 var por_peer := {}
+var _pacote_fim := PackedByteArray()
+var _slides_bot := 4
 var _por_ator := {}              # Actor -> Pessoa
 var passo := 0                   # relógio da partida (60 por segundo)
 var semente := 0
@@ -176,6 +178,7 @@ func entrar(peer: int, d: Dictionary) -> String:
 	var quem := str(d.get("personagem", ""))
 	a.personagem = quem if quem in ["ghost", "feminina", "benny", "aurora"] else "ghost"
 	a.humano = true
+	_slides_bot = a.max_slides
 	a.max_slides = 6
 	a.set_physics_process(false)     # anda quando os comandos chegam
 	a.input = ActorInput.new()
@@ -200,7 +203,7 @@ static func _nome_limpo(n: String, id: int) -> String:
 	return s if s.strip_edges() != "" else "Jogador %d" % (id + 1)
 
 func _ficha_ator(a: Actor) -> Array:
-	return [a.display_name, a.personagem, a.hoodie_color, a.team, a.humano, a.alive, a.kills]
+	return [a.display_name, a.personagem, a.hoodie_color, a.team, a.humano, a.alive, a.kills, a.place]
 
 func _enviar_inicio(p: Pessoa) -> void:
 	var lista := []
@@ -219,15 +222,33 @@ func saiu(peer: int) -> void:
 	p.caiu_em = passo / 60.0
 	p.fila.clear()
 	if aquecendo:
-		pessoas.erase(p)
-		_por_ator.erase(p.ator)
-		var a := p.ator
-		a.humano = false
-		a.display_name = "Bot %d" % (p.id + 1)
-		a.set_physics_process(true)
-		_para_todos(Protocolo.dic(Protocolo.Msg.PARTICIPANTE, {"id": p.id, "p": _ficha_ator(a)}))
+		p.ator.display_name = "Bot %d" % (p.id + 1)
+		_devolver_ao_bot(p)
 		if pessoas.is_empty():
 			espera_restante = 1.0e9
+
+## O lugar de quem saiu volta a ser jogado por um bot.
+func _devolver_ao_bot(p: Pessoa) -> void:
+	pessoas.erase(p)
+	_por_ator.erase(p.ator)
+	var a := p.ator
+	a.humano = false
+	a.max_slides = _slides_bot
+	a.input = ActorInput.new()
+	if not aquecendo:
+		var b := BotBrain.new()
+		b.setup(a, self, _rng.randi())
+		b.mode = BotBrain.Mode.SHIP if a.state == Actor.State.IN_SHIP else (BotBrain.Mode.ROAM if a.state == Actor.State.GROUND else BotBrain.Mode.SKY)
+		brains[p.id] = b
+	if a.alive:
+		a.set_physics_process(true)
+	_para_todos(Protocolo.dic(Protocolo.Msg.PARTICIPANTE, {"id": p.id, "p": _ficha_ator(a)}))
+
+## Quem caiu e não voltou no prazo perde o lugar, mesmo com outras pessoas jogando.
+func _vencer_reservas() -> void:
+	for p: Pessoa in pessoas.duplicate():
+		if p.peer == 0 and passo / 60.0 - p.caiu_em > cfg.tempo_reconexao:
+			_devolver_ao_bot(p)
 
 func receber(peer: int, b: PackedByteArray) -> void:
 	var p: Pessoa = por_peer.get(peer)
@@ -239,6 +260,8 @@ func receber(peer: int, b: PackedByteArray) -> void:
 				p.pronto = true
 				p.inv = true
 				_enviar_estado(p)
+				if not _pacote_fim.is_empty():
+					rede.enviar(peer, _pacote_fim)     # voltou quando já tinha acabado
 		Protocolo.Msg.ENTRADA:
 			_guardar_entradas(p, b)
 		Protocolo.Msg.ACAO:
@@ -260,7 +283,11 @@ func _guardar_entradas(p: Pessoa, b: PackedByteArray) -> void:
 	var ultimo := b.decode_u32(1)
 	var visto := b.decode_u32(5)
 	if p.seq_fila >= 0 and ultimo > p.seq_fila + 600:
-		return                       # salto impossível
+		if p.seco < Protocolo.HZ:
+			return                   # salto impossível
+		# a internet dela ficou muda por um bom tempo: recomeça a contagem daqui
+		p.fila.clear()
+		p.seq_fila = ultimo - n
 	for k in n:
 		var s := ultimo - (n - 1 - k)
 		if s <= p.seq_fila:
@@ -297,6 +324,10 @@ func _physics_process(delta: float) -> void:
 	for p in pessoas:
 		p.trocas = maxf(p.trocas - delta * 8.0, 0.0)
 		_andar(p, delta)
+		if p.ator.alive and p.ator.state == Actor.State.GROUND:
+			grade.mover(p.ator)      # é por aqui que os bots enxergam as pessoas
+	if passo % Protocolo.HZ == 0 and not aquecendo:
+		_vencer_reservas()
 	var t1 := Time.get_ticks_usec()
 	super(delta)
 	var t2 := Time.get_ticks_usec()
@@ -801,7 +832,8 @@ func _on_actor_died(victim: Actor, killer: Actor, source: String, headshot: bool
 			if a.alive:
 				a.place = 1
 				vencedor = a
-		_para_todos(Protocolo.dic(Protocolo.Msg.FIM, {"v": actors.find(vencedor)}))
+		_pacote_fim = Protocolo.dic(Protocolo.Msg.FIM, {"v": actors.find(vencedor)})
+		_para_todos(_pacote_fim)
 
 func _pacote_morte(victim: Actor, killer: Actor, source: String, headshot: bool) -> PackedByteArray:
 	return Protocolo.dic(Protocolo.Msg.MORTE, {"v": actors.find(victim), "k": actors.find(killer) if killer else -1, "f": source, "c": headshot,

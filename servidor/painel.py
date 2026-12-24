@@ -148,7 +148,11 @@ class Sala:
                 self.proc.wait(4)
             except subprocess.TimeoutExpired:
                 self.proc.terminate()
-                self.proc.wait(5)
+                try:
+                    self.proc.wait(5)
+                except subprocess.TimeoutExpired:
+                    self.proc.kill()
+                    self.proc.wait(5)
 
     def vigiar(self):
         """1 vez por segundo: mede, e reabre quando a partida acaba ou o processo cai."""
@@ -201,6 +205,10 @@ class Sala:
         self.erros += sum(1 for l in b[:fim].split(b"\n") if l.startswith((b"ERROR", b"SCRIPT ERROR", b"USER ERROR")))
 
     def ajustar(self, d):
+        with TRAVA:
+            self._ajustar(d)
+
+    def _ajustar(self, d):
         novo = dict(self.aj)
         for k, v in d.items():
             if k not in LIMITES:
@@ -213,8 +221,9 @@ class Sala:
             if o is not self and o.valor("porta") == novo.get("porta", self.valor("porta")):
                 raise ValueError("a sala %s já usa essa porta" % o.nome)
         self.aj = novo
-        with open(AJUSTES, "w", encoding="utf8") as f:
+        with open(AJUSTES + ".tmp", "w", encoding="utf8") as f:
             json.dump({s.nome: s.aj for s in SALAS.values()}, f, indent=1)
+        os.replace(AJUSTES + ".tmp", AJUSTES)
 
     def valor(self, chave):
         if chave in self.aj:
@@ -241,6 +250,7 @@ class Sala:
 
 
 SALAS = collections.OrderedDict()
+TRAVA = threading.Lock()
 PC = {"cpu": 0.0, "ram": 0, "total": 0, "nucleos": os.cpu_count()}
 
 

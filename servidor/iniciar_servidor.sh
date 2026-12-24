@@ -7,10 +7,11 @@ GODOT="${GODOT:-/opt/crownrush/godot}"
 CFG="${1:-nuvem.cfg}"
 [ -x "$GODOT" ] || { echo "Godot não encontrado: $GODOT (defina GODOT)"; exit 1; }
 [ -d .godot/imported ] || "$GODOT" --headless --path . --import || true   # só na primeira vez
+NOME="avulso_$(basename "$CFG" .cfg)"
 mkdir -p servidor/dados
-rm -f servidor/dados/avulso.json*
+rm -f "servidor/dados/$NOME.json"*
 while true; do
-  "$GODOT" --headless --path . res://scenes/servidor.tscn -- --config="servidor/$CFG" --estado="$PWD/servidor/dados/avulso.json"
+  "$GODOT" --headless --path . res://scenes/servidor.tscn -- --config="servidor/$CFG" --estado="$PWD/servidor/dados/$NOME.json"
   case $? in
     0) echo "Partida encerrada: abrindo a próxima..." ;;
     2) echo "A porta não abriu."; exit 2 ;;

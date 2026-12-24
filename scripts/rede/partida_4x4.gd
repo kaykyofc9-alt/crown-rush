@@ -16,7 +16,7 @@ var rodada := 0
 var placar := [0, 0]
 var fase: Fase = Fase.PREPARO
 var _fase_t := 0.0
-var _luta := false
+var _venceu := -1                # time que levou a última rodada (-1 = empate)
 var _acabou := false
 var _pos: Array = []             # onde cada um nasce nesta rodada
 
@@ -112,12 +112,13 @@ func _escolher_arena() -> Dictionary:
 	var p := island.random_land_point(_rng, 300.0)
 	return {"centro": Vector2(p.x, p.z), "lados": [{"pontos": [p], "yaw": 0.0}, {"pontos": [p + Vector3(6, 0.5, 0)], "yaw": PI}]}
 
-func _pacote_rodada(quem_venceu := -1) -> PackedByteArray:
-	return Protocolo.dic(Protocolo.Msg.RODADA, {"r": rodada, "p": placar, "f": fase, "t": _fase_t, "v": quem_venceu, "pos": _pos if fase == Fase.PREPARO else [],
+func _pacote_rodada() -> PackedByteArray:
+	return Protocolo.dic(Protocolo.Msg.RODADA, {"r": rodada, "p": placar, "f": fase, "t": _fase_t, "v": _venceu, "pos": _pos if fase == Fase.PREPARO else [],
 		"meta": cfg.rodadas_para_vencer})
 
 func _physics_process(delta: float) -> void:
 	congelado = not aquecendo and fase == Fase.PREPARO
+	tregua = fase != Fase.LUTA
 	super(delta)
 	if aquecendo or _acabou:
 		return
@@ -149,7 +150,7 @@ func _physics_process(delta: float) -> void:
 				for a in actors:
 					if a.alive:
 						soma[a.team] += a.health + a.shield
-				_fim_rodada(0 if soma[0] >= soma[1] else 1)
+				_fim_rodada(-1 if is_equal_approx(soma[0], soma[1]) else (0 if soma[0] > soma[1] else 1))
 		Fase.FIM:
 			if _fase_t <= 0.0:
 				if maxi(placar[0], placar[1]) >= cfg.rodadas_para_vencer:
@@ -164,7 +165,8 @@ func _fim_rodada(quem: int) -> void:
 		placar[quem] += 1
 	zone.phase = ZoneController.Phase.IDLE
 	zone.phase_index = -1
-	_para_todos(_pacote_rodada(quem))
+	_venceu = quem
+	_para_todos(_pacote_rodada())
 
 func _fim_partida(quem: int) -> void:
 	_acabou = true
@@ -172,7 +174,8 @@ func _fim_partida(quem: int) -> void:
 	_fim_t = 0.0
 	for a in actors:
 		a.place = 1 if a.team == quem else 2
-	_para_todos(Protocolo.dic(Protocolo.Msg.FIM, {"time": quem, "p": placar}))
+	_pacote_fim = Protocolo.dic(Protocolo.Msg.FIM, {"time": quem, "p": placar})
+	_para_todos(_pacote_fim)
 
 func _on_actor_died(victim: Actor, killer: Actor, source: String, headshot: bool) -> void:
 	grade.tirar(victim)

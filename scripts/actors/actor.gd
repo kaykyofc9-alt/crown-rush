@@ -2225,7 +2225,7 @@ func take_damage(amount: float, attacker: Actor, headshot: bool, source: String,
 	if _lod > SIM.passo_combate_longe:
 		promover()
 	_hurt_timer = 4.0
-	if not alive or amount <= 0.0 or arena.get("aquecendo") or (arena.get("equipes") and attacker != null and attacker != self and attacker.team == team):
+	if not alive or amount <= 0.0 or arena.get("aquecendo") or arena.get("tregua") or (arena.get("equipes") and attacker != null and attacker != self and attacker.team == team):
 		return 0.0
 	var left := amount
 	if not ignore_shield and shield > 0.0:
@@ -2607,7 +2607,7 @@ func reiniciar_para_balao(melee: WeaponData) -> void:
 	shield = rules.start_shield
 	agua.reiniciar()
 	_soltar_gatilho = false
-	stance = Stance.STAND
+	_set_stance(Stance.STAND)        # (acerta também o tamanho do corpo na colisão)
 	aiming = false
 	_use_left = 0.0
 	velocity = Vector3.ZERO
