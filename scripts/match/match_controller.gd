@@ -1009,6 +1009,8 @@ func spawn_projectile(shooter: Actor, d: WeaponData, from: Vector3, dir: Vector3
 func on_player_fired(d: WeaponData) -> void:
 	# Recuo previsível (sobe) + pequena aleatoriedade lateral.
 	rig.add_look(_rng.randf_range(-d.recoil_yaw, d.recoil_yaw), -d.recoil_pitch * (0.6 if player.aiming else 1.0))
+	if controller:
+		controller.assist.registrar_recuo(d.recoil_pitch * (0.6 if player.aiming else 1.0))
 	hud.on_fired()
 
 func _on_player_dealt(target: Actor, amount: float, headshot: bool, point: Vector3, shield_broke: bool) -> void:

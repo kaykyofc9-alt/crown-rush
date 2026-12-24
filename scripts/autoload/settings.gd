@@ -21,6 +21,12 @@ var master_volume := 0.8
 var force_touch := false      # mostra controles de toque também no PC
 # geral
 var mira_assistida := true
+## Assistência de mira: 0 padrão, 1 precisão, 2 controle total (desligada). A força máxima de
+## cada modo fica em resources/aim_assist, fora do alcance do arquivo de configurações.
+var assist_toque := 0
+var assist_mouse := 0
+## Só para comparar com o sistema antigo nos testes (--mira-original).
+var assist_original := false
 ## Curva de entrada da câmera: 0 = Linear (movimento bruto), 1 = Exponencial (suaviza o
 ## começo do movimento para microajustes; movimentos grandes ficam rápidos).
 var curva_mira := 1
@@ -97,6 +103,10 @@ func load_settings() -> void:
 	# vários sistemas indexam tabelas [Baixo, Médio, Alto, Ultra] pela qualidade
 	quality = clampi(quality, 0, 3)
 	vegetacao = clampi(vegetacao, -1, 3)
+	if not cfg.has_section_key("extra", "assist_toque") and (not mira_assistida or aim_assist <= 0.0):
+		assist_toque = 2      # quem já jogava sem assistência continua sem
+	assist_toque = clampi(assist_toque, 0, 2)
+	assist_mouse = clampi(assist_mouse, 0, 2)
 	if not participantes in TAMANHOS:
 		participantes = 50
 	grama = clampi(grama, -1, 3)
@@ -106,7 +116,7 @@ func load_settings() -> void:
 	if fps_limit != 0:
 		fps_limit = clampi(fps_limit, 30, 240)
 
-const _EXTRAS := ["mira_assistida", "curva_mira", "giroscopio", "sens_giro", "giro_quando", "vibracao", "exibir_dano", "efeitos_abate", "participantes", "medalhas_abate", "intensidade_medalha", "narrador", "vol_narrador", "vol_abate", "first_blood_global", "notificacoes",
+const _EXTRAS := ["mira_assistida", "assist_toque", "assist_mouse", "curva_mira", "giroscopio", "sens_giro", "giro_quando", "vibracao", "exibir_dano", "efeitos_abate", "participantes", "medalhas_abate", "intensidade_medalha", "narrador", "vol_narrador", "vol_abate", "first_blood_global", "notificacoes",
 	"sens_ponto", "sens_2x", "sens_4x", "sens_sniper", "sens_livre", "sombras", "antialias",
 	"distancia", "dist_camera", "vegetacao", "versao_arvores", "grama", "grama_auto", "efeitos", "vol_musica", "vol_efeitos", "vol_ui", "hud_layout"]
 

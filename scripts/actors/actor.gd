@@ -1543,6 +1543,12 @@ func eye_position() -> Vector3:
 			h = 0.45
 	return global_position + Vector3.UP * h
 
+## Centro do peito para a assistência de mira: proporcional à altura do pescoço da postura
+## atual (em pé, agachado, deitado, nadando) e baixo no deslize, como a hitbox.
+func ponto_peito() -> Vector3:
+	var h := (head_line() if _slide_t <= 0.0 else minf(head_line(), 0.95)) * AimAssistController.CFG.altura_peito
+	return (get_global_transform_interpolated().origin if is_inside_tree() else global_position) + Vector3.UP * h
+
 func head_line() -> float:
 	if agua and agua.nadando:
 		return 1.3

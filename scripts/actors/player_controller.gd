@@ -12,12 +12,15 @@ var touch: TouchControls
 var arena: Node
 var _mouse_look := Vector2.ZERO
 var _aim_toggle := false
+var assist := AimAssistController.new()
 
 func setup(p_actor: Actor, p_rig: CameraRig, p_touch: TouchControls, p_arena: Node) -> void:
 	actor = p_actor
 	rig = p_rig
 	touch = p_touch
 	arena = p_arena
+	AimAssistDebug.ligar(self, arena)
+	Settings.assist_original = "--mira-original" in OS.get_cmdline_user_args()
 	if not Settings.is_touch():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
@@ -257,7 +260,14 @@ func _process(delta: float) -> void:
 		dx += rad_to_deg(-g.y * delta) * gs
 		dy += rad_to_deg(-g.x * delta) * gs
 	var held := actor.inventory.held()
-	if held and touch_mode and not giro_on and Settings.mira_assistida and Settings.aim_assist > 0.0:
+	if not Settings.assist_original:
+		if giro_on or (arena.mochila != null and arena.mochila.aberta) or arena.finished or arena.aquecendo:
+			assist.desligar()
+		else:
+			var giro := assist.aplicar(dx, dy, delta, actor, rig, arena, inp.fire and held != null and held.mag > 0 and held.reloading <= 0.0, touch_mode)
+			dx = giro.x
+			dy = giro.y
+	elif held and touch_mode and not giro_on and Settings.mira_assistida and Settings.aim_assist > 0.0:
 		var t := _assist_target()
 		if t != null:
 			# Desacelera o giro em cima do alvo e puxa de leve quando atira.

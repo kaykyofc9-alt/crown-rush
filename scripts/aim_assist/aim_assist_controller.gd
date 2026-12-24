@@ -1,0 +1,150 @@
+class_name AimAssistController
+extends RefCounted
+## Assistência de mira do jogador local (nunca roda para bots). A mira gruda no PEITO de quem
+## o jogador já está mirando e atira; puxar para cima solta e a capa é por conta dele. Mexe só
+## no giro da câmera: bala, dispersão, recuo, dano e hitbox são os mesmos.
+
+const CFG: AimAssistConfig = preload("res://resources/aim_assist/geral.tres")
+enum Modo { PADRAO, PRECISAO, DESLIGADA }
+
+var seletor := AimTargetSelector.new(CFG)
+var puxada := AimBreakout.new()
+var forca := 0.0                 # depois de arma, mira, distância e modo (0..1)
+var resistencia := Vector2.ONE   # multiplicador de sensibilidade em uso
+var correcao := Vector2.ZERO     # graus somados neste quadro (lado, altura)
+var na_cabeca := false           # o jogador está mirando acima do pescoço por conta própria
+var custo_us := 0
+var _entrada := 0.0
+var _atirava := false
+var _alvo_ant: Actor
+var _dir_ant := Vector2.ZERO
+var _giro := Vector2.ZERO        # velocidade angular do alvo, suavizada
+var _recuo := 0.0                # recuo ainda não compensado: a assistência não o desfaz
+var _movido := 0.0
+
+func modo(toque: bool) -> int:
+	return Settings.assist_toque if toque else Settings.assist_mouse
+
+## A arma subiu a mira sozinha (não foi o jogador).
+func registrar_recuo(graus: float) -> void:
+	_recuo = minf(_recuo + graus, 12.0)
+
+func desligar() -> void:
+	seletor.soltar()
+	puxada.zerar()
+	_entrada = 0.0
+	forca = 0.0
+	resistencia = Vector2.ONE
+	correcao = Vector2.ZERO
+	na_cabeca = false
+	_alvo_ant = null
+
+## Estados em que não há assistência nenhuma.
+func _pode(eu: Actor, w: WeaponInstance) -> bool:
+	if w == null or w.is_melee() or w.data.kind == WeaponData.Kind.SNIPER:
+		return false
+	return eu.alive and eu.state == Actor.State.GROUND and eu.veiculo == null and not eu.agua.molhado() \
+		and not (eu.drone != null and eu.drone.ativo()) and not (eu.escudo != null and eu.escudo.ligado()) \
+		and eu.using_item() == "" and not eu.is_vaulting() and not eu.maos_ocupadas() and not eu.modo_construir
+
+## dx/dy: graus pedidos pelo jogador (dx > 0 direita, dy > 0 baixo). Devolve o giro final.
+func aplicar(dx: float, dy: float, dt: float, eu: Actor, rig: CameraRig, arena: Node, atirando: bool, toque: bool) -> Vector2:
+	var t0 := Time.get_ticks_usec()
+	var r := _aplicar(dx, dy, dt, eu, rig, arena, atirando, toque)
+	custo_us = Time.get_ticks_usec() - t0
+	return r
+
+func _aplicar(dx: float, dy: float, dt: float, eu: Actor, rig: CameraRig, arena: Node, atirando: bool, toque: bool) -> Vector2:
+	var pedido := Vector2(dx, dy)
+	var w := eu.inventory.held()
+	var qual := modo(toque)
+	if qual == Modo.DESLIGADA or dt <= 0.0 or rig.olho_livre or not _pode(eu, w):
+		desligar()
+		_recuo = 0.0
+		return pedido
+	var p := CFG.perfil(w.data.kind)
+	var mult := CFG.multiplicador_mira(eu.aiming, rig.zoom) * (CFG.modo_padrao if qual == Modo.PADRAO else CFG.modo_precisao) * (1.0 if toque else CFG.fator_mouse)
+	if p == null or p.proibida or mult <= 0.0:
+		desligar()
+		return pedido
+	# o recuo que o jogador já puxou de volta deixa de contar; o resto some devagar sem atirar
+	if dy > 0.0:
+		_recuo = maxf(_recuo - dy, 0.0)
+	if not atirando:
+		_recuo = move_toward(_recuo, 0.0, dt * 20.0)
+	# nova intenção depois de um abate: soltou o gatilho ou mexeu a mira de propósito
+	_movido = maxf(_movido * exp(-dt / 0.3) + pedido.length(), 0.0)
+	if seletor.esperando_intencao and (not atirando or _movido > 2.5):
+		seletor.esperando_intencao = false
+	var cam := rig.camera.global_position
+	var frente := rig.aim_forward_base()
+	seletor.atualizar(dt, eu, arena, cam, frente, p, pedido)
+	var alvo := seletor.alvo
+	if alvo != _alvo_ant:
+		_alvo_ant = alvo
+		puxada.zerar()
+		_entrada = 0.0
+		_giro = Vector2.ZERO
+		_dir_ant = Vector2.INF
+		na_cabeca = false
+	if alvo == null:
+		forca = 0.0
+		resistencia = resistencia.move_toward(Vector2.ONE, dt / CFG.saida)
+		correcao = Vector2.ZERO
+		_atirava = atirando
+		return pedido * resistencia
+
+	# --- geometria: erro angular até o peito e altura da cabeça, em graus
+	var peito := alvo.ponto_peito()
+	var para := peito - cam
+	var dist := maxf(para.length(), 0.5)
+	var quer := Vector2(rad_to_deg(atan2(-para.x, -para.z)), rad_to_deg(asin(clampf(para.y / dist, -1.0, 1.0))))
+	var erro := Vector2(wrapf(quer.x - rad_to_deg(rig.yaw), -180.0, 180.0), quer.y - (rad_to_deg(rig.pitch) - _recuo))
+	var grau := rad_to_deg(1.0 / dist)                      # graus por metro nesta distância
+	var pescoco := (alvo.head_line() * (1.0 - CFG.altura_peito)) * grau    # do peito ao pescoço
+	var acima := rad_to_deg(rig.pitch) - quer.y             # mira acima do peito (graus)
+	var alcance := minf(p.alcance, CFG.alcance_maximo)
+	var longe := clampf(inverse_lerp(alcance, alcance * CFG.alcance_cheio, eu.global_position.distance_to(alvo.global_position)), 0.0, 1.0)
+	forca = p.intensidade * mult * longe
+
+	# --- intenção do jogador (antes da resistência)
+	var escala := clampf(CFG.distancia_base / dist, 0.35, 1.6)
+	puxada.atualizar(dt, -dy, -dx, erro.x, CFG.toque_inicio if toque else CFG.mouse_inicio, CFG.toque_fim if toque else CFG.mouse_fim, escala, CFG)
+	if atirando and not _atirava and acima > pescoco * 0.75:
+		na_cabeca = true                # já mirava na cabeça: não puxa para baixo
+	elif puxada.fator > 0.6 and acima - _recuo > pescoco * 0.6:
+		na_cabeca = true                # chegou lá puxando: fica com ele
+	elif acima < pescoco * 0.35 and puxada.fator < 0.2:
+		na_cabeca = false
+	if not atirando and _atirava:
+		na_cabeca = false
+	_atirava = atirando
+	var solto := 1.0 if na_cabeca else puxada.fator
+
+	# --- resistência perto do tronco (nunca trava, nunca muda o que está salvo)
+	var perto := 1.0 - smoothstep(0.35 * grau, 0.35 * grau + 1.6, Vector2(erro.x, maxf(absf(acima) - pescoco * 0.5, 0.0)).length())
+	var mais := CFG.atirando_mais if atirando else 0.0
+	var segura := perto * forca / maxf(p.intensidade, 0.01) * (1.0 - puxada.fuga)
+	resistencia.x = maxf(lerpf(1.0, CFG.sens_lado - mais, segura), CFG.sens_minima)
+	resistencia.y = maxf(lerpf(1.0, CFG.sens_altura - mais, segura * (1.0 - solto)), CFG.sens_minima)
+
+	# --- atração, só atirando
+	_entrada = move_toward(_entrada, 1.0 if atirando else 0.0, dt / (CFG.entrada if atirando else CFG.saida))
+	var ang := Vector2(quer.x, quer.y)
+	if _dir_ant != Vector2.INF:
+		var v := Vector2(wrapf(ang.x - _dir_ant.x, -180.0, 180.0), ang.y - _dir_ant.y) / dt
+		_giro = _giro.lerp(v.limit_length(90.0), 1.0 - exp(-dt * 14.0))
+	_dir_ant = ang
+	correcao = Vector2.ZERO
+	var k := _entrada * forca * (1.0 - puxada.fuga)
+	if k > 0.001:
+		var ex := signf(erro.x) * maxf(absf(erro.x) - CFG.folga_lado * grau, 0.0)
+		var ey := signf(erro.y) * maxf(absf(erro.y) - CFG.folga_altura * grau, 0.0)
+		correcao.x = ex * (1.0 - exp(-CFG.velocidade * CFG.horizontal * k * dt))
+		correcao.y = ey * (1.0 - exp(-CFG.velocidade * CFG.vertical * k * (1.0 - solto) * dt))
+		# acompanha só parte do deslocamento do alvo; o resto é do jogador
+		var segue := CFG.acompanhar * k
+		correcao.x += _giro.x * segue * dt
+		correcao.y += _giro.y * segue * (1.0 - solto) * dt
+		correcao = correcao.limit_length(CFG.graus_por_segundo * dt)
+	return Vector2(dx * resistencia.x - correcao.x, dy * resistencia.y - correcao.y)

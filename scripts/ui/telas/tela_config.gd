@@ -104,12 +104,16 @@ func _nota(t: String) -> void:
 	_lista.add_child(l)
 
 # ---------------------------------------------------------------- abas
+const MODOS_ASSIST := ["Padrão", "Precisão", "Controle total"]
 func _geral() -> void:
 	_opcoes("Idioma", ["Português (BR)"], 0, func(_i: int) -> void: pass)
 	_nota("Outros idiomas chegam em atualizações futuras.")
 	_secao("COMBATE")
-	_chave("Mira assistida (toque)", "mira_assistida")
-	_deslizante("Força da mira assistida", "aim_assist", 0.0, 1.0, 0.05, "%.0f%%", 100.0)
+	_secao("ASSISTÊNCIA DE MIRA")
+	_opcoes("No toque", MODOS_ASSIST, Settings.assist_toque, func(i: int) -> void: Settings.assist_toque = i)
+	_opcoes("No mouse", MODOS_ASSIST, Settings.assist_mouse, func(i: int) -> void: Settings.assist_mouse = i)
+	_nota("Padrão: atirando, a mira gruda no peito de quem você já está mirando; puxe para cima para acertar a capa. Precisão: metade da força. Controle total: sem ajuda. Snipers e a mira 8x são sempre manuais.")
+	_secao("CÂMERA E COMBATE")
 	_opcoes("Curva da câmera", ["Linear", "Exponencial"], Settings.curva_mira, func(i: int) -> void: Settings.curva_mira = i)
 	_nota("Linear: o dedo/mouse move a câmera do jeito que vier (bom para acompanhar de perto). Exponencial: movimentos pequenos ficam mais suaves (microajustes de longe) e os grandes, rápidos.")
 	_chave("Mira por giroscópio", "giroscopio")
