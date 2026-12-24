@@ -53,6 +53,7 @@ var efeito_queda: EfeitoQueda
 var _baus: Array[Bau] = []
 ## Sala de espera: sem dano até o balão sair.
 var aquecendo := false
+var abates: KillAnnouncerManager
 var espera_restante := 0.0
 var sala: SalaEspera
 var _sala_pickups: Array[LootPickup] = []
@@ -685,6 +686,9 @@ func _build_ui() -> void:
 	layer.add_child(mochila)
 	mochila.setup(self)
 	hud.setup(self)
+	abates = KillAnnouncerManager.new()
+	add_child(abates)
+	abates.setup(player)
 	controller = PlayerController.new()
 	add_child(controller)
 	controller.setup(player, rig, touch, self)
@@ -902,7 +906,7 @@ func _on_player_dealt(target: Actor, amount: float, headshot: bool, point: Vecto
 			effects.damage_number(point, vida, false, false, 0.35 if dois else 0.0)
 	hud.hit_marker(headshot, not target.alive)
 	if not target.alive:
-		Sfx.play("kill", -2.0)
+		pass   # medalha, voz e som do abate: KillAnnouncerManager
 		if Settings.efeitos_abate:
 			hud.efeito_abate()
 		Settings.vibrar(60)
@@ -972,7 +976,9 @@ func _on_actor_died(victim: Actor, killer: Actor, source: String, headshot: bool
 	else:
 		text = "%s foi eliminado (%s)" % [victim.display_name, source]
 	kill_feed.emit(text, headshot)
-	if killer == player:
+	if not aquecendo and not finished:
+		abates.registrar(victim, killer, source, headshot)
+	if killer == player and not Settings.medalhas_abate:
 		message.emit("Eliminou %s! %d abate(s)" % [victim.display_name, player.kills])
 	if espectador != null:
 		espectador.ao_cair(victim, killer)

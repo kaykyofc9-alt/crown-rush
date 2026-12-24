@@ -178,6 +178,10 @@ func _sintetizar_tudo() -> void:
 	st["escalar"] = va["escalar"][0]
 	st["land"] = _make(SfxRealista.pouso(false, 81))
 	st["zone"] = _make(SfxRealista.sirene())
+	st["abate"] = _make(SfxRealista.abate(false))
+	st["abate_cabeca"] = _make(SfxRealista.abate(true))
+	for i in 3:
+		st["conquista_%d" % (i + 1)] = _make(SfxRealista.conquista(i + 1))
 	st["kill"] = _arpejo([784.0, 988.0, 1175.0, 1568.0], 0.05, 0.4)
 	st["heal"] = _cura()
 	st["vento"] = _vento_laco()

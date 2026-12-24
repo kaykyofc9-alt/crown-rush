@@ -89,6 +89,10 @@ func _on_message(t: String) -> void:
 	_message = t.replace("Paraquedas abre sozinho", "Planador abre sozinho")
 	_message_t = 3.0
 
+## O aviso do alto espera a medalha de abate sair (os dois usam o mesmo lugar).
+func _com_medalha() -> bool:
+	return arena != null and arena.abates != null and arena.abates.medalha.visible
+
 func toast(t: String) -> void:
 	_toasts.push_front({"text": t, "t": 1.6})
 	if _toasts.size() > 4:
@@ -148,7 +152,8 @@ func _process(delta: float) -> void:
 	_hit_t = maxf(_hit_t - delta, 0.0)
 	_abate_t = maxf(_abate_t - delta, 0.0)
 	_damage_t = maxf(_damage_t - delta, 0.0)
-	_message_t = maxf(_message_t - delta, 0.0)
+	if not _com_medalha():
+		_message_t = maxf(_message_t - delta, 0.0)
 	_fade = maxf(_fade - delta / maxf(_fade_dur, 0.05), 0.0)
 	_golpe_t = maxf(_golpe_t - delta, 0.0)
 	for i in range(_sons.size() - 1, -1, -1):
@@ -267,7 +272,8 @@ func _draw() -> void:
 		for i in 6:
 			var w := (6 - i) * 7.0 * k
 			draw_rect(Rect2(Vector2.ZERO, sv).grow(-i * 7.0 * k), Color(1, 0.75, 0.15, 0.06 * a), false, w)
-		_text(c + Vector2(0, -70 * k - (1.0 - a) * 20.0 * k), "ABATE", int(34 * k), Color(1, 0.82, 0.2, a), true)
+		if not Settings.medalhas_abate:
+			_text(c + Vector2(0, -70 * k - (1.0 - a) * 20.0 * k), "ABATE", int(34 * k), Color(1, 0.82, 0.2, a), true)
 
 	# Progresso de recarga / cura.
 	var prog := p.reload_progress()
@@ -287,7 +293,7 @@ func _draw() -> void:
 	_draw_topo(s, k, c, p)
 
 	# Mensagem central e itens coletados.
-	if _message_t > 0.0:
+	if _message_t > 0.0 and not _com_medalha():
 		_text(Vector2(c.x, s.y * 0.3), _message, int(26 * k), Color(1, 0.9, 0.4, minf(_message_t, 1.0)), true)
 	for i in _toasts.size():
 		_text(Vector2(c.x + 180 * k, s.y * 0.62 + i * 22 * k), _toasts[i].text, int(17 * k), Color(0.8, 1, 0.8, minf(_toasts[i].t, 1.0)))

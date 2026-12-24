@@ -118,6 +118,8 @@ func _geral() -> void:
 	_nota("Com o giroscópio ligado, inclinar o celular gira a câmera e a mira assistida fica desligada. Dica: atirar sem mirar (escopeta e SMG) mantém a velocidade máxima; mirar deixa você mais lento e mais preciso. Mirar parado por um instante fecha a mira e o 1º tiro vai no centro.")
 	_chave("Exibir números de dano", "exibir_dano")
 	_chave("Efeitos de abate", "efeitos_abate")
+	_chave("Medalhas de abate", "medalhas_abate")
+	_deslizante("Intensidade das medalhas", "intensidade_medalha", 0.0, 1.0, 0.1)
 	_secao("SISTEMA")
 	_chave("Vibração", "vibracao")
 	_chave("Notificações na partida", "notificacoes")
@@ -177,6 +179,10 @@ func _som() -> void:
 	_deslizante("Música", "vol_musica", 0.0, 1.0, 0.05)
 	_deslizante("Efeitos", "vol_efeitos", 0.0, 1.0, 0.05)
 	_deslizante("Interface", "vol_ui", 0.0, 1.0, 0.05)
+	_chave("Narrador de abates", "narrador")
+	_deslizante("Volume do narrador", "vol_narrador", 0.0, 1.0, 0.05)
+	_deslizante("Som de abate", "vol_abate", 0.0, 1.0, 0.05)
+	_chave("Anunciar o First Blood dos outros", "first_blood_global")
 	_nota("Chat de voz e microfone chegam com o modo online.")
 
 func _conta() -> void:

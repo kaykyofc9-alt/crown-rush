@@ -473,3 +473,54 @@ static func motor_afoga() -> PackedFloat32Array:
 	for k in 16:
 		_gota(s, rng.randf_range(0.5, 2.0), rng.randf_range(150.0, 420.0), 0.1, 0.22)
 	return _normalizar(s, 0.85)
+
+# ---------------------------------------------------------------- abates
+## Metal batido: parciais que não são múltiplas exatas, cada uma morrendo no seu tempo.
+static func _metal(s: PackedFloat32Array, t0: float, f: float, dur: float, vol: float) -> void:
+	var i0 := int(t0 * RATE)
+	for p: Array in [[1.0, 1.0, 1.0], [2.76, 0.6, 0.55], [5.4, 0.38, 0.3], [8.93, 0.2, 0.16]]:
+		var w: float = TAU * f * float(p[0]) / RATE
+		var q: float = 5.0 / (dur * float(p[2]) * RATE)
+		for i in mini(int(dur * RATE), s.size() - i0):
+			s[i0 + i] += sin(w * i) * exp(-i * q) * vol * float(p[1])
+
+## Confirmação de abate: soco grave e um "tim" de medalha. Cabeça: estalo seco e metal agudo.
+static func abate(cabeca: bool) -> PackedFloat32Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 901
+	var n := int(RATE * (0.75 if cabeca else 0.5))
+	var estalo := _pf(_rz(n, rng), 3400.0 if cabeca else 1500.0, 0.7)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var fase := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		fase += TAU * (48.0 + 120.0 * exp(-t * 32.0)) / RATE
+		s[i] = sin(fase) * exp(-t * 15.0) * 0.95 + estalo[i] * exp(-t * (70.0 if cabeca else 48.0)) * 1.5
+	if cabeca:
+		_metal(s, 0.012, 1480.0, 0.6, 0.34)
+		_metal(s, 0.07, 2217.0, 0.5, 0.2)
+	else:
+		_metal(s, 0.025, 880.0, 0.4, 0.22)
+	return _normalizar(s, 0.85)
+
+## Conquista: acorde de metal subindo, com varredura de ar. nivel 1..3 = mais cheio.
+static func conquista(nivel: int) -> PackedFloat32Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 910 + nivel
+	var n := int(RATE * (0.7 + 0.3 * nivel))
+	var ar := _pf(_rz(n, rng), 1900.0, 0.6)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	for i in n:
+		var t := float(i) / RATE
+		s[i] = ar[i] * smoothstep(0.0, 0.09, t) * exp(-maxf(t - 0.09, 0.0) * 12.0) * 0.5
+	var notas := [[392.0, 587.33], [349.23, 523.25, 698.46], [293.66, 440.0, 587.33, 880.0]][nivel - 1] as Array
+	for k in notas.size():
+		var f: float = notas[k]
+		_metal(s, 0.05 + k * 0.055, f, n / RATE - 0.3, 0.2)
+		for i in n - int(0.3 * RATE):
+			var t := float(i) / RATE
+			var v := fmod(t * f, 1.0) * 2.0 - 1.0
+			s[i + int((0.05 + k * 0.055) * RATE)] += (v * 0.35 + sin(TAU * f * 0.5 * t) * 0.6) * smoothstep(0.0, 0.03, t) * exp(-t * 4.2) * 0.13
+	return _normalizar(s, 0.75)

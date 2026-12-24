@@ -45,7 +45,9 @@ func _ready() -> void:
 			_buttons[nome].alfa = float(o.get("alfa", 1.0))
 
 ## Botões que o jogador pode mover no editor de HUD.
-const EDITAVEIS := ["sprint", "fire", "aim", "weapon", "crouch", "jump", "reload", "slot_m", "prone", "slide", "olho", "tras", "mochila", "e_guard", "e_bastion", "e_dome", "a_drone", "a_kit", "folego"]
+const EDITAVEIS := ["sprint", "fire", "aim", "weapon", "crouch", "jump", "reload", "slot_m", "prone", "slide", "olho", "tras", "mochila", "e_guard", "e_bastion", "e_dome", "a_drone", "a_kit", "folego", "medalha"]
+## Centro da medalha de abate (a partir do meio do topo), longe da mira.
+const MEDALHA_POS := Vector2(0, 140)
 
 ## Arte dos botões (recortada da referência de HUD do projeto). Sem arte: base vazia + ícone.
 const ARTE := {"sprint": "correr", "fire": "fogo", "aim": "mira", "weapon": "trocar", "crouch": "agachar",
@@ -109,6 +111,7 @@ static func layout_padrao() -> Dictionary:
 	add.call("a_kit", Vector2(-290, -130), 46, "kit", Vector2(1, 1))
 	# barra de fôlego (só desenhada pelo HUD; aqui para o editor poder mover)
 	add.call("folego", Vector2(22, -11), 14, "folego", Vector2(0, 1))
+	add.call("medalha", MEDALHA_POS, 60, "caveira", Vector2(0.5, 0))
 	# barra de itens (6 casas de 76 px, centrada)
 	for i in 6:
 		add.call("hot%d" % i, Vector2(-200 + i * 80, -58), 38, "", Vector2(0.5, 1))
@@ -136,7 +139,7 @@ func _is_visible(name: String) -> bool:
 		return name == "sprint" and not in_ship
 	if in_ship:
 		return name == "eject"
-	if name == "eject" or name == "folego":
+	if name == "eject" or name == "folego" or name == "medalha":
 		return false
 	if name == "swap":
 		return context_swap != ""

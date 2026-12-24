@@ -32,6 +32,13 @@ var giro_quando := 0
 var vibracao := true
 var exibir_dano := true
 var efeitos_abate := true
+# abates: medalha no alto da tela e narrador
+var medalhas_abate := true
+var intensidade_medalha := 1.0
+var narrador := true
+var vol_narrador := 0.9
+var vol_abate := 0.9
+var first_blood_global := false
 var notificacoes := true
 # sensibilidade por mira (multiplicam a sensibilidade geral)
 var sens_ponto := 0.8         # mira sem zoom / ponto vermelho
@@ -94,7 +101,7 @@ func load_settings() -> void:
 	if fps_limit != 0:
 		fps_limit = clampi(fps_limit, 30, 240)
 
-const _EXTRAS := ["mira_assistida", "curva_mira", "giroscopio", "sens_giro", "giro_quando", "vibracao", "exibir_dano", "efeitos_abate", "notificacoes",
+const _EXTRAS := ["mira_assistida", "curva_mira", "giroscopio", "sens_giro", "giro_quando", "vibracao", "exibir_dano", "efeitos_abate", "medalhas_abate", "intensidade_medalha", "narrador", "vol_narrador", "vol_abate", "first_blood_global", "notificacoes",
 	"sens_ponto", "sens_2x", "sens_4x", "sens_sniper", "sens_livre", "sombras", "antialias",
 	"distancia", "dist_camera", "vegetacao", "versao_arvores", "grama", "grama_auto", "efeitos", "vol_musica", "vol_efeitos", "vol_ui", "hud_layout"]
 
@@ -142,14 +149,14 @@ func apply() -> void:
 	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if antialias and quality < 3 else Viewport.SCREEN_SPACE_AA_DISABLED
 	_garantir_barramentos()
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(master_volume, 0.001)))
-	for b in [["Musica", vol_musica], ["Efeitos", vol_efeitos], ["Interface", vol_ui]]:
+	for b in [["Musica", vol_musica], ["Efeitos", vol_efeitos], ["Interface", vol_ui], ["KillAnnouncer", vol_narrador]]:
 		var i := AudioServer.get_bus_index(b[0])
 		AudioServer.set_bus_volume_db(i, linear_to_db(maxf(float(b[1]), 0.001)))
 	changed.emit()
 
 ## Barramentos de áudio separados (música, efeitos, interface), criados em código.
 func _garantir_barramentos() -> void:
-	for nome in ["Musica", "Efeitos", "Interface"]:
+	for nome in ["Musica", "Efeitos", "Interface", "KillAnnouncer"]:
 		if AudioServer.get_bus_index(nome) == -1:
 			AudioServer.add_bus()
 			var i := AudioServer.bus_count - 1
