@@ -594,7 +594,7 @@ func pickups_near(pos: Vector3, radius: float) -> Array:
 					out.append(p)
 	return out
 
-func nearest_pickup(pos: Vector3, radius: float, who: Actor) -> LootPickup:
+func nearest_pickup(pos: Vector3, radius: float, who: Actor, ignorar := {}) -> LootPickup:
 	var best: LootPickup = null
 	var best_d := radius * radius
 	var cells := ceili(radius / PICKUP_CELL)
@@ -608,7 +608,9 @@ func nearest_pickup(pos: Vector3, radius: float, who: Actor) -> LootPickup:
 				if p.kind == LootPickup.Kind.WEAPON and (who.inventory.has_weapon_id(p.weapon.id) or (who.inventory.free_slot() < 0)):
 					continue
 				var d: float = p.global_position.distance_squared_to(pos)
-				if d < best_d:
+				var dy: float = p.global_position.y - pos.y
+				d += dy * dy * 8.0       # outro andar custa bem mais que o mesmo tanto no chão
+				if d < best_d and not ignorar.has(p):
 					best_d = d
 					best = p
 	return best

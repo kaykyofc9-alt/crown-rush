@@ -169,6 +169,7 @@ func update(delta: float) -> void:
 	_inv_cd -= delta
 	if _na_agua(delta):
 		return
+	_vigiar(delta)
 	_think -= delta
 	if _think <= 0.0 and arena.pode_decidir(actor.em_perigo, -_think):
 		_decide()
@@ -205,6 +206,35 @@ func _intervalo() -> float:
 	if actor._lod <= actor.SIM.passo_medio:
 		return actor.SIM.pensar_medio
 	return actor.SIM.pensar_longe
+
+## Quem não sai do lugar por alguns segundos querendo ir a algum lugar (item em outro andar,
+## parede sem saída) desiste daquele alvo por um tempo e escolhe outro.
+const EMPACAR_T := 6.0
+var _desistiu := {}              # item -> quando pode tentar de novo
+var _empacado := false
+var _vigia_t := 0.0
+var _vigia_pos := Vector3.INF
+func _vigiar(delta: float) -> void:
+	if mode != Mode.LOOT and mode != Mode.ROAM and mode != Mode.ZONE:
+		_vigia_t = 0.0
+		return
+	_vigia_t += delta
+	if _vigia_t < EMPACAR_T:
+		return
+	_vigia_t = 0.0
+	var p := actor.global_position
+	if _vigia_pos != Vector3.INF and p.distance_squared_to(_vigia_pos) < 9.0:
+		var agora: float = arena.match_time
+		for k in _desistiu.keys():
+			if not is_instance_valid(k) or _desistiu[k] < agora:
+				_desistiu.erase(k)
+		if mode == Mode.LOOT and is_instance_valid(target_pickup):
+			_desistiu[target_pickup] = agora + 60.0
+		target_pickup = null
+		_empacado = true
+		_destino = Vector3.INF
+		actor.yaw += _rng.randf_range(1.5, 4.5)
+	_vigia_pos = p
 
 func _decide() -> void:
 	Medidor.decisoes += 1
@@ -272,12 +302,15 @@ func _decide() -> void:
 	var need_loot := inv.free_slot() >= 0 or inv.heal_count() < 2
 	if need_loot:
 		if target_pickup == null or not is_instance_valid(target_pickup) or target_pickup.taken:
-			target_pickup = arena.nearest_pickup(pos, 70.0, actor)
+			target_pickup = arena.nearest_pickup(pos, 70.0, actor, _desistiu)
 		if target_pickup != null:
 			mode = Mode.LOOT
 			target_pos = target_pickup.global_position
 			return
-	if mode != Mode.ROAM or pos.distance_to(target_pos) < 6.0:
+	# distância no plano: o destino da patrulha não sabe a altura do chão (e, contando a altura,
+	# o bot nunca "chegava" e ficava parado em cima dele)
+	if mode != Mode.ROAM or Vector2(pos.x - target_pos.x, pos.z - target_pos.z).length() < 6.0 or _empacado:
+		_empacado = false
 		var c2: Vector2 = zone.next_center if zone.phase_index >= 0 else zone.center
 		var r2: float = (zone.next_radius if zone.phase_index >= 0 else zone.radius) * 0.7
 		var a := _rng.randf() * TAU

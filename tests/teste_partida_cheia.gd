@@ -19,8 +19,11 @@ var causas := {}
 var humanos := 0
 var alvos_no_jogador := 0
 var amostras_alvo := 0
-var limite := 900.0
+var limite := 1500.0
 var _st := {}
+var _marca := {}      # posição há 30 s, para achar quem ficou preso
+var presos_amostras := 0
+var amostras := 0
 
 func _ok(c: bool, t: String) -> void:
 	if not c:
@@ -35,6 +38,11 @@ func _ready() -> void:
 		elif a.begins_with("--limite="):
 			limite = float(a.get_slice("=", 1))
 	process_physics_priority = 100
+	if "--sem-lod" in OS.get_cmdline_user_args():      # comparação: todos no movimento completo
+		var sim := Actor.SIM
+		sim.movimento_leve = false
+		sim.ameaca = 1.0e6
+		sim.passo_combate_longe = 2
 	m = load("res://scenes/match.tscn").instantiate()
 	add_child(m)
 	_ok(m.actors.size() == quer, "participantes = %d" % m.actors.size())
@@ -92,6 +100,8 @@ func _physics_process(_d: float) -> void:
 			if b.enemy != null:
 				amostras_alvo += 1
 				alvos_no_jogador += int(b.enemy == m.player)
+	if Engine.get_physics_frames() % 1800 == 0:
+		_presos()
 	if int(m.match_time / 60.0) > minuto:
 		minuto = int(m.match_time / 60.0)
 		var modos := {}
@@ -103,6 +113,19 @@ func _physics_process(_d: float) -> void:
 	if m.alive_count <= 1 or m.match_time > limite:
 		_fim()
 
+func _presos() -> void:
+	for b in m.brains:
+		var a := b.actor
+		if not a.alive or a.state != Actor.State.GROUND:
+			continue
+		var p := a.global_position
+		if _marca.has(a) and b.mode in [BotBrain.Mode.LOOT, BotBrain.Mode.ROAM, BotBrain.Mode.ZONE]:
+			amostras += 1
+			if p.distance_to(_marca[a]) < 4.0:
+				presos_amostras += 1
+				print("PRESO %s %s em %s alvo=%s dist=%.1f dy=%.1f rota=%d/%d lod=%d agua=%s" % [a.display_name, BotBrain.Mode.keys()[b.mode], p.snapped(Vector3.ONE * 0.1), b.target_pos.snapped(Vector3.ONE * 0.1), Vector2(p.x - b.target_pos.x, p.z - b.target_pos.z).length(), b.target_pos.y - p.y, b._passo, b._rota.size(), a._lod, a.agua.molhado()])
+		_marca[a] = p
+
 func _fim() -> void:
 	var vivos := 0
 	for a in m.actors:
@@ -112,6 +135,7 @@ func _fim() -> void:
 	_ok(saltos == 0, "teleportes = %d" % saltos)
 	print("PARTIDA n=%d dur=%.0fs 1o_tiro=%.0fs 1o_abate=%.0fs danos=%d costas=%.0f%% lado=%.0f%% investigou=%d emboscadas=%d flancos=%d mira_no_jogador=%.1f%% causas=%s" % [m.actors.size(), m.match_time, primeiro_tiro, primeiro_abate, danos,
 		100.0 * costas / maxi(danos, 1), 100.0 * lado / maxi(danos, 1), investigou, emboscadas, flancos, 100.0 * alvos_no_jogador / maxi(amostras_alvo, 1), causas])
+	print("PRESOS %d de %d amostras de 30 s (%.0f%%)" % [presos_amostras, amostras, 100.0 * presos_amostras / maxi(amostras, 1)])
 	print("PARTIDA_FIM falhas=%d" % falhas)
 	m = null
 	get_tree().quit()
