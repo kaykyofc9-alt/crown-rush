@@ -1,0 +1,18 @@
+# systemd: copie para /etc/systemd/system/, ajuste os caminhos e rode
+#   sudo systemctl enable --now crownrush
+[Unit]
+Description=Servidor Crown Rush
+After=network-online.target
+
+[Service]
+User=crownrush
+WorkingDirectory=/opt/crownrush/game/servidor
+Environment=GODOT=/opt/crownrush/godot
+ExecStart=/usr/bin/python3 painel.py --ligar br --br nuvem.cfg
+Restart=on-failure
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/crownrush
+
+[Install]
+WantedBy=multi-user.target
