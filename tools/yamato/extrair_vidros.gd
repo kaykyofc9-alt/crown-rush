@@ -11,9 +11,13 @@ func _init() -> void:
 	var saida := {}
 	var total := 0
 	var fora := 0
+	# só os ladrilhos em uso: a pasta ainda tem arquivos do mapa antigo de 4 km
+	var usados: Array = FileAccess.open(DIR + "construcoes.dat", FileAccess.READ).get_var().tiles
 	var d := DirAccess.open(DIR + "construcoes")
 	for f in d.get_files():
 		if not f.begins_with("n_") or not f.ends_with(".res"):
+			continue
+		if not Vector2i(f.substr(2, 2).to_int(), f.substr(5, 2).to_int()) in usados:
 			continue
 		var m: ArrayMesh = load(DIR + "construcoes/" + f)
 		var sv := -1

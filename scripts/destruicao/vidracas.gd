@@ -7,7 +7,6 @@ extends StaticBody3D
 ##  - quebra com tiro, golpe de picareta, granada, carro ou ao atravessar correndo.
 ## Visual: um MultiMesh por ladrilho (uma chamada de desenho); quebrar some com a instância.
 const ESPESSURA := 0.06
-const COR_CACOS := Color(0.72, 0.86, 0.95)
 
 static var _formas := {}     # tamanho -> BoxShape3D compartilhada
 static var _mat: Material
@@ -18,6 +17,7 @@ static var efeitos: Node = null
 var _n := 0
 var _quebrado := PackedByteArray()
 var _xf: Array[Transform3D] = []
+var _tam := PackedVector2Array()
 var _donos := PackedInt32Array()
 var _mm: MultiMesh
 
@@ -46,6 +46,7 @@ func montar(lista: PackedFloat32Array, alcance: float) -> void:
 		var tam := Vector2(lista[o + 12], lista[o + 13])
 		var xf := Transform3D(b, c)
 		_xf.append(xf)
+		_tam.append(tam)
 		_mm.set_instance_transform(i, Transform3D(Basis(b.x * tam.x, b.y * tam.y, b.z), c))
 		var chave := Vector3(tam.x, tam.y, ESPESSURA).snapped(Vector3.ONE * 0.02)
 		if not _formas.has(chave):
@@ -83,13 +84,8 @@ func quebrar(i: int, ponto: Vector3, dir := Vector3.ZERO) -> bool:
 	var cam := get_viewport().get_camera_3d()
 	if cam == null or cam.global_position.distance_squared_to(ponto) < 90.0 * 90.0:
 		var fx := efeitos
-		if is_instance_valid(fx) and fx.has_method("estilhacos"):
-			var c := _xf[i].origin
-			var d := dir if dir.length_squared() > 0.01 else _xf[i].basis.z
-			# cacos pelo painel inteiro, empurrados para o lado de quem quebrou
-			for k in 3:
-				var p := c + _xf[i].basis.x * randf_range(-0.4, 0.4) + _xf[i].basis.y * randf_range(-0.4, 0.4)
-				fx.estilhacos(p + d.normalized() * 0.1, COR_CACOS, 6, 3.5, 0.07)
+		if is_instance_valid(fx) and fx.get("vidro") != null:
+			fx.vidro.quebrar(_xf[i], _tam[i], ponto, dir)
 		Sfx.play_at("vidro_quebra", ponto, 0.0)
 	return true
 

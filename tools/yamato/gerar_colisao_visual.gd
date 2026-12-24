@@ -7,6 +7,7 @@ extends SceneTree
 ##   maps/yamato/colisao/e_XX_YY.res  (asfalto dos setores de 250 m)
 ##   maps/yamato/colisao/local_<tipo>.res (construções exploráveis, espaço local)
 ## Uso (com janela, para ler MultiMesh): godot --path . --script res://tools/yamato/gerar_colisao_visual.gd
+## Só os ladrilhos (s_*.res), em partes: ... -- --ladrilhos=1/3
 const L := preload("res://scripts/yamato/yamato_layout.gd")
 const DIR := "res://maps/yamato/"
 const SAIDA := "res://maps/yamato/colisao/"
@@ -66,9 +67,20 @@ func _rodar() -> void:
 		quit()
 		return
 	# --- ladrilhos de construções
+	var parte := PackedStringArray()
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--ladrilhos="):
+			parte = arg.split("=")[1].split("/")
+	var lances := _lances(d.colisoes)
 	var total_s := 0
+	var cont := 0
 	for arq in DirAccess.get_files_at(DIR + "construcoes"):
 		if not arq.begins_with("n_") or not arq.ends_with(".res"):
+			continue
+		if not Vector2i(arq.substr(2, 2).to_int(), arq.substr(5, 2).to_int()) in d.tiles:
+			continue
+		cont += 1
+		if parte.size() == 2 and cont % int(parte[1]) != int(parte[0]) % int(parte[1]):
 			continue
 		var m: Mesh = load(DIR + "construcoes/" + arq)
 		var faces := PackedVector3Array()
@@ -76,9 +88,16 @@ func _rodar() -> void:
 			if m.surface_get_name(s) in IGNORAR:
 				continue
 			faces.append_array(_descobertas(_faces_superficie(m, s), Transform3D.IDENTITY, true))
+		var ab := m.get_aabb().grow(2.0)
+		faces = _sem_degraus(faces, lances.filter(func(e: Dictionary) -> bool: return ab.has_point(e.a)))
 		total_s += faces.size() / 3
 		_salvar(faces, SAIDA + arq.replace("n_", "s_"))
 	print("ladrilhos: %d faces descobertas" % total_s)
+	if parte.size() == 2:
+		for c in _corpos:
+			_ps.free_rid(c)
+		quit()
+		return
 	# --- asfalto (superfície "estrada" dos setores de 250 m)
 	var total_e := 0
 	for arq in DirAccess.get_files_at(DIR + "terreno"):
@@ -125,6 +144,21 @@ func _rodar() -> void:
 		_ps.free_rid(c)
 	print("colisão visual pronta em %.1f s" % ((Time.get_ticks_msec() - t0) / 1000.0))
 	quit()
+
+## Escadas das casas e prédios dos ladrilhos: as caixas inclinadas de construcoes.dat.
+func _lances(cols: Dictionary) -> Array:
+	var out := []
+	for t in cols:
+		var a: PackedFloat32Array = cols[t]
+		for i in range(0, a.size(), 15):
+			var y := Vector3(a[i + 3], a[i + 4], a[i + 5])
+			var tam := Vector3(a[i + 12], a[i + 13], a[i + 14])
+			if y.y > 0.93 or y.y < 0.75 or tam.x < 0.7 or tam.z < 1.5 or tam.y > 0.5:
+				continue
+			var c := Vector3(a[i + 9], a[i + 10], a[i + 11]) + y * tam.y * 0.5
+			var u := Vector3(a[i + 6], a[i + 7], a[i + 8]) * tam.z * 0.5
+			out.append({"a": c - u, "fim": c + u, "largura": tam.x})
+	return out
 
 ## Os lances já têm uma rampa de colisão lisa (kit_construcao.escada). Os degraus visuais
 ## ficam ~12 cm acima dela: com eles na colisão a cápsula batia em cada quina e descia a

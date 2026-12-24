@@ -15,10 +15,13 @@ var _impacts: Array[MeshInstance3D] = []
 var _impact_life: Array[float] = []
 var _next_imp := 0
 var tiro: EfeitosTiro
+var vidro: Node3D      # vidraças estilhaçando
 
 func _ready() -> void:
 	tiro = EfeitosTiro.new()
 	add_child(tiro)
+	vidro = preload("res://scripts/combat/vidro_quebrando.gd").new()
+	add_child(vidro)
 	var box := BoxMesh.new()
 	box.size = Vector3(0.035, 0.035, 1.0)
 	for i in TRACER_POOL:

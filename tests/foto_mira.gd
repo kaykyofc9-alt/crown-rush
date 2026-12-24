@@ -11,6 +11,9 @@ const GRUPOS := {
 		["agachado", "faisca_ar", 1, 0, 1, 0, 0, 0], ["cima", "faisca_ar", 1, 0, 0, 0, 0, 0.7], ["baixo", "faisca_ar", 1, 0, 0, 0, 0, -0.6]],
 	"tiro": [["sprint sem", "faisca_ar", 0, 0, 0, 0, 6.6, 0], ["sprint tiro", "faisca_ar", 0, 1, 0, 0, 6.6, 0], ["correr tiro", "faisca_ar", 0, 1, 0, 0, 4.6, 0],
 		["smg tiro", "vespa_smg", 0, 1, 0, 0, 6.6, 0], ["pistola tiro", "rojao", 0, 1, 0, 0, 6.6, 0], ["lado tiro", "faisca_ar", 0, 1, 0, 4.6, 0, 0], ["parado tiro", "faisca_ar", 0, 1, 0, 0, 0, 0]],
+	# 9º valor: momento da recarga (0 a 1) na foto; a medida percorre a recarga inteira
+	"recarga": [["fuzil 0,2", "faisca_ar", 0, 0, 0, 0, 0, 0, 0.2], ["fuzil 0,5", "faisca_ar", 0, 0, 0, 0, 0, 0, 0.5], ["smg", "vespa_smg", 0, 0, 0, 0, 0, 0, 0.3], ["escopeta", "trovao", 0, 0, 0, 0, 0, 0, 0.3],
+		["sniper", "agulha", 0, 0, 0, 0, 0, 0, 0.3], ["pistola", "rojao", 0, 0, 0, 0, 0, 0, 0.3], ["correndo", "faisca_ar", 0, 0, 0, 0, 4.6, 0, 0.4], ["agachado", "faisca_ar", 0, 0, 1, 0, 0, 0, 0.4]],
 }
 const VISTAS := [PI, PI - 0.75, PI * 0.5, 0.75, 0.0, -PI * 0.5]
 func _ready() -> void:
@@ -59,7 +62,7 @@ func _ready() -> void:
 			_medir(g, vis[j * VISTAS.size()])
 		cam.size = lst.size() * 1.5 + 0.5
 		cam.position = Vector3(3.85, 1.0 - (lst.size() - 1) * 0.75, 10)
-		get_window().size = Vector2i(1250, mini(190 * lst.size(), 1000))
+		get_window().size = Vector2i(1250, mini(190 * lst.size(), 1000)) if g != "recarga" else Vector2i(1300, 1500)
 		for k in 4:
 			await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("%s/mira_%s.png" % [args[0], g])
@@ -67,11 +70,13 @@ func _ready() -> void:
 	print("MIRA_FIM")
 	get_tree().quit()
 
-func _passo(cv: CharacterVisual, p: int) -> void:
+func _passo(cv: CharacterVisual, p: int, medida := -1.0) -> void:
 	var d: Array = cv.get_meta("d")
 	cv.vel_local = Vector3(d[5], 0, d[6])
 	if d[3] and p % 8 == 0:
 		cv.kick()
+	if d.size() > 8:
+		cv.recarga = d[8] if medida < 0.0 else medida
 	cv.update_pose(1.0 / 60.0, cv.vel_local.length(), true, 3, d[4], d[7], bool(d[2]), true, true)
 
 func _medir(g: String, cv: CharacterVisual) -> void:
@@ -81,7 +86,7 @@ func _medir(g: String, cv: CharacterVisual) -> void:
 	var solta := 0.0
 	var solta_e := 0.0
 	for q in 60:
-		_passo(cv, q)
+		_passo(cv, q, q / 60.0)
 		var t: Transform3D = r.G[GhostRig.SPINE2]
 		var a: Vector3 = r.G[GhostRig.R_ARM].origin
 		var c: Vector3 = r.G[GhostRig.R_FORE].origin

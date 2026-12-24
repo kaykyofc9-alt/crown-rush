@@ -786,13 +786,18 @@ func _atualizar(dt: float) -> void:
 		var alto := smoothstep(6.0, 7.5, speed) if uma_mao and not aiming and _fogo <= 0.0 and recarga < 0.0 and not sliding and not deitado else 0.0
 		var mira_arma := mira
 		var no_ombro := (aiming or _tiro_mov) and not deitado and arma != WeaponData.Kind.MELEE and arma != WeaponData.Kind.PISTOL
-		if no_ombro:
+		# recarregando em pé/agachado: mesmo quadro nivelado da mira, para a arma ficar à frente
+		# do ombro (no quadro do peito ela encostava no tronco e o braço direito entrava nele)
+		var recarregando := recarga >= 0.0 and not deitado and arma != WeaponData.Kind.MELEE
+		if recarregando:
+			no_ombro = false
+		if no_ombro or recarregando:
 			# mirando: a arma aponta para onde a câmera olha (direção do personagem + pitch),
 			# não para a inclinação do peito do clipe (agachado o peito vai para a frente e a
 			# arma apontava para o chão)
 			var fz := mira.basis.z
 			# a altura do ombro acompanha o peito inclinado (senão a mão direita entra no tronco)
-			mira_arma = Transform3D(Basis(Vector3.UP, atan2(fz.x, fz.z)) * Basis(Vector3.RIGHT, -pitch),
+			mira_arma = Transform3D(Basis(Vector3.UP, atan2(fz.x, fz.z)) * Basis(Vector3.RIGHT, -pitch if no_ombro else 0.0),
 				mira * OMBRO_ARMA)
 		var ax := _arma_pose(mira_arma, deitado, golpe, alto)
 		var braco_mx := []
@@ -819,7 +824,7 @@ func _atualizar(dt: float) -> void:
 		livre_d = false
 		alvo_d = _arma_xf * Vector3(0.0, -0.06, -0.075)
 		polo_d = ombro_d + G[SPINE2].basis * Vector3(-0.35, -0.45, -0.15)
-		if no_ombro:
+		if no_ombro or recarregando:
 			# cotovelo direito aberto para fora e para baixo, longe das costelas
 			polo_d = ombro_d + mira_arma.basis * Vector3(-0.6, -0.42, -0.12)
 		if deitado:
@@ -858,6 +863,8 @@ func _atualizar(dt: float) -> void:
 			if recarga >= 0.0:
 				alvo_e = _mao_recarga(apoio_e)
 			polo_e = ombro_e + G[SPINE2].basis * Vector3(0.25, -0.5, 0.0)
+			if recarregando:
+				polo_e = ombro_e + mira_arma.basis * Vector3(0.45, -0.5, 0.0)
 			if deitado:
 				polo_e = ombro_e + G[SPINE2].basis * Vector3(0.3, 0.0, 0.5)
 		if not braco_mx.is_empty():
@@ -1603,6 +1610,15 @@ func _arma_pose(mira: Transform3D, deitado: bool, golpe: Array, alto: float) -> 
 				var bl := sin(_mx_fase * TAU * 2.0)
 				pos = Vector3(-0.12, -0.07 + bl * 0.012, 0.25)
 				rot = Basis.from_euler(Vector3(bl * 0.012, cos(_mx_fase * TAU) * 0.02, 0))
+	if recarga >= 0.0 and not deitado:
+		# arma à frente do ombro direito, cano um pouco para cima e tombada para mostrar o
+		# carregador; um tranco curto quando o carregador novo encaixa
+		var r := smoothstep(0.0, 0.12, recarga) * (1.0 - smoothstep(0.88, 1.0, recarga))
+		var tranco := sin(clampf((recarga - 0.7) / 0.12, 0.0, 1.0) * PI)
+		pos = Vector3(-0.13, -0.13, 0.33)
+		if arma == WeaponData.Kind.PISTOL:
+			pos = Vector3(-0.09, -0.1, 0.36)
+		return mira * Transform3D(Basis.from_euler(Vector3(-0.32 * r - 0.06 * tranco, 0.16 * r, 0.38 * r)), pos + Vector3(0, 0.02 * tranco, 0))
 	if deitado:
 		pos = Vector3(-0.08, 0.32, 0.0)
 		rot = Basis(Vector3.RIGHT, -PI * 0.5) * Basis.from_euler(Vector3(-pitch * 0.4, 0, 0))
@@ -1660,11 +1676,14 @@ func _empunhadura_frontal() -> Vector3:
 			return Vector3(0.0, -0.02, 0.26)
 	return Vector3(0.035, -0.075, 0.17)
 
-## Mão esquerda na recarga: vai ao carregador, puxa para baixo, volta e encaixa.
+## Mão esquerda na recarga: vai ao carregador, puxa para baixo até o cinto, volta e encaixa.
 func _mao_recarga(fg: Vector3) -> Vector3:
 	var r := clampf(recarga, 0.0, 1.0)
-	var carreg := Vector3(0.03, -0.12, 0.16)
-	var fora := Vector3(0.12, -0.38, 0.05)
+	var carreg := Vector3(0.03, -0.12, 0.13)
+	var fora := Vector3(0.2, -0.34, 0.06)
+	if arma == WeaponData.Kind.PISTOL:
+		carreg = Vector3(0.02, -0.13, -0.02)
+		fora = Vector3(0.16, -0.3, -0.06)
 	var p: Vector3
 	if r < 0.2:
 		p = fg.lerp(carreg, r / 0.2)

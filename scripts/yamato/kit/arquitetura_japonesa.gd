@@ -380,7 +380,9 @@ func _casa(v: int, rural: bool) -> void:
 	_tatame(p+R*0.33,2,2)
 	_bandeira(p-F*(d*0.5-0.19),C.vermelho_escuro if v != 2 else C.telha_azulada)
 	for i in 3:
-		_cx(p+U*2.94+F*(i-1)*2.1,Vector3(w-0.2,0.2,0.2),madeira,"madeira")
+		# no sobrado a viga para na borda do vão da escada (x 2,42 a 4,07): atravessando, a cabeça batia
+		var fim := 2.35 if sobrado else w*0.5-0.1
+		_cx(p+U*2.94+F*(i-1)*2.1+R*(fim-w*0.5+0.1)*0.5,Vector3(fim+w*0.5-0.1,0.2,0.2),madeira,"madeira")
 	_sala(p,w,d,h,2.2,tinta,madeira,true)
 	_divisoria(p-R*1.62,d,h,tinta)
 	_loot.append_array([p+R*1.2-F*1.5,p-R*3+F*1.5,p-R*3-F*1.45])

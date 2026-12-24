@@ -30,7 +30,7 @@ func _ready() -> void:
 	var total := 0
 	for t in vids:
 		total += (vids[t] as Vidracas).quantos()
-	_ok(total > 2000, "vidraças montadas no mapa (%d)" % total)
+	_ok(total > 1400, "vidraças montadas no mapa (%d)" % total)
 	await _teste_tiro(vids)
 	await _teste_atravessar(vids)
 	await _teste_golpe_granada(vids)

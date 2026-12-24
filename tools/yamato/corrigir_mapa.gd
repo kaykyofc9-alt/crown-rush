@@ -280,7 +280,10 @@ func _remover_construcoes() -> void:
 			continue
 		var t = caixas[i][0]
 		var k: int = caixas[i][1] * 15
-		(novos[t] as PackedFloat32Array).append_array((cols[t] as PackedFloat32Array).slice(k, k + 15))
+		# PackedFloat32Array é copiado por valor: sem devolver ao dicionário as caixas sumiam todas
+		var out: PackedFloat32Array = novos[t]
+		out.append_array((cols[t] as PackedFloat32Array).slice(k, k + 15))
+		novos[t] = out
 	d.colisoes = novos
 	# loot e vidraças dentro dos volumes
 	var loot := PackedVector3Array()
