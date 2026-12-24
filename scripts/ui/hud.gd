@@ -1032,7 +1032,7 @@ func _show_end(victory: bool, place: int) -> void:
 		_elim_t = 0.0
 		Sfx.play("eliminado", -2.0)
 		await get_tree().create_timer(1.8).timeout
-	_ganho = Perfil.fim_de_partida(place, arena.player.kills, arena.player.survived_time, victory)
+	_ganho = Perfil.fim_de_partida(place, arena.player.kills, arena.player.survived_time, victory, arena.actors.size())
 	_lugar = place
 	_abrir_resultado("A COROA É SUA!" if victory else "VOCÊ FOI ELIMINADO", victory)
 	if victory:

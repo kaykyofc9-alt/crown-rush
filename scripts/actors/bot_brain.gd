@@ -4,7 +4,7 @@ extends RefCounted
 ## jogador (mesmas regras de arma, dano e movimento).
 ## Estados: navio → queda → lootear → patrulhar → combater → fugir da zona → curar.
 
-enum Mode { SHIP, SKY, LOOT, ROAM, FIGHT, ZONE, HEAL, FARM }
+enum Mode { SHIP, SKY, LOOT, ROAM, FIGHT, ZONE, HEAL, FARM, INVESTIGAR }
 
 var actor: Actor
 var arena: Node
@@ -166,12 +166,14 @@ func update(delta: float) -> void:
 	_granada_cd -= delta
 	_slide_cd -= delta
 	_farm_cd -= delta
+	_inv_cd -= delta
 	if _na_agua(delta):
 		return
 	_think -= delta
-	if _think <= 0.0:
-		_think = 0.25 + _rng.randf() * 0.1
+	if _think <= 0.0 and arena.pode_decidir(actor.em_perigo, -_think):
 		_decide()
+		actor.em_perigo = enemy != null or _evitar_t > 0.0
+		_think = _intervalo() * _rng.randf_range(0.85, 1.2)
 	_act(delta)
 
 ## No mapa grande o sorteio pode dar uma vila do outro lado da ilha.
@@ -194,7 +196,18 @@ func _escolher_pouso_alcancavel() -> void:
 		ponto = arena.pick_landing(_rng)
 
 # ---------------------------------------------------------------- decisão
+## Tempo até a próxima decisão: curto em combate e perto da câmera, longo do outro lado do mapa.
+func _intervalo() -> float:
+	if actor.em_perigo:
+		return actor.SIM.pensar_combate
+	if actor._lod <= 2:
+		return actor.SIM.pensar_perto
+	if actor._lod <= actor.SIM.passo_medio:
+		return actor.SIM.pensar_medio
+	return actor.SIM.pensar_longe
+
 func _decide() -> void:
+	Medidor.decisoes += 1
 	var pos := actor.global_position
 	var rules: MatchConfig = arena.rules
 	if enemy != null and (not enemy.alive or pos.distance_to(enemy.global_position) > rules.bot_view_distance * 1.3):
@@ -252,6 +265,10 @@ func _decide() -> void:
 				_farm_t = 7.0
 				mode = Mode.FARM
 				return
+	if mode == Mode.INVESTIGAR and _inv_t > 0.0:
+		return
+	if has_gun and _ouvir_combate(pos):
+		return
 	var need_loot := inv.free_slot() >= 0 or inv.heal_count() < 2
 	if need_loot:
 		if target_pickup == null or not is_instance_valid(target_pickup) or target_pickup.taken:
@@ -266,6 +283,8 @@ func _decide() -> void:
 		var a := _rng.randf() * TAU
 		var d := sqrt(_rng.randf()) * r2
 		target_pos = Vector3(c2.x + cos(a) * d, 0, c2.y + sin(a) * d)
+		if arena.modo.taticos and _rng.randf() < arena.modo.chance_local_patrulha:
+			_patrulhar_local(c2, r2)
 		if not arena.island.is_land(target_pos.x, target_pos.z):
 			target_pos = arena.island.random_land_point(_rng, arena.rules.island_radius * 0.8)
 	mode = Mode.ROAM
@@ -286,6 +305,8 @@ func _act(delta: float) -> void:
 			_fight(delta)
 		Mode.FARM:
 			_farm(delta)
+		Mode.INVESTIGAR:
+			_investigar(delta)
 		_:
 			_go_to(target_pos, delta, mode == Mode.ZONE)
 	# Recarrega fora de combate.
@@ -407,6 +428,7 @@ func _go_to(goal: Vector3, delta: float, hurry: bool) -> void:
 		_modo_rota = mode
 		_passo = 0
 		if arena.island is YamatoMap:
+			Medidor.rotas += 1
 			_rota = arena.island.rota_local(pos, goal, mode == Mode.LOOT)
 	while _passo < _rota.size():
 		var trecho := _rota[_passo] - pos
@@ -439,14 +461,24 @@ func _go_to(goal: Vector3, delta: float, hurry: bool) -> void:
 	inp.aim_dir = -actor.global_basis.z
 	_avoid_and_unstick(delta)
 
+var _visao := false
+var _visao_t := 0.0
+var _visao_de: Actor
+var _desvio_t := 0.0
 func _avoid_and_unstick(delta: float) -> void:
 	if actor.is_vaulting():
 		return
+	_desvio_t -= delta
+	if _desvio_t > 0.0:
+		_unstick(delta)
+		return
+	_desvio_t = actor.SIM.intervalo_desvio
 	var inp := actor.input
 	var pos := actor.global_position
 	var fwd := -actor.global_basis.z
 	var space := actor.get_world_3d().direct_space_state
 	var q := PhysicsRayQueryParameters3D.create(pos + Vector3.UP * 0.6, pos + Vector3.UP * 0.6 + fwd * 1.6, Actor.LAYER_WORLD)
+	Medidor.raios += 1
 	var bate := space.intersect_ray(q)
 	if bate:
 		# O Actor já testa o vault durante a aproximação. Só desvia se a
@@ -458,6 +490,7 @@ func _avoid_and_unstick(delta: float) -> void:
 		q.to = q.from + fwd * 1.6
 		if alto and space.intersect_ray(q):
 			actor.yaw += 1.2 * _strafe
+			_desvio_t = 0.0             # contornando: confere de novo já
 			inp.move = Vector2(_strafe * 0.6, 0.6)
 	_unstick(delta)
 
@@ -548,6 +581,8 @@ func _fight(delta: float) -> void:
 			inp.sprint = true
 			_unstick(delta)
 			return
+	if arena.modo.taticos and _flanquear(delta, dist):
+		return
 	# granada: inimigo escondido ou de vez em quando, no alcance do arco
 	if _granada_cd <= 0.0 and actor.inventory.granadas > 0 and actor.inventory.granada_slot != Inventory.SEM_CASA \
 			and dist > GRANADA_ALCANCE.x and dist < GRANADA_ALCANCE.y:
@@ -605,7 +640,12 @@ func _fight(delta: float) -> void:
 	_reaction -= delta
 	if _reaction > 0.0:
 		return
-	var los: bool = arena.has_line_of_sight(actor, enemy)
+	_visao_t -= delta
+	if _visao_t <= 0.0 or enemy != _visao_de:
+		_visao_t = actor.SIM.memoria_visao
+		_visao_de = enemy
+		_visao = arena.has_line_of_sight(actor, enemy)
+	var los := _visao
 	if not los:
 		inp.move = Vector2(0, 1)
 		_avoid_and_unstick(delta)
@@ -670,6 +710,105 @@ func _fugir(delta: float) -> void:
 	_unstick(delta)
 
 # ---------------------------------------------------------------- tática
+# Modo intenso: investigar tiros, emboscar e atacar pelo lado ou por trás.
+var _inv_t := 0.0
+var _inv_som := Vector3.INF
+var _espreita := 0.0
+var _inv_cd := 0.0
+var _flanco := Vector3.INF
+var _flanco_t := 0.0
+var _flanco_cd := 4.0
+
+## Ouviu tiros: às vezes vai ver, dando a volta em vez de ir reto no barulho.
+func _ouvir_combate(pos: Vector3) -> bool:
+	var m: ModoConfig = arena.modo
+	if not m.taticos or _inv_cd > 0.0 or actor.health < actor.max_health * 0.55:
+		return false
+	var som: Vector3 = arena.som_perto(actor, m.ouvir_tiro)
+	if som == Vector3.INF:
+		return false
+	_inv_cd = _rng.randf_range(6.0, 14.0)
+	if _rng.randf() > m.chance_investigar + skill * 0.2:
+		return false
+	var de := pos - som
+	de.y = 0.0
+	if de.length() < 12.0:
+		return false
+	# chega por um lado (60° a 150° em volta do som), a uns 20–35 m dele
+	var giro := deg_to_rad(_rng.randf_range(60.0, 150.0)) * (1.0 if _rng.randf() < 0.5 else -1.0)
+	var alvo := som + de.normalized().rotated(Vector3.UP, giro) * _rng.randf_range(20.0, 35.0)
+	if not arena.island.is_land(alvo.x, alvo.z) or not arena.zone.is_inside(alvo):
+		return false
+	target_pos = alvo
+	target_pickup = null
+	_inv_som = som
+	_inv_t = 30.0
+	_espreita = 0.0
+	mode = Mode.INVESTIGAR
+	return true
+
+func _investigar(delta: float) -> void:
+	_inv_t -= delta
+	var falta := target_pos - actor.global_position
+	falta.y = 0.0
+	if _espreita <= 0.0 and falta.length() > 3.0:
+		_go_to(target_pos, delta, falta.length() > 15.0)
+		return
+	# chegou: agacha virado para o barulho e espera alguém aparecer
+	var inp := actor.input
+	if _espreita <= 0.0:
+		_espreita = _rng.randf_range(arena.modo.emboscada.x, arena.modo.emboscada.y)
+		if actor.stance == Actor.Stance.STAND:
+			inp.crouch_pressed = true
+	_espreita -= delta
+	inp.move = Vector2.ZERO
+	_face(_inv_som - actor.global_position)
+	if _espreita <= 0.0:
+		_inv_t = 0.0
+		if actor.stance == Actor.Stance.CROUCH:
+			inp.crouch_pressed = true
+		mode = Mode.ROAM
+		target_pos = _inv_som
+
+## No meio da luta, a média distância: sai da frente do inimigo e volta por um lado ou por
+## trás dele. Levando tiro ou com o inimigo perto demais, desiste e luta normalmente.
+func _flanquear(delta: float, dist: float) -> bool:
+	_flanco_cd -= delta
+	var m: ModoConfig = arena.modo
+	if _flanco != Vector3.INF:
+		_flanco_t -= delta
+		var falta := _flanco - actor.global_position
+		falta.y = 0.0
+		if _flanco_t <= 0.0 or falta.length() < 3.0 or dist < 9.0 or _dano_rec > actor.max_health * 0.1:
+			_flanco = Vector3.INF
+			_reaction = 0.0
+			return false
+		_go_to(_flanco, delta, true)
+		return true
+	if _flanco_cd > 0.0 or dist < 16.0 or dist > 60.0 or actor.agua.molhado():
+		return false
+	_flanco_cd = _rng.randf_range(m.flanco_cd.x, m.flanco_cd.y)
+	if _rng.randf() > m.chance_flanco + skill * 0.25:
+		return false
+	var de := actor.global_position - enemy.global_position
+	de.y = 0.0
+	var giro := deg_to_rad(_rng.randf_range(70.0, 140.0)) * _strafe
+	var p := enemy.global_position + de.normalized().rotated(Vector3.UP, giro) * _rng.randf_range(m.flanco_dist.x, m.flanco_dist.y)
+	if not arena.island.is_land(p.x, p.z) or not arena.zone.is_inside(p):
+		return false
+	_flanco = p
+	_flanco_t = 8.0
+	return true
+
+## Patrulha por lugares movimentados dentro da próxima zona.
+func _patrulhar_local(c: Vector2, r: float) -> void:
+	var vilas: Array = arena.island.village_info
+	for i in 6:
+		var v: Dictionary = vilas[_rng.randi() % vilas.size()]
+		if Vector2(v.pos.x, v.pos.z).distance_to(c) < r:
+			var raio: float = v.radius * 0.5
+			target_pos = v.pos + Vector3(_rng.randf_range(-raio, raio), 0.0, _rng.randf_range(-raio, raio))
+			return
 ## Ponto atrás de um obstáculo que esconde do atacante (8 raios em volta, raio 10 m).
 func _achar_cobertura(de: Actor) -> Vector3:
 	var space := actor.get_world_3d().direct_space_state

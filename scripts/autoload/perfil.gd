@@ -125,9 +125,11 @@ func equipado_em(cat: String) -> String:
 
 # ---------------------------------------------------------------- progresso
 ## Fim de partida: XP, ouro e XP do passe pela colocação, abates e tempo vivo.
-func fim_de_partida(colocacao: int, abates: int, tempo: float, vitoria: bool) -> Dictionary:
-	var ganho_xp := 120 + abates * 60 + int(tempo / 6.0) + (400 if vitoria else maxi(0, 50 - colocacao) * 6)
-	var ganho_ouro := 40 + abates * 25 + (250 if vitoria else maxi(0, 50 - colocacao) * 3)
+func fim_de_partida(colocacao: int, abates: int, tempo: float, vitoria: bool, participantes := 50) -> Dictionary:
+	# a colocação vale proporcionalmente ao tamanho da partida (10º de 100 = 5º de 50)
+	var lugar := ceili(colocacao * 50.0 / maxi(participantes, 1)) if participantes > 50 else colocacao
+	var ganho_xp := 120 + abates * 60 + int(tempo / 6.0) + (400 if vitoria else maxi(0, 50 - lugar) * 6)
+	var ganho_ouro := 40 + abates * 25 + (250 if vitoria else maxi(0, 50 - lugar) * 3)
 	stats.partidas += 1
 	stats.abates += abates
 	if vitoria:

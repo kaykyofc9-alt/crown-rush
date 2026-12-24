@@ -9,7 +9,15 @@ signal match_ended(victory: bool, place: int)
 signal vencedor_definido(vencedor: Actor)
 
 const BOT_NAMES := ["Pipoca", "Trovinha", "Biscoito", "Zumbido", "Faísca", "Rabanete", "Mochi", "Bolota", "Cometa", "Gengibre",
-	"Tufão", "Jujuba", "Pirata", "Coral", "Neblina", "Caramelo", "Tatu", "Brigadeiro", "Lampião", "Quindim", "Radar", "Polvo"]
+	"Tufão", "Jujuba", "Pirata", "Coral", "Neblina", "Caramelo", "Tatu", "Brigadeiro", "Lampião", "Quindim", "Radar", "Polvo",
+	"Paçoca", "Trovão", "Canjica", "Marola", "Fubá", "Cajuína", "Faro Fino", "Sagu", "Girassol", "Toró",
+	"Xodó", "Mandioca", "Peteca", "Vagalume", "Curió", "Tapioca", "Rojão", "Amora", "Siri", "Bambu",
+	"Pitanga", "Brisa", "Farofa", "Guaraná", "Capivara", "Zagueiro", "Cuscuz", "Jacaré", "Sereno", "Pamonha",
+	"Ventania", "Goiabada", "Sabiá", "Pinhão", "Cadarço", "Bem-te-vi", "Maré", "Broa", "Cascudo", "Lagarta",
+	"Ouriço", "Chimarrão", "Tucano", "Açaí", "Beiju", "Moleque", "Quiabo", "Relâmpago", "Dendê", "Esquilo",
+	"Cambalhota", "Melado", "Granizo", "Tainha", "Rapadura", "Mingau", "Sardinha", "Corisco", "Jambo", "Buriti",
+	"Pé de Moleque", "Catavento", "Umbu", "Garoa", "Berimbau", "Lambari", "Pimenta", "Seriema", "Bicho-Preguiça", "Cocada",
+	"Tangerina", "Arara", "Estilingue", "Cupuaçu", "Pipa", "Tamanduá", "Marmota"]
 const BOT_COLORS := [Color(0.95, 0.3, 0.4), Color(0.3, 0.75, 1), Color(0.55, 0.9, 0.35), Color(0.75, 0.45, 1), Color(1, 0.85, 0.25),
 	Color(0.2, 0.85, 0.75), Color(1, 0.5, 0.8), Color(0.45, 0.5, 0.95), Color(0.9, 0.6, 0.3), Color(0.6, 0.6, 0.65)]
 const PICKUP_CELL := 20.0
@@ -67,15 +75,31 @@ var espectador: Espectador
 var vencedor: Actor
 var _ultimo_seg := -1
 
+## Total de participantes (jogador + bots): o escolhido no lobby. "--participantes=N" só para teste.
+const MODOS := {50: "res://config/modo_classico.tres", 100: "res://config/modo_intenso.tres"}
+var modo: ModoConfig
+static func participantes() -> int:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--participantes="):
+			return clampi(int(a.get_slice("=", 1)), 2, 100)
+	return Settings.participantes
+
 func _ready() -> void:
 	process_physics_priority = -10   # bots decidem antes dos Actors se moverem
 	Diagnostico.mudar_fase("carregando partida")
 	stress = "--stress" in OS.get_cmdline_user_args()
 	autopilot = "--autopilot" in OS.get_cmdline_user_args()
 	_rng.randomize()
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--semente="):
+			_rng.seed = int(a.get_slice("=", 1))
 	var seed_value := _rng.randi()
 	var yamato := Settings.map_id == "yamato"
 	rules = load("res://config/match_yamato.tres" if yamato else "res://config/match_default.tres")
+	rules = rules.duplicate()
+	modo = load(MODOS[100 if participantes() > 50 else 50])
+	if yamato:                      # a ilha antiga continua com os 20 dela
+		rules.bot_count = participantes() - 1
 	movement = load("res://config/movement_default.tres")
 	camera_cfg = load("res://config/camera_default.tres")
 	zone_cfg = load("res://config/zone_yamato.tres" if yamato else "res://config/zone_default.tres")
@@ -178,6 +202,12 @@ func _spawn_loot() -> void:
 	var internos: Dictionary = island._content.construcoes.loot_interno if island is YamatoMap else {}
 	var municao: Dictionary = island._content.construcoes.municao if island is YamatoMap else {}
 	for p in island.loot_points:
+		if modo.loot != 1.0:
+			# ajuste de quantidade do modo: menos pontos, ou um segundo item ao lado
+			if _rng.randf() > modo.loot:
+				continue
+			if _rng.randf() < modo.loot - 1.0:
+				_random_loot(p + Vector3(-0.8, 0, -0.4), p + Vector3(-0.4, 0, -1.0))
 		var primeiro := _all_pickups.size()
 		if _rng.randf() < rules.chest_chance:
 			_spawn_bau(p)
@@ -659,6 +689,9 @@ func _spawn_actors(seed_value: int) -> void:
 		pb.setup(player, self, seed_value + 999)
 		brains.append(pb)
 	alive_count = actors.size()
+	_espera.resize(brains.size())
+	for i in actors.size():
+		actors[i]._fase = i
 
 func _make_actor(n: String, is_player: bool, color: Color) -> Actor:
 	var a := Actor.new()
@@ -723,12 +756,86 @@ func ship_progress() -> float:
 	return ship.progress if is_instance_valid(ship) else 1.0
 
 func pick_landing(rng: RandomNumberGenerator) -> Vector3:
-	if rng.randf() < 0.65:
-		var v: Dictionary = island.village_info[rng.randi() % island.village_info.size()]
+	if rng.randf() < modo.chance_local:
+		var v: Dictionary = island.village_info[_sortear_local(rng)]
 		var p: Vector3 = v.pos
 		var r: float = v.radius
 		return p + Vector3(rng.randf_range(-r, r) * 0.6, 0, rng.randf_range(-r, r) * 0.6)
 	return island.random_land_point(rng, rules.island_radius * 0.9)
+
+## Quantos bots já escolheram cada localidade.
+var _pousos := PackedInt32Array()
+## Localidade do pouso. No modo intenso o peso cresce com o tamanho do lugar, cai com quem já
+## escolheu ir para lá e sobe perto da rota do balão: há lugares cheios, médios e quase vazios,
+## sem todo mundo no mesmo bairro.
+func _sortear_local(rng: RandomNumberGenerator) -> int:
+	var n := island.village_info.size()
+	if not modo.dividir_locais:
+		return rng.randi() % n
+	if _pousos.size() != n:
+		_pousos.resize(n)
+	var a := Vector2.ZERO
+	var b := Vector2.ZERO
+	if is_instance_valid(ship):
+		a = Vector2(ship.start_point.x, ship.start_point.z)
+		b = Vector2(ship.end_point.x, ship.end_point.z)
+	var total := 0.0
+	var pesos := PackedFloat32Array()
+	for i in n:
+		var v: Dictionary = island.village_info[i]
+		var raio: float = v.radius
+		var peso := raio / (1.0 + _pousos[i] * 60.0 / maxf(raio, 20.0))
+		var c := Vector2(v.pos.x, v.pos.z)
+		if a != b and Geometry2D.get_closest_point_to_segment(c, a, b).distance_to(c) < 450.0:
+			peso *= modo.peso_rota
+		pesos.append(peso)
+		total += peso
+	var x := rng.randf() * total
+	for i in n:
+		x -= pesos[i]
+		if x <= 0.0:
+			_pousos[i] += 1
+			return i
+	return n - 1
+
+## Últimos tiros ouvidos no mapa (anel fixo, sem alocar): os bots táticos investigam. Eles só
+## sabem de onde veio o som, não quem atirou nem onde a pessoa está agora.
+const SONS := 24
+var _som_pos := PackedVector3Array()
+var _som_t := PackedFloat32Array()
+var _som_de := PackedInt32Array()
+var _som_i := 0
+func registrar_tiro(a: Actor) -> void:
+	if not modo.taticos:
+		return
+	if _som_pos.is_empty():
+		_som_pos.resize(SONS)
+		_som_t.resize(SONS)
+		_som_de.resize(SONS)
+		_som_t.fill(-100.0)
+	# rajada: atualiza o mesmo registro
+	for i in SONS:
+		if _som_de[i] == a._fase and match_time - _som_t[i] < 3.0:
+			_som_t[i] = match_time
+			_som_pos[i] = a.global_position
+			return
+	_som_pos[_som_i] = a.global_position
+	_som_t[_som_i] = match_time
+	_som_de[_som_i] = a._fase
+	_som_i = (_som_i + 1) % SONS
+
+## Tiro recente mais perto (Vector3.INF = silêncio).
+func som_perto(quem: Actor, raio: float) -> Vector3:
+	var melhor := Vector3.INF
+	var melhor_d := raio * raio
+	for i in _som_pos.size():
+		if _som_de[i] == quem._fase or match_time - _som_t[i] > 4.0:
+			continue
+		var d := _som_pos[i].distance_squared_to(quem.global_position)
+		if d < melhor_d:
+			melhor_d = d
+			melhor = _som_pos[i]
+	return melhor
 
 func eject(a: Actor) -> void:
 	if a.state != Actor.State.IN_SHIP:
@@ -773,28 +880,39 @@ func _start_stress() -> void:
 	zone.start(5.0)
 
 # ---------------------------------------------------------------- consultas para bots
+## O inimigo mais perto que "me" consegue ver: grade -> distância -> campo de visão -> e só
+## então o raio, do mais perto para o mais longe, parando no primeiro visível.
 func find_visible_enemy(me: Actor, max_dist: float) -> Actor:
-	var best: Actor = null
-	var best_d := max_dist * max_dist
+	var p := me.global_position
 	var fwd := -me.global_basis.z
-	for a in actors:
-		if a == me or not a.alive or a.state != Actor.State.GROUND:
-			continue
-		var to := a.global_position - me.global_position
-		var d := to.length_squared()
-		if d >= best_d:
-			continue
-		# Campo de visão de ~220°, mas "ouve" quem está muito perto.
-		if d > 64.0 and fwd.dot(to.normalized()) < -0.35:
-			continue
-		if not has_line_of_sight(me, a):
-			continue
-		best_d = d
-		best = a
-	return best
+	grade.perto(p, max_dist, _candidatos)
+	for tent in 4:
+		var melhor := -1
+		var melhor_d := INF
+		for i in _candidatos.size():
+			var a := _candidatos[i]
+			if a == null or a == me or not a.alive or a.state != Actor.State.GROUND or a.team == me.team:
+				continue
+			var para := a.global_position - p
+			var d := para.length_squared()
+			if d >= melhor_d:
+				continue
+			# campo de visão de ~220°, mas "ouve" quem está muito perto
+			if d > 64.0 and fwd.dot(para) < -0.35 * sqrt(d):
+				continue
+			melhor_d = d
+			melhor = i
+		if melhor < 0:
+			return null
+		var alvo := _candidatos[melhor]
+		if has_line_of_sight(me, alvo):
+			return alvo
+		_candidatos[melhor] = null
+	return null
 
 func has_line_of_sight(a: Actor, b: Actor) -> bool:
 	var q := PhysicsRayQueryParameters3D.create(a.eye_position(), b.eye_position(), Actor.LAYER_WORLD)
+	Medidor.raios += 1
 	return not get_world_3d().direct_space_state.intersect_ray(q)
 
 # ---------------------------------------------------------------- efeitos
@@ -955,6 +1073,7 @@ func assistir() -> void:
 	espectador.comecar(self, algoz)
 
 func _on_actor_died(victim: Actor, killer: Actor, source: String, headshot: bool) -> void:
+	grade.tirar(victim)
 	victim.place = alive_count
 	_coletar_alma(victim)
 	if victim == player:
@@ -1018,13 +1137,34 @@ func _finish(victory: bool, place: int) -> void:
 
 # ---------------------------------------------------------------- laço
 var prof_brains_us := 0
+var grade := GradeEspacial.new(Actor.SIM.celula)
+var _espera := PackedFloat32Array()
+var _vagas := 0
+var _candidatos: Array[Actor] = []
+
+## Orçamento de decisões por passo. Combate sempre entra; os outros esperam a vez, no máximo
+## meio segundo.
+func pode_decidir(urgente: bool, atraso: float) -> bool:
+	_vagas -= 1
+	return urgente or _vagas >= 0 or atraso > 0.5
+
 func _physics_process(delta: float) -> void:
 	var t0 := Time.get_ticks_usec()
 	if aquecendo:
 		_tick_sala(delta)
 		return
-	for b in brains:
-		b.update(delta)
+	# quem não foi atendido no passo anterior tem a vez (a prioridade cresce com a espera)
+	_vagas = Actor.SIM.decisoes_por_passo
+	for i in brains.size():
+		var a := brains[i].actor
+		_espera[i] += delta
+		if a.alive and a.vai_simular():
+			brains[i].update(_espera[i])
+			_espera[i] = 0.0
+			if a.state == Actor.State.GROUND:
+				grade.mover(a)
+	if player.alive and player.state == Actor.State.GROUND:
+		grade.mover(player)
 	prof_brains_us = Time.get_ticks_usec() - t0
 	zone.tick_damage(delta, actors)
 

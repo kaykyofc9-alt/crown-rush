@@ -376,6 +376,25 @@ func _cartao_modo(titulo: String, sub: String, ativo: bool, cor: Color) -> Butto
 		b.modulate = Color(1, 1, 1, 0.75)
 	return b
 
+var _cartoes_br: VBoxContainer
+## Tamanho da partida: clássico (50) ou intenso (100). Toque para escolher.
+func _montar_cartoes_br() -> void:
+	for c in _cartoes_br.get_children():
+		_cartoes_br.remove_child(c)
+		c.queue_free()
+	for n: int in Settings.TAMANHOS:
+		var m: ModoConfig = load(MatchController.MODOS[n])
+		var ativo := Settings.participantes == n
+		var c := _cartao_modo(m.nome.trim_prefix("BATTLE ROYALE "), m.detalhe, ativo, Color(0.28, 0.2, 0.62) if n == 50 else Color(0.62, 0.16, 0.2))
+		c.name = "BR%d" % n
+		c.pressed.connect(func() -> void:
+			if Settings.participantes == n:
+				return
+			Settings.participantes = n
+			Settings.save_settings()
+			_montar_cartoes_br.call_deferred())
+		_cartoes_br.add_child(c)
+
 func _montar_direita() -> void:
 	var col := VBoxContainer.new()
 	col.anchor_left = 1.0
@@ -384,11 +403,14 @@ func _montar_direita() -> void:
 	col.anchor_bottom = 1.0
 	col.offset_left = -282
 	col.offset_right = -16
-	col.offset_top = -362
+	col.offset_top = -428
 	col.add_theme_constant_override("separation", 8)
 	_ui.add_child(col)
 	_lobby_ui.append(col)
-	col.add_child(_cartao_modo("BATTLE ROYALE", "50 JOGADORES", true, Color(0.28, 0.2, 0.62)))
+	_cartoes_br = VBoxContainer.new()
+	_cartoes_br.add_theme_constant_override("separation", 8)
+	col.add_child(_cartoes_br)
+	_montar_cartoes_br()
 	var c4 := _cartao_modo("4x4", "MODO COMPETITIVO • EM BREVE", false, Color(0.15, 0.3, 0.68))
 	c4.pressed.connect(func() -> void: mostrar_toast("O modo 4x4 competitivo ainda está em desenvolvimento."))
 	col.add_child(c4)

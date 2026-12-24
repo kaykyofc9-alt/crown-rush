@@ -93,6 +93,8 @@ func setup(p_movement: MovementConfig, p_rules: MatchConfig, p_arena: Node, p_na
 	collision_mask = MASCARA_MOVER
 	floor_max_angle = deg_to_rad(movement.max_slope_deg)
 	floor_snap_length = 0.35
+	if not is_player:
+		max_slides = 3
 	_capsule = CapsuleShape3D.new()
 	_capsule.radius = movement.capsule_radius
 	_capsule.height = movement.stand_height
@@ -123,9 +125,6 @@ func _physics_process(delta: float) -> void:
 	if state == State.IN_SHIP:
 		input.clear_pulses()
 		return
-	if state == State.GROUND:
-		_atualizar_piso(delta)
-		_passos(delta)
 	if not alive:
 		# corpo parado no chão depois da animação de morte: para de simular e animar
 		_morto_t += delta
@@ -149,25 +148,43 @@ func _physics_process(delta: float) -> void:
 				return
 		else:
 			velocity.y -= movement.gravity * delta
-		_slide()
-		visual.vel_local = Vector3.ZERO
-		visual.update_pose(delta, 0.0, true, state, stance, 0.0, false, false, false)
+		# já caído e parado: não precisa testar o chão a cada passo
+		if _morto_t < 0.4 or not is_on_floor() or _arremesso_t > 0.0 or Engine.get_physics_frames() % 15 == _fase % 15:
+			_slide()
+		_pose_acc += delta
+		var passo_m := _pose_step()
+		if is_player or (passo_m > 0.0 and _pode_animar(passo_m)):
+			visual.vel_local = Vector3.ZERO
+			visual.update_pose(_pose_acc, 0.0, true, state, stance, 0.0, false, false, false)
+			_pose_acc = 0.0
 		return
 	if veiculo:
 		_dirigir(delta)
 		return
-	# LOD de simulação: bots longe da câmera (e fora de combate) andam a 30 Hz, com passo dobrado.
-	_tick_parity = not _tick_parity
-	if not is_player and state == State.GROUND and _hurt_timer <= 0.0 and _longe_da_camera(45.0):
-		if _tick_parity:
-			_skipped_delta += delta
-			return
-		delta += _skipped_delta
+	# bots longe da câmera ou sem perigo simulam em menos passos, com o tempo somado
+	if not vai_simular():
+		_skipped_delta += delta
+		if _embalo and _desloc != Vector3.ZERO:
+			# passo pulado perto da câmera: o corpo segue no embalo (e é acertado no próximo)
+			var e := _desloc * delta
+			_adiantado += e
+			global_position += e
+		return
+	if _adiantado != Vector3.ZERO:
+		global_position -= _adiantado
+		_adiantado = Vector3.ZERO
+	delta += _skipped_delta
+	var pos_ini := global_position
 	_slide_k = delta / get_physics_process_delta_time()
 	_skipped_delta = 0.0
 	_hurt_timer -= delta
 	survived_time += delta
 	rotation.y = yaw
+	if state == State.GROUND:
+		_atualizar_piso(delta)
+		_passos(delta)
+		if not alive:
+			return   # morreu na lava neste passo
 	agua.atualizar(delta)
 	if not alive:
 		return   # afogou neste passo
@@ -180,15 +197,20 @@ func _physics_process(delta: float) -> void:
 			State.GROUND:
 				if agua.nadando and _vault_t < 0.0:
 					agua.mover(delta)
-				else:
+				elif not _leve or not _mover_leve(delta):
 					_ground_move(delta)
 	# entrou na água neste mesmo passo: nem o tiro nem o item saem mais
 	if not ((input.fire or input.fire_pressed or _use_left > 0.0) and agua.acabou_de_entrar()):
 		_update_weapon(delta)
 		_update_healing(delta)
+	if not is_player:
+		_desloc = (global_position - pos_ini) / delta if state == State.GROUND and _vault_t < 0.0 else Vector3.ZERO
+		if _desloc.length_squared() > 400.0:
+			_desloc = Vector3.ZERO      # foi levado para outro lugar
+		_escolher_lod(delta)
 	_pickup_timer -= delta
 	if _pickup_timer <= 0.0:
-		_pickup_timer = 0.15
+		_pickup_timer = 0.3 if _leve else 0.15
 		_auto_pickup()
 	# LOD de animação: longe da câmera a pose é atualizada com menos frequência;
 	# além do alcance de visibilidade do modelo, não é atualizada.
@@ -196,7 +218,7 @@ func _physics_process(delta: float) -> void:
 	if not is_player:
 		_pose_acc += delta
 	var passo := _pose_step()
-	if not is_player and passo > 0.0 and _pose_acc >= passo:
+	if not is_player and passo > 0.0 and _pode_animar(passo):
 		_atualizar_pose()
 	input.clear_pulses()
 
@@ -214,6 +236,7 @@ func _process(delta: float) -> void:
 	_atualizar_pose()
 
 func _atualizar_pose() -> void:
+	Medidor.poses += 1
 	var hs := Vector2(velocity.x, velocity.z).length()
 	var held := inventory.held()
 	var v_anim := Vector3(velocity.x, 0.0, velocity.z)
@@ -278,7 +301,106 @@ func _sair_veiculo() -> void:
 	var held := inventory.held()
 	visual.set_weapon(held.data if held and not agua.molhado() else null)
 	inventory_changed.emit()
-var _tick_parity := false
+# ------------------------------------------------------------------ frequência da simulação
+const SIM: SimulacaoConfig = preload("res://config/simulacao.tres")
+## 1 = todo passo de física, 2 = um a cada dois...
+var _lod := 1
+var _fase := 0
+var _lod_t := 0.0
+var _leve := false                 # longe o bastante para o movimento leve
+var _embalo := false               # perto o bastante para o passo pulado aparecer
+var _desloc := Vector3.ZERO        # velocidade real do último passo
+var _adiantado := Vector3.ZERO     # quanto o corpo andou no embalo desde então
+## Tem inimigo na mira ou na lembrança (quem avisa é a IA).
+var em_perigo := false
+
+## A IA e o corpo usam a mesma conta: pensam e andam no mesmo passo. As fases são
+## diferentes entre os bots, para o trabalho não cair todo no mesmo quadro.
+func vai_simular() -> bool:
+	return _lod <= 1 or is_player or state != State.GROUND or (Engine.get_physics_frames() + _fase) % _lod == 0
+
+func promover() -> void:
+	_lod = mini(_lod, SIM.passo_combate_longe)
+	_lod_t = SIM.reavaliar
+
+func _escolher_lod(delta: float) -> void:
+	_lod_t -= delta
+	if _lod_t > 0.0:
+		return
+	_lod_t = SIM.reavaliar
+	var rig: CameraRig = arena.get("rig")
+	if rig == null:
+		_lod = 1
+		return
+	var rel := global_position - rig.camera.global_position
+	var d := rel.length()
+	# na luneta o que está longe aparece perto
+	if rig.zoom > 1.0 and rel.dot(-rig.camera.global_basis.z) > d * 0.94:
+		d /= rig.zoom
+	# folga: para piorar de nível precisa se afastar um pouco mais
+	var f := 1.0 + SIM.histerese
+	var n := SIM.passo_longe
+	if d < SIM.perto * (f if _lod <= 1 else 1.0):
+		n = 1
+	elif d < SIM.ameaca * (f if _lod <= 2 else 1.0):
+		n = 2
+	elif d < SIM.medio * (f if _lod <= SIM.passo_medio else 1.0):
+		n = SIM.passo_medio
+	_leve = d > SIM.leve_desde
+	_embalo = n == 2 and d < SIM.embalo_ate
+	if n > SIM.passo_combate_longe and (em_perigo or _hurt_timer > 0.0):
+		n = SIM.passo_combate_longe
+	if n > SIM.passo_combate and (not is_on_floor() or _vault_t >= 0.0 or _slide_t > 0.0 or _rolar_t >= 0.0 or agua.nadando):
+		n = SIM.passo_combate
+	_lod = n
+
+## Longe da câmera: anda com 3 raios (peito, cabeça e chão) no lugar do movimento com
+## degraus, escalada e escorregão. Qualquer coisa no caminho -> devolve false e o passo sai
+## pelo movimento completo; por isso ninguém atravessa parede nem terreno.
+static var _raio_leve: PhysicsRayQueryParameters3D
+func _mover_leve(delta: float) -> bool:
+	if not SIM.movimento_leve or not is_on_floor() or stance != Stance.STAND or agua.corpo != null \
+			or _vault_t >= 0.0 or _slide_t > 0.0 or _rolar_t >= 0.0 or _arremesso_t > 0.0 or _jump_hold > 0.0 \
+			or input.jump_pressed or input.crouch_pressed or input.prone_pressed or input.slide_pressed or velocity.y > 0.5:
+		return false
+	var quanto := input.move.limit_length(1.0).length()
+	_sprinting = input.sprint and input.move.y > 0.5 and _use_left <= 0.0 and not aiming
+	var vel := movement.sprint_speed if _sprinting else (movement.run_speed if quanto >= 0.55 else movement.walk_speed)
+	if aiming:
+		vel *= movement.aim_mult
+	if _use_left > 0.0:
+		vel *= movement.heal_mult
+	var alvo := _wish_dir() * vel * (1.0 if quanto > 0.05 else 0.0)
+	var hv := Vector2(velocity.x, velocity.z).move_toward(Vector2(alvo.x, alvo.z), movement.ground_accel * delta)
+	var passo := Vector3(hv.x, 0.0, hv.y) * delta
+	var comp := passo.length()
+	if comp > 0.005:
+		if _raio_leve == null:
+			_raio_leve = PhysicsRayQueryParameters3D.create(Vector3.ZERO, Vector3.ZERO, MASCARA_MOVER)
+		var q := _raio_leve
+		var esp := get_world_3d().direct_space_state
+		var p := global_position
+		var frente := passo * ((comp + movement.capsule_radius + 0.1) / comp)
+		for h: float in [0.55, 1.6]:
+			q.from = p + Vector3.UP * h
+			q.to = q.from + frente
+			if not esp.intersect_ray(q).is_empty():
+				return false
+		q.from = p + passo + Vector3.UP * 1.0
+		q.to = q.from + Vector3.DOWN * (1.0 + SIM.degrau_leve + comp)
+		var chao := esp.intersect_ray(q)
+		Medidor.raios += 3
+		if chao.is_empty() or (chao.normal as Vector3).y < cos(floor_max_angle):
+			return false
+		var y: float = (chao.position as Vector3).y
+		if y - p.y > SIM.degrau_leve + comp:
+			return false
+		global_position = Vector3(p.x + passo.x, y, p.z + passo.z)
+	velocity = Vector3(hv.x, 0.0, hv.y)
+	_peak_y = global_position.y
+	_was_on_floor = true
+	_coyote = movement.coyote_time
+	return true
 
 ## Bot além de "dist" metros da câmera (simulação a 30 Hz: longe, o passo dobrado não aparece).
 func _longe_da_camera(dist: float) -> bool:
@@ -297,6 +419,33 @@ func _slide() -> void:
 	velocity /= _slide_k
 var _skipped_delta := 0.0
 var _hurt_timer := 0.0
+static var _pose_quadro := -1
+static var _pose_dt := 0.016
+static var _pose_relogio := 0
+static var _pose_pedidos := 0.0       # quantas poses o quadro atual pediria sem limite
+static var _pose_aperto := 1.0        # > 1: gente demais por perto, todos animam um pouco menos
+var _pose_ultimo := -1
+var _pose_pediu := -1
+## No máximo uma pose por quadro DESENHADO para cada bot (quando o aparelho engasga, a física
+## roda várias vezes por quadro e a mesma pose era refeita à toa) e um teto para todos: com
+## muita gente em volta o ritmo cai por igual, em vez de alguns ficarem parados.
+func _pode_animar(passo: float) -> bool:
+	var q := Engine.get_process_frames()
+	if q != _pose_quadro:
+		var agora := Time.get_ticks_usec()
+		_pose_dt = clampf((agora - _pose_relogio) / 1.0e6 / maxi(q - _pose_quadro, 1), 0.004, 0.1)
+		_pose_relogio = agora
+		_pose_aperto = lerpf(_pose_aperto, maxf(_pose_pedidos / SIM.poses_por_quadro, 1.0), 0.3)
+		_pose_pedidos = 0.0
+		_pose_quadro = q
+	if q != _pose_pediu:
+		_pose_pediu = q
+		_pose_pedidos += minf(_pose_dt / passo, 1.0)
+	if q == _pose_ultimo or _pose_acc < minf(maxf(passo, _pose_dt) * _pose_aperto * 0.98, maxf(passo, SIM.pose_mais_lenta)):
+		return false
+	_pose_ultimo = q
+	return true
+
 ## Intervalo entre atualizações de pose (0 = não animar: fora do alcance de visão).
 func _pose_step() -> float:
 	if is_player:
@@ -508,7 +657,7 @@ func _ground_move(delta: float) -> void:
 	# Contamos quadros de física também nos bots que simulam a cada dois.
 	if on_floor and not input.jump_pressed and stance != Stance.PRONE and not aiming and not input.aim \
 			and m.y > 0.5 and hs > 2.0 and Engine.get_physics_frames() >= _vault_proximo:
-		_vault_proximo = Engine.get_physics_frames() + 4
+		_vault_proximo = Engine.get_physics_frames() + (4 if _lod <= 1 else 6)
 		# Uma sondagem por vez, alternando entre peitoris baixos e lajes suspensas.
 		_vault_cintura_alta = not _vault_cintura_alta
 		if _tentar_pular_obstaculo(false, VAULT_CINTURA_ALTA if _vault_cintura_alta else VAULT_CINTURA_BAIXA):
@@ -620,7 +769,8 @@ func _ground_move(delta: float) -> void:
 			_parede_t = 0.12
 	if on_floor and velocity.y <= 0.5:
 		var y0 := global_position.y
-		_subir_degrau(antes, queria * delta * _slide_k)
+		# "delta" já soma os passos pulados: só desconta o adiantamento do degrau
+		_subir_degrau(antes, queria * delta * (_slide_k / k_slide))
 		if global_position.y > y0 + 0.02:
 			# subiu o degrau: segue no mesmo ritmo (a batida na quina zerava a velocidade)
 			velocity.x = queria.x
@@ -1420,6 +1570,9 @@ func ground_height_below() -> float:
 
 # ------------------------------------------------------------------ armas
 func _update_weapon(delta: float) -> void:
+	# bot sem nada para fazer com a arma: não refaz a conta toda
+	if not is_player and _arma_quieta(delta):
+		return
 	if agua.molhado():
 		_itens_na_agua()
 		return
@@ -1482,6 +1635,18 @@ func _update_weapon(delta: float) -> void:
 		else:
 			start_reload()
 
+func _arma_quieta(delta: float) -> bool:
+	if input.fire or input.fire_pressed or input.aim or input.switch_to != -2 or input.reload_pressed or input.cycle_weapon or input.drone_pressed \
+			or modo_construir or aiming or _golpe_pendente > 0.0 or _use_left > 0.0 or agua.molhado() or inventory.current < 0 or inventory.current >= inventory.slots.size():
+		return false
+	var w: WeaponInstance = inventory.slots[inventory.current]
+	if w == null or w.reloading > 0.0 or w.bloom > 0.0:
+		return false
+	w.cooldown = maxf(w.cooldown - delta, -1.0)
+	_soltar_gatilho = false
+	_mira_parada = 0.0
+	return true
+
 ## Dentro d'água: só o drone e o kit médico respondem (WaterActionPolicy).
 func _itens_na_agua() -> void:
 	aiming = false
@@ -1542,6 +1707,10 @@ var _passo_acc := 0.0
 ## Som de passo a cada passada, com o tipo de chão. Bots só fazem som perto do jogador
 ## (e avisam o HUD para desenhar os pezinhos na direção deles).
 func _passos(delta: float) -> void:
+	if _leve and not is_player:
+		if not visual.pisadas.is_empty():
+			visual.pisadas.clear()
+		return      # longe demais para ouvir
 	# personagens com esqueleto: o som sai quando o pé encosta no chão na animação
 	var eventos: Array = visual.pisadas.duplicate() if visual.rig else []
 	visual.pisadas.clear()
@@ -1560,7 +1729,7 @@ func _passos(delta: float) -> void:
 	if hv < 0.6:
 		_passo_acc = 0.5
 		return
-	_passo_acc += hv * delta * _slide_k
+	_passo_acc += hv * delta
 	var passada := lerpf(0.72, 1.3, clampf((hv - 2.0) / 5.0, 0.0, 1.0))
 	if stance == Stance.PRONE:
 		passada = 0.9
@@ -1774,7 +1943,8 @@ func _fire(w: WeaponInstance) -> void:
 		return
 	if escudo and escudo.ligado():
 		escudo.desligar()   # atirar desliga o escudo
-	w.cooldown = 1.0 / w.data.fire_rate
+	# desconta o atraso do passo: a cadência média é a mesma simulando a 60 ou a 15 vezes por segundo
+	w.cooldown = 1.0 / w.data.fire_rate + clampf(w.cooldown, -SIM.atraso_tiro, 0.0)
 	w.mag -= 1
 	_cancel_use()
 	var spread := current_spread()
@@ -1813,6 +1983,8 @@ func _fire(w: WeaponInstance) -> void:
 		Sfx.play_at(_sound_for(w.data), muzzle, -3.0)
 		if arena.has_method("on_tiro_inimigo"):
 			arena.on_tiro_inimigo(self)
+	if arena.has_method("registrar_tiro"):
+		arena.registrar_tiro(self)
 	inventory_changed.emit()
 
 ## Raio do peito até o cano: o que estiver no meio (parede, vidro), ou {} se o cano está livre.
@@ -1994,6 +2166,8 @@ func pickaxe_ray(alcance: float) -> Dictionary:
 # ------------------------------------------------------------------ vida
 ## Aplica dano (escudo absorve primeiro, exceto zona/queda). Devolve o dano real.
 func take_damage(amount: float, attacker: Actor, headshot: bool, source: String, ignore_shield := false) -> float:
+	if _lod > SIM.passo_combate_longe:
+		promover()
 	_hurt_timer = 4.0
 	if not alive or amount <= 0.0 or arena.get("aquecendo"):
 		return 0.0

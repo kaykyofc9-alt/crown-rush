@@ -54,10 +54,18 @@ func reiniciar() -> void:
 	folego.reiniciar()
 
 ## Chamado pelo Actor em todo passo de física, antes do movimento (também ao volante).
+var _folga := 0.0
 func atualizar(delta: float) -> void:
 	var m := WaterManager.atual
 	if m == null or not is_instance_valid(m):
 		return
+	# bot em terra, seco e com o fôlego cheio: basta conferir de vez em quando
+	if not dono.is_player and corpo == null and _seco_t > 1.0 and folego.cheio():
+		_folga += delta
+		if _folga < 0.15:
+			return
+		delta = _folga
+	_folga = 0.0
 	var pos := dono.global_position
 	_salto_t -= delta
 	# em terra alta nem consulta

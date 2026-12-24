@@ -21,6 +21,7 @@ func _ready() -> void:
 	rig = m.rig
 	m.controller.process_mode = Node.PROCESS_MODE_DISABLED
 	m.hud.visible = false
+	m.set_physics_process(false)     # bots parados: antes, às vezes eliminavam o jogador no meio do teste
 	# chão aberto, longe de casas
 	var v: Veiculo = m.veiculos[0]
 	p.state = Actor.State.GROUND

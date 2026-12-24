@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="ModoConfig" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/match/modo_config.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+participantes = 100
+nome = "BATTLE ROYALE INTENSO"
+detalhe = "100 JOGADORES • EXPERIMENTAL"
+chance_local = 0.75
+dividir_locais = true
+taticos = true
