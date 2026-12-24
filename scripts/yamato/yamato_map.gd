@@ -417,6 +417,12 @@ func _water() -> void:
 	_oceano.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_oceano.custom_aabb = AABB(Vector3(-9000, -4, -9000), Vector3(18000, 8, 18000))
 	_pintar_agua(_oceano, AGUA_OCEANO)
+	# o fundo do lago desce abaixo do nível do mar: sem este corte o mar aparecia como uma
+	# segunda água dentro do lago. A 1,05 do raio o chão em volta está todo acima de 4 m.
+	# O rio entra 25 cm abaixo do lago na foz: o mesmo corte vale para ele.
+	var lago := L.px(L.LAKE_PX)
+	for mi: MeshInstance3D in [_oceano, get_node("Rio")]:
+		(mi.material_override as ShaderMaterial).set_shader_parameter("buraco", Vector4(lago.x, lago.y, L.LAKE_RX * 1.05, L.LAKE_RZ * 1.05))
 
 const AGUA_OCEANO := preload("res://resources/water/oceano.tres")
 const AGUA_LAGO := preload("res://resources/water/lago.tres")

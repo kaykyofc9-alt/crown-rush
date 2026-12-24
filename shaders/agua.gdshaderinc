@@ -20,6 +20,8 @@ uniform float prof_opaca = 6.0;
 uniform float espuma = 0.9;
 uniform float fluxo = 0.0;
 uniform float reflexo = 1.0;
+// só no mar: elipse (centro xz, raios) onde ele não existe, porque ali há um lago mais alto
+uniform vec4 buraco = vec4(0.0);
 varying vec3 mundo;
 varying float prof_v;
 
@@ -51,6 +53,12 @@ void vertex() {
 }
 
 void fragment() {
+	if (buraco.z > 0.0) {
+		vec2 e = (mundo.xz - buraco.xy) / buraco.zw;
+		if (dot(e, e) < 1.0) {
+			discard;
+		}
+	}
 	float prof = max(mundo.y - chao_em(mundo.xz), 0.0);
 	float dist = length(VERTEX);
 	vec2 p = mundo.xz;
