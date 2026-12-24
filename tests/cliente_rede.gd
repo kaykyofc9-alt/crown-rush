@@ -3,6 +3,7 @@ extends Node
 ##   ... res://tests/cliente_rede.tscn -- --conectar=127.0.0.1:7350 --autopilot --tempo=60
 var m: PartidaCliente
 var _t := 0.0
+var _q: PackedFloat32Array = []
 var _seg := 0.0
 var _tempo := 60.0
 var _dano := 0.0
@@ -42,11 +43,21 @@ func _process(delta: float) -> void:
 		return
 	_t += delta
 	_seg += delta
+	_q.append(delta)
+	if "--olhar" in OS.get_cmdline_user_args():
+		# olha um pouco para cima e, eliminado, aperta ASSISTIR
+		if m.player.alive:
+			m.rig.pitch = 0.3
+		elif m.espectador == null and m.hud._end_panel != null:
+			m.hud._assistir()
 	if _seg >= 5.0:
 		var vis: int = m.actors.filter(func(a: Actor) -> bool: return a != m.player and a.visible and a.alive).size()
 		print("CLI t=%d %s est=%d pos=%s vida=%d vivos=%d vis=%d ping=%d atraso=%.1f corr=%d tele=%d erro_max=%.2f itens=%d armas=%d abates=%d dano+%d dano-%d rec_kBs=%.1f env_kBs=%.1f" % [_t, "sala" if m.aquecendo else "jogo", m.player.state, m.player.global_position.round(), m.player.health, m.alive_count, vis,
 			Rede.ping(), m._atraso, m.correcoes, m.teleportes, m.erro_max, m._itens.size(), m.player.inventory.slots.filter(func(w: Variant) -> bool: return w != null).size(), m.player.kills, m.player.damage_dealt, _dano,
 			(Rede.recebidos - _ult[0]) / _seg / 1024.0, (Rede.enviados - _ult[1]) / _seg / 1024.0])
+		_q.sort()
+		print("CLI quadros fps=%.1f pior1%%=%.1f assiste=%s" % [_q.size() / _seg, 1.0 / _q[int(_q.size() * 0.99)], m.foco.display_name if m.foco != m.player else "-"])
+		_q.clear()
 		_ult = [Rede.recebidos, Rede.enviados]
 		_seg = 0.0
 		m.correcoes = 0

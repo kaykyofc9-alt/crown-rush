@@ -27,6 +27,7 @@ class Pessoa:
 	var tiros := 0
 	var foto_n := 0
 	var trocas := 0.0            # cota de ações
+	var assiste: Actor           # eliminada: quem ela acompanha
 
 var rede: ServidorRede
 var cfg: ConfigServidor
@@ -272,6 +273,8 @@ func _guardar_entradas(p: Pessoa, b: PackedByteArray) -> void:
 func _acao(p: Pessoa, qual: int, x: int, y: int) -> void:
 	var a := p.ator
 	if not a.alive:
+		if qual == Protocolo.Acao.ASSISTIR and x >= 0 and x < actors.size() and _pode_assistir(a, actors[x]):
+			p.assiste = actors[x]
 		return
 	match qual:
 		Protocolo.Acao.SALTAR:
@@ -586,7 +589,15 @@ func _perto(pos: Vector3, raio: float, b: PackedByteArray, canal: int, menos: Ac
 
 ## De onde a pessoa vê a partida (eliminada: do lugar de quem ela assiste).
 func _olhos(p: Pessoa) -> Vector3:
+	if not p.ator.alive and p.assiste != null:
+		return p.assiste.global_position
 	return p.ator.global_position
+
+## Eliminado no 4x4 só vê pelos olhos do próprio time, enquanto houver alguém dele vivo.
+func _pode_assistir(a: Actor, alvo: Actor) -> bool:
+	if alvo == a or not alvo.alive:
+		return false
+	return not equipes or alvo.team == a.team or not actors.any(func(o: Actor) -> bool: return o.alive and o.team == a.team)
 
 func _enviar_estado(p: Pessoa) -> void:
 	var fora := PackedInt32Array()

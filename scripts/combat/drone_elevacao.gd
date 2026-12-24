@@ -108,6 +108,27 @@ func conduzir(delta: float) -> bool:
 		_encerrar(true)
 	return true
 
+## Drone de outro jogador numa partida online: só aparece no lugar certo; quem conduz é o servidor.
+func mostrar_rede(delta: float) -> void:
+	if fase == Fase.PARADO:
+		fase = Fase.SUBINDO
+		_t = 0.0
+		_modelo.visible = true
+		_modelo.scale = Vector3.ONE
+		EscudoEnergia.barreiras.append(self)
+		Sfx.play_at("drone_ligar", dono.global_position, -6.0)
+	_t += delta
+	for i in _helices.size():
+		_helices[i].rotate_y(delta * (38.0 if i % 2 == 0 else -38.0))
+	_modelo.position = Vector3(LADO, ALTO + sin(_t * 9.0) * 0.012, 0)
+	_segurar(1.0)
+
+func esconder_rede() -> void:
+	fase = Fase.PARADO
+	_modelo.visible = false
+	dono.visual.drone = 0.0
+	EscudoEnergia.barreiras.erase(self)
+
 const LADO := 0.06     # o drone fica um pouco para o lado da mão direita
 const ALTO := 2.42     # altura do centro do drone acima dos pés
 const ALCA := Vector3(0, -0.42, 0)

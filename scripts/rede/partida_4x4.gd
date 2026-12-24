@@ -64,6 +64,7 @@ func _nova_rodada() -> void:
 		var ps := _pessoa_de(a)
 		if ps:
 			ps.inv = true
+			ps.assiste = null
 	alive_count = actors.size()
 	zone.center = c.centro
 	zone.radius = RAIO_INICIAL

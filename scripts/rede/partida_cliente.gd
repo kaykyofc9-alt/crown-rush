@@ -239,7 +239,7 @@ func _mover_fantoche(a: Actor, f: Fantoche, t: float, delta: float) -> void:
 	a._use_kind = "medkit" if k & Protocolo.P.USANDO else ""
 	a._use_left = 1.0 if k & Protocolo.P.USANDO else 0.0
 	_escudo_fantoche(a, se >> 5)
-	a.visual.drone = 1.0 if k & Protocolo.P.NO_DRONE else 0.0
+	_drone_fantoche(a, k & Protocolo.P.NO_DRONE, delta)
 	a.visual.rolar = (a.visual.rolar + delta if a.visual.rolar >= 0.0 else 0.5) if k & Protocolo.P.ROLANDO else -1.0
 	if not a.pisando and k & Protocolo.P.PULANDO_OBST:
 		a.pisando = true
@@ -274,6 +274,15 @@ func _por_na_mao(a: Actor, m: int) -> void:
 		v.current = 0
 	var w := v.held()
 	a.visual.set_weapon(w.data if w else null)
+
+func _drone_fantoche(a: Actor, ligado: bool, delta: float) -> void:
+	if ligado:
+		if a.drone == null:
+			a.drone = DroneElevacao.new(a)
+			a.add_child(a.drone)
+		a.drone.mostrar_rede(delta)
+	elif a.drone != null and a.drone.ativo():
+		a.drone.esconder_rede()
 
 func _escudo_fantoche(a: Actor, tipo: int) -> void:
 	if tipo == 0 and a.escudo == null:
@@ -746,6 +755,18 @@ func _morte(d: Dictionary) -> void:
 	if k:
 		k.kills = int(d.n)
 	v.died.emit(v, k, d.f, d.c)
+
+# ---------------------------------------------------------------- assistir
+## O servidor manda o que há em volta de quem a pessoa assiste, não de onde ela caiu.
+func assistir() -> void:
+	super()
+	if espectador != null and not espectador.trocou.is_connected(_assistindo):
+		espectador.trocou.connect(_assistindo)
+		if espectador.alvo:
+			_assistindo(espectador.alvo)
+
+func _assistindo(a: Actor) -> void:
+	pedir(Protocolo.Acao.ASSISTIR, actors.find(a))
 
 # ---------------------------------------------------------------- 4x4
 var _placar: PlacarRodadas
