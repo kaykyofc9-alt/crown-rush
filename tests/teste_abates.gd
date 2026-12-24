@@ -48,8 +48,11 @@ func _ready() -> void:
 		if a == p:
 			_conq.append(id))
 	k.elimination_confirmed.connect(func(e: Dictionary) -> void: _ev.append(e))
-	print("       vozes que faltam: ", ", ".join(k.audio.faltando()))
-	if "--custo" in OS.get_cmdline_user_args():
+	_ok(k.audio.faltando().is_empty(), "todas as falas do narrador existem (faltam: %s)" % ", ".join(k.audio.faltando()))
+	_ok(AudioServer.get_bus_index("KillAnnouncer") >= 0, "canal de som do narrador existe")
+	if "--gravar" in OS.get_cmdline_user_args():
+		await _gravar(pasta)
+	elif "--custo" in OS.get_cmdline_user_args():
 		await _custo()
 	elif pasta != "":
 		await _fotos(pasta)
@@ -57,6 +60,25 @@ func _ready() -> void:
 		await _regras()
 	print("ABATES_FIM falhas=%d" % falhas)
 	get_tree().quit(1 if falhas > 0 else 0)
+
+## Grava o som que sai do jogo em 11 abates seguidos (tudo junto e só o narrador).
+func _gravar(pasta: String) -> void:
+	var recs := {}
+	for bus in ["Master", "KillAnnouncer"]:
+		var r := AudioEffectRecord.new()
+		AudioServer.add_bus_effect(AudioServer.get_bus_index(bus), r)
+		r.set_recording_active(true)
+		recs[bus] = r
+	_fila.pop_back().take_damage(9999.0, p, false, "Teste")
+	await get_tree().create_timer(2.0).timeout
+	for i in 10:
+		_matar(false)
+		await get_tree().create_timer(2.0).timeout
+	for bus: String in recs:
+		recs[bus].set_recording_active(false)
+		recs[bus].get_recording().save_to_wav(pasta + "/jogo_%s.wav" % bus)
+	print("       falou: ", ", ".join(k.audio.historico))
+	_ok(k.audio.historico.size() == 11, "narrador falou nos 11 abates")
 
 ## Abate pelo caminho real: dano da arma até zerar.
 func _matar(cabeca: bool) -> Actor:

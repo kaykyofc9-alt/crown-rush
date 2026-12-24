@@ -177,6 +177,11 @@ func _garantir_barramentos() -> void:
 			var i := AudioServer.bus_count - 1
 			AudioServer.set_bus_name(i, nome)
 			AudioServer.set_bus_send(i, "Master")
+	# vários sons fortes juntos (tiro, explosão, narrador) não podem estourar a saída
+	if AudioServer.get_bus_effect_count(0) == 0:
+		var lim := AudioEffectHardLimiter.new()
+		lim.ceiling_db = -0.8
+		AudioServer.add_bus_effect(0, lim)
 
 ## Vibra o celular. CORREÇÃO DE CRASH: no Android, vibrar sem a permissão VIBRATE lança
 ## SecurityException e fecha o app (acontecia ao abrir o paraquedas, quebrar objetos e levar
