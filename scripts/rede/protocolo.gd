@@ -4,7 +4,7 @@ extends RefCounted
 ## Canal 0: confiável e em ordem (entrar, itens, abates). Canal 1: rápido, pode perder
 ## (comandos, posições). Canal 2: rápido, efeitos (tiros).
 
-const VERSAO := 1                 # muda quando o formato muda: versões diferentes não se misturam
+const VERSAO := 2                 # muda quando o formato muda: versões diferentes não se misturam
 const CANAIS := 3
 const HZ := 60                    # passos da simulação por segundo (igual nos dois lados)
 const MAX_DO_CLIENTE := 512       # bytes: pacote maior que isto vindo de um jogador é lixo
@@ -14,10 +14,9 @@ enum Msg {
 	OLA, PRONTO, ENTRADA, ACAO, MARCA,
 	# servidor -> cliente
 	RECUSADO, INICIO, ESTADO, PARTICIPANTE, FOTO, INVENTARIO, ITEM_NOVO, ITEM_FORA, BAU,
-	TIRO, DANO_FEITO, DANO_LEVADO, MORTE, NAVE, ZONA, MARCA_VISTA, EFEITO, FIM,
+	TIRO, DANO_FEITO, DANO_LEVADO, MORTE, NAVE, ZONA, MARCA_VISTA, CENARIO, VEICULOS, FIM,
 }
 enum Acao { TROCAR_CASAS, DESCARTAR_CASA, DESCARTAR_MUNICAO, INTERAGIR, SALTAR }
-enum Efeito { GRANADA, MIRA_LANCE }
 
 # ---------------------------------------------------------------- comandos do jogador
 enum B { CORRER = 1, PULAR = 2, PULO_PRESO = 4, AGACHAR = 8, DEITAR = 16, DESLIZAR = 32, FOGO = 64, FOGO_PULSO = 128,
@@ -118,6 +117,17 @@ static func na_mao(a: Actor) -> int:
 	if w == null:
 		return 100 + maxi(["", "medkit", "shield", "granada"].find(a.inventory.held_item()), 0)
 	return a.arena.weapons.find(w.data) + 1
+
+# ---------------------------------------------------------------- veículos
+const TAM_VEICULO := 16
+static func escrever_veiculo(b: PackedByteArray, p: int, n: int, v: Veiculo, quem: int) -> void:
+	b.encode_u8(p, n)
+	por_pos(b, p + 1, v.global_position)
+	b.encode_u16(p + 9, ang(v.rotation.y))
+	b.encode_s16(p + 11, int(clampf(v.velocidade, -90.0, 90.0) * 300.0))
+	b.encode_s8(p + 13, int(clampf(v.ester, -1.0, 1.0) * 127.0))
+	b.encode_u8(p + 14, quem)
+	b.encode_u8(p + 15, clampi(ceili(v.vida / float(Veiculo.CONFIG.vida) * 60.0), 0, 60) | (64 if v._no_chao else 0) | (128 if v.agua.apagado else 0))
 
 # ---------------------------------------------------------------- números
 static func ang(r: float) -> int:

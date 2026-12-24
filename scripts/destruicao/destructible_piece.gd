@@ -83,6 +83,8 @@ func take_damage(amount: float, is_weakpoint := false) -> float:
 		return 0.0
 	var dano := amount * (2.0 if is_weakpoint else 1.0)
 	hp -= dano
+	if CenarioRede.so_ver:
+		hp = maxf(hp, 1.0)
 	damaged.emit(self, dano, is_weakpoint)
 	if hp <= 0.0:
 		destroy()
@@ -101,6 +103,8 @@ func destroy() -> void:
 	if destruida:
 		return
 	destruida = true
+	if not condenada:           # as que caem em cadeia cada aparelho calcula igual
+		CenarioRede.contar(["p", grid_coordinates])
 	collision_layer = 0
 	for c in get_children():
 		if c is CollisionShape3D:

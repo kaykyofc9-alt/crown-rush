@@ -18,6 +18,8 @@ var _panorama: GeometryInstance3D
 func registrar(local: Dictionary, alcance: float) -> void:
 	registro = local
 	rotas.montar(tipo, dados)
+	if CenarioRede.sem_visual:
+		return
 	if _panorama:
 		_panorama.visibility_range_end = alcance
 	else:
@@ -54,6 +56,8 @@ func construir() -> void:
 	_interior = interior
 	interior.name = "Interior"
 	_gerado.add_child(interior)
+	if CenarioRede.sem_visual:
+		dados.malhas = {}
 	for chave in dados.malhas:
 		var par: Array = dados.malhas[chave]
 		var mi: GeometryInstance3D

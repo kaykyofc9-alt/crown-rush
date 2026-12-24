@@ -54,6 +54,8 @@ func _build() -> void:
 	_t = randf() * 10.0
 	_spin = Node3D.new()
 	add_child(_spin)
+	if CenarioRede.sem_visual:
+		return
 	# Disco de raridade no chão + feixe de luz vertical (o loot aparece de longe).
 	# Malhas e materiais compartilhados por cor: criar ~900 itens fica barato.
 	var rc := Color(0.75, 0.75, 0.8)

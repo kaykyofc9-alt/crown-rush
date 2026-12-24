@@ -58,7 +58,7 @@ func setup(p_dir: String, p_quality: int) -> void:
 		# Kyoto e o Bairro Hanami: ruas com casas dos dois lados, o loot só aparece perto
 		if quadras.has_point(Vector2(p.x,p.z)) or L.no_bairro(p.x, p.z, 12.0):
 			loot_interno[p] = true
-	for t in d.far:
+	for t in ([] if CenarioRede.sem_visual else d.far):
 		var mi := MeshInstance3D.new()
 		mi.mesh = MK.aplicar(load(dir + "construcoes/f_%02d_%02d.res" % [t.x, t.y]))
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -121,6 +121,7 @@ func _vidracas() -> void:
 		v.name = "Vidros_%d_%d" % [t.x, t.y]
 		add_child(v)
 		v.montar(lista[t], (PERTO_KYOTO[quality] if _kyoto.has(t) else PERTO[quality]) + 20.0)
+		v.set_meta("ladrilho", t)
 		vidracas[t] = v
 
 func _exit_tree() -> void:

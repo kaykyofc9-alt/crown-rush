@@ -7,6 +7,7 @@ const VIDA := 320.0
 const ALCANCE := 320.0
 
 static var _malhas := {}
+var _por_numero: Array[StaticBody3D] = []
 var _carros := {}      # StaticBody3D -> {"mi": MeshInstance3D, "vida": float, "cor": Color}
 
 func setup(dados: PackedFloat32Array) -> void:
@@ -28,7 +29,18 @@ func setup(dados: PackedFloat32Array) -> void:
 		mi.material_override = LootPickup.material_item()
 		mi.visibility_range_end = ALCANCE
 		corpo.add_child(mi)
-		_carros[corpo] = {"mi": mi, "vida": VIDA, "cor": cor}
+		_carros[corpo] = {"mi": mi, "vida": VIDA, "cor": cor, "n": i / 7}
+		_por_numero.append(corpo)
+
+## Online: o servidor avisou que este acabou.
+func destruir(n: int) -> Dictionary:
+	if n < 0 or n >= _por_numero.size() or not is_instance_valid(_por_numero[n]) or not _carros.has(_por_numero[n]):
+		return {}
+	var ver := CenarioRede.so_ver
+	CenarioRede.so_ver = false
+	var r := golpear(_por_numero[n], VIDA * 2.0)
+	CenarioRede.so_ver = ver
+	return r
 
 func consultar(collider: Object) -> Dictionary:
 	if not _carros.has(collider):
@@ -41,10 +53,13 @@ func golpear(collider: Object, dano: float) -> Dictionary:
 		return {}
 	var c: Dictionary = _carros[collider]
 	c.vida -= dano
+	if CenarioRede.so_ver:
+		c.vida = maxf(c.vida, 1.0)
 	var mi: MeshInstance3D = c.mi
 	var corpo := collider as StaticBody3D
 	if c.vida <= 0.0:
 		_carros.erase(collider)
+		CenarioRede.contar(["c", c.n])
 		var pos := corpo.global_position + Vector3(0, 0.8, 0)
 		# amassa e some
 		var tw := corpo.create_tween()

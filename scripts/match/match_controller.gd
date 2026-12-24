@@ -94,6 +94,8 @@ func _ready() -> void:
 	MusicManager.prepare_match()
 	stress = "--stress" in OS.get_cmdline_user_args()
 	autopilot = "--autopilot" in OS.get_cmdline_user_args()
+	if not cliente and not servidor:
+		CenarioRede.limpar()
 	_semear()
 	var seed_value := _rng.randi()
 	var yamato := Settings.map_id == "yamato"
@@ -417,6 +419,7 @@ func info_destrutivel(hit: Dictionary) -> Dictionary:
 
 ## Torres de vigia de madeira em pontos planos e livres do mapa (esperam 1 quadro de física
 ## para os raios enxergarem as casas e não montar torre dentro de nenhuma).
+var torres: Array = []           # [posição, giro] das torres de vigia montadas
 func _spawn_estruturas(seed_value: int) -> void:
 	await get_tree().physics_frame
 	await get_tree().physics_frame
@@ -451,7 +454,8 @@ func _spawn_estruturas(seed_value: int) -> void:
 				break
 		if not livre or hmax - hmin > 1.2:
 			continue
-		Estruturas.torre_vigia(estruturas, Vector3(p.x, hmin - 0.05, p.z), rng.randi() % 4)
+		torres.append([Vector3(p.x, hmin - 0.05, p.z), rng.randi() % 4])
+		Estruturas.torre_vigia(estruturas, torres[-1][0], torres[-1][1])
 		feitas.append(p)
 
 # ---------------------------------------------------------------- sala de espera

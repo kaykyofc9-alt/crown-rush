@@ -22,6 +22,7 @@ var _inicio := Time.get_ticks_msec()
 func _ready() -> void:
 	process_physics_priority = -100
 	cfg = ConfigServidor.carregar()
+	CenarioRede.sem_visual = true
 	get_tree().physics_interpolation = false
 	Engine.max_fps = Protocolo.HZ
 	# nada disto é gravado: o servidor usa a versão mais leve do mapa

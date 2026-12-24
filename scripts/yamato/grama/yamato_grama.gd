@@ -83,6 +83,8 @@ func _raio() -> float:
 	return D.RAIO[quality] * fator
 
 func _atualizar_alcance() -> void:
+	if _mat == null:            # servidor: sem grama
+		return
 	_mat.set_shader_parameter("alcance", _raio())
 
 func limpar() -> void:

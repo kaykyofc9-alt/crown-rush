@@ -39,6 +39,7 @@ static func lancar(p_arena: Node, p_dono: Actor, origem: Vector3, dir: Vector3) 
 	g.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	p_arena.add_child(g)
 	g.global_position = origem
+	CenarioRede.contar(["g", p_arena.actors.find(p_dono) if "actors" in p_arena else -1, origem, g.vel])
 	return g
 
 func _ready() -> void:

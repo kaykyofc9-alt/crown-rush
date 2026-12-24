@@ -54,7 +54,16 @@ var _ja_escritos := PackedByteArray()        # ...e o mesmo pedaço serve para t
 func _init() -> void:
 	servidor = true
 
+var _mudancas: Array = []        # o cenário que já mudou, na ordem (para quem chegar depois)
+func _cenario_mudou(m: Array) -> void:
+	if not _iniciado:
+		return
+	if m[0] != "g":
+		_mudancas.append(m.slice(0, 3) if m[0] == "v" else m)
+	_para_todos(Protocolo.dic(Protocolo.Msg.CENARIO, {"m": m}))
+
 func _semear() -> void:
+	CenarioRede.avisar = _cenario_mudou
 	semente = cfg.semente if cfg.semente != 0 else randi() | 1
 	_rng.seed = semente
 
@@ -307,6 +316,7 @@ func _physics_process(delta: float) -> void:
 	partes[0] = lerpf(partes[0], (t1 - t0) / 1000.0, 0.02)
 	partes[1] = lerpf(partes[1], (t2 - t1) / 1000.0, 0.02)
 	partes[2] = lerpf(partes[2], (t3 - t2) / 1000.0, 0.02)
+	_mexer_veiculos(delta)
 	_relogio_ms = (Time.get_ticks_usec() - t0) / 1000.0
 	media_ms = lerpf(media_ms, _relogio_ms, 0.02)
 	pior_ms = maxf(pior_ms, _relogio_ms)
@@ -338,6 +348,24 @@ func _andar(p: Pessoa, delta: float) -> void:
 			a.input.fire = false
 			a.input.aim = false
 			a._physics_process(delta)
+
+## Quem está andando (ou mudou há pouco) vai nas fotos; estacionado não gasta rede.
+func _mexer_veiculos(delta: float) -> void:
+	for n in veiculos.size():
+		var v: Veiculo = veiculos[n]
+		if v.motorista != null or absf(v.velocidade) > 0.05 or v.vida != v.get_meta("vida", Veiculo.CONFIG.vida) or v.velocity.length_squared() > 0.04:
+			v.set_meta("vida", v.vida)
+			v.parado_rede = 0.0
+		else:
+			var antes := v.parado_rede
+			v.parado_rede += delta
+			if antes <= 1.5 and v.parado_rede > 1.5 or antes <= 0.0:
+				# parou, explodiu ou ficou vazio: a posição final chega a todos, sem falta
+				var b := PackedByteArray([Protocolo.Msg.VEICULOS, 0, 0, 0, 0])
+				b.encode_u32(1, passo)
+				b.resize(5 + Protocolo.TAM_VEICULO)
+				Protocolo.escrever_veiculo(b, 5, n, v, 255)
+				_para_todos(b)
 
 func distancia_publico(p: Vector3) -> float:
 	var m := 1.0e9
@@ -407,6 +435,7 @@ func _colisao_perto() -> void:
 			if p.ator.alive and p.ator.state != Actor.State.IN_SHIP:
 				pts.append(Vector2(p.ator.global_position.x, p.ator.global_position.z))
 		island._content.construcoes.colisao_em_volta(pts, 110.0)
+		island._content.vegetacao.ativar_em_volta(pts, 45.0)
 
 func _process(delta: float) -> void:
 	if not _iniciado:
@@ -574,7 +603,9 @@ func _enviar_estado(p: Pessoa) -> void:
 	for a in actors:
 		gente.append(_ficha_ator(a))
 	rede.enviar(p.peer, Protocolo.dic(Protocolo.Msg.ESTADO, {"fora": fora, "novos": novos, "baus": abertos, "atores": gente, "vivos": alive_count,
-		"do_mapa": _itens_do_mapa, "tempo": match_time, "sala": aquecendo}))
+		"do_mapa": _itens_do_mapa, "tempo": match_time, "sala": aquecendo,
+		"torres": torres, "cenario": _mudancas}))
+	_enviar_veiculos(p, true)
 	rede.enviar(p.peer, _pacote_nave())
 	if not aquecendo:
 		rede.enviar(p.peer, _pacote_zona())
@@ -596,7 +627,21 @@ func _enviar_inventario(p: Pessoa) -> void:
 
 ## Foto: o estado exato da pessoa (para ela conferir a própria previsão) e os participantes
 ## que importam para ela, com mais frequência quanto mais perto.
+func _enviar_veiculos(p: Pessoa, todos := false) -> void:
+	var b := PackedByteArray([Protocolo.Msg.VEICULOS, 0, 0, 0, 0])
+	b.encode_u32(1, passo)
+	for n in mini(veiculos.size(), 255):
+		var v: Veiculo = veiculos[n]
+		if v.parado_rede > (1.0e9 if todos else 1.5) or not todos and v.global_position.distance_squared_to(_olhos(p)) > 420.0 * 420.0:
+			continue
+		var k := b.size()
+		b.resize(k + Protocolo.TAM_VEICULO)
+		Protocolo.escrever_veiculo(b, k, n, v, actors.find(v.motorista) if v.motorista else 255)
+	if b.size() > 5:
+		rede.enviar(p.peer, b, 0 if todos else 1)
+
 func _foto(p: Pessoa) -> void:
+	_enviar_veiculos(p)
 	p.foto_n += 1
 	var a := p.ator
 	var olho := _olhos(p)

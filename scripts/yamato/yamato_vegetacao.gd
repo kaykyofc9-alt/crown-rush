@@ -268,11 +268,13 @@ func _ativar(c: Vector2i) -> void:
 	no.add_child(corpo)
 	corpo.set_meta("cel", c)
 	corpo.set_meta("formas", formas)
-	no.set_meta("onde", onde)
+	no.set_meta("onde", {} if CenarioRede.sem_visual else onde)
 	var mms := {}
 	no.set_meta("mms", mms)
 	var mms_sombra := {}
 	no.set_meta("mms_sombra", mms_sombra)
+	if CenarioRede.sem_visual:
+		return
 	for e in por_esp:
 		var lista: Array = por_esp[e]
 		var mm := MultiMesh.new()
@@ -372,17 +374,39 @@ func golpear(collider: Object, forma: int, dano: float) -> Dictionary:
 	if e in Veg.INDESTRUTIVEIS:
 		vida = total   # marcos gigantes: dão material mas não caem
 		_vida[chave] = vida
+	if CenarioRede.so_ver:
+		vida = maxf(vida, 1.0)
+		_vida[chave] = vida
 	var mat := "pedra" if eh_pedra(e) else "madeira"
 	var res := {"material": mat, "cor": COR.get(e, Color(0.55, 0.55, 0.58) if eh_pedra(e) else Color(0.45, 0.3, 0.18)), "pos": xf.origin, "frac": maxf(vida, 0.0) / total, "destruido": false}
 	if vida > 0.0:
 		return res
 	# destruída: some do MultiMesh de perto, perde a colisão e não volta mais
-	_quebradas[chave] = true
 	res.destruido = true
 	res.malha = _malha_perto[e]
 	res.xf = xf
 	res.especie = e
 	res.custom = item[4] if item.size() > 4 else Color(0.5, 0.5, 0.5, 0.0)
+	CenarioRede.contar(["a", c, idx])
+	_tirar(c, idx)
+	return res
+
+## Online: o servidor avisou que esta caiu. Devolve os dados para o efeito ({} se já não estava).
+func derrubar(c: Vector2i, idx: int) -> Dictionary:
+	if not _cel.has(c) or idx < 0 or idx >= _cel[c].size() or _quebradas.has("%d_%d_%d" % [c.x, c.y, idx]):
+		return {}
+	var item: Array = _cel[c][idx]
+	var e: String = item[0]
+	var xf: Transform3D = item[3]
+	_tirar(c, idx)
+	return {"material": "pedra" if eh_pedra(e) else "madeira", "cor": COR.get(e, Color(0.5, 0.45, 0.4)), "pos": xf.origin, "malha": _malha_perto[e],
+		"xf": xf, "custom": item[4] if item.size() > 4 else Color(0.5, 0.5, 0.5, 0.0)}
+
+func _tirar(c: Vector2i, idx: int) -> void:
+	_quebradas["%d_%d_%d" % [c.x, c.y, idx]] = true
+	var xf: Transform3D = _cel[c][idx][3]
+	var mml: MultiMesh = _longe[_cel[c][idx][1]][_cel[c][idx][0]]
+	mml.set_instance_transform(_cel[c][idx][2], Transform3D(Basis().scaled(Vector3.ZERO), xf.origin))
 	var no: Node3D = _ativas.get(c)
 	if no != null:
 		var onde: Dictionary = no.get_meta("onde")
@@ -394,9 +418,26 @@ func golpear(collider: Object, forma: int, dano: float) -> Dictionary:
 			if ms:
 				ms.set_instance_transform(onde[idx][1], Transform3D(Basis().scaled(Vector3.ZERO), xf.origin))
 		# a árvore/pedra pode ter várias formas (faixas): desligar todas
+		var corpo: Node = no.get_child(0)
+		var formas: Array = corpo.get_meta("formas")
 		for i in formas.size():
 			if formas[i] == idx:
-				var cs := collider.get_child(i) as CollisionShape3D
+				var cs := corpo.get_child(i) as CollisionShape3D
 				if cs:
 					cs.set_deferred("disabled", true)
-	return res
+
+## Servidor: troncos e pedras em volta das pessoas (no jogo normal quem manda é a câmera).
+func ativar_em_volta(pontos: PackedVector2Array, raio: float) -> void:
+	var quer := {}
+	for p in pontos:
+		var a := ((p - Vector2.ONE * raio + Vector2.ONE * L.MAP_SIZE * 0.5) / CELULA).floor()
+		var b := ((p + Vector2.ONE * raio + Vector2.ONE * L.MAP_SIZE * 0.5) / CELULA).floor()
+		for z in range(int(a.y), int(b.y) + 1):
+			for x in range(int(a.x), int(b.x) + 1):
+				quer[Vector2i(x, z)] = true
+	for c in _ativas.keys():
+		if not quer.has(c):
+			_desativar(c)
+	for c: Vector2i in quer:
+		if not _ativas.has(c) and _cel.has(c):
+			_ativar(c)

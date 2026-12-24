@@ -43,6 +43,8 @@ func _init() -> void:
 	cliente = true
 
 func _semear() -> void:
+	CenarioRede.avisar = Callable()
+	CenarioRede.so_ver = true
 	_rng.seed = int(Rede.inicio.semente)
 
 func _total() -> int:
@@ -185,6 +187,10 @@ func _mover_fantoche(a: Actor, f: Fantoche, t: float, delta: float) -> void:
 		usa = f.estados[-1]
 		pos = (usa[1] as Vector3) + (usa[4] as Vector3) * minf(passou, 15.0) / 60.0
 		yaw = usa[2]
+	if a.veiculo:
+		a.visible = true
+		a._dirigir(delta)
+		return
 	var some := f.visto > (6.0 if a.state != Actor.State.GROUND else 3.0)
 	a.visible = not some
 	a.collision_layer = 0 if some else Actor.LAYER_ACTORS
@@ -285,6 +291,9 @@ func receber(b: PackedByteArray) -> void:
 		Protocolo.Msg.FOTO:
 			if _estado_certo:
 				_foto(b)
+		Protocolo.Msg.VEICULOS:
+			if _estado_certo:
+				_veiculos_vieram(b)
 		Protocolo.Msg.TIRO:
 			if _estado_certo:
 				_tiro_de(b)
@@ -333,6 +342,9 @@ func _mensagem(m: int, d: Dictionary) -> void:
 			_zona(d)
 		Protocolo.Msg.MARCA_VISTA:
 			_marca(d)
+		Protocolo.Msg.CENARIO:
+			if _estado_certo:
+				_cenario(d.m, true)
 		Protocolo.Msg.FIM:
 			pass
 
@@ -347,12 +359,90 @@ func _estado(d: Dictionary) -> void:
 		_item_novo(i)
 	for n in d.baus:
 		_abrir_bau(_baus[n], false)
+	for t: Array in d.torres:
+		Estruturas.torre_vigia(estruturas, t[0], t[1])
+	for m: Array in d.cenario:
+		_cenario(m, false)
 	var lista: Array = d.atores
 	for i in lista.size():
 		_participante(i, lista[i])
 	alive_count = d.vivos
 	match_time = d.tempo
 	_estado_certo = true
+
+## As torres vêm do servidor (mesmo lugar em todos os aparelhos).
+func _spawn_estruturas(_seed_value: int) -> void:
+	pass
+
+## Alguma coisa do cenário quebrou, caiu ou foi construída.
+func _cenario(m: Array, efeito: bool) -> void:
+	match m[0]:
+		"v":
+			var v: Vidracas = island._content.construcoes.vidracas.get(m[1])
+			if v:
+				v.quebrar(m[2], m[3] if efeito else Vector3(0, -9000, 0), m[4] if efeito else Vector3.ZERO)
+		"a":
+			var r: Dictionary = island._content.vegetacao.derrubar(m[1], m[2])
+			if efeito and not r.is_empty() and rig.camera.global_position.distance_squared_to(r.pos) < 90.0 * 90.0:
+				efeito_quebra(r, ((r.pos as Vector3) - foco.global_position).normalized())
+		"c":
+			var c: Dictionary = island._content.carros.destruir(m[1])
+			if efeito and not c.is_empty() and rig.camera.global_position.distance_squared_to(c.pos) < 90.0 * 90.0:
+				efeito_quebra(c, Vector3.UP)
+		"p":
+			var pc := BuildingGridManager.get_piece(m[1])
+			if pc:
+				pc.destroy()
+		"k":
+			if BuildingGridManager.get_piece(m[1]):
+				return
+			var n := PecaConstruida.new()
+			n.forma = m[2]
+			n.material_type = m[3]
+			n.is_grounded = m[5]
+			n.dono = actors[m[6]] if m[6] >= 0 else null
+			n.grid_coordinates = m[1]
+			n.transform = m[4]
+			add_child(n)
+			if efeito:
+				Sfx.play_at("construir_" + ["madeira", "pedra", "metal"][m[3]], (m[4] as Transform3D).origin, -8.0)
+		"g":
+			if m[1] >= 0 and actors[m[1]] == player:
+				return                       # a minha já está no ar
+			var g := Granada.new()
+			g.arena = self
+			g.dono = actors[m[1]] if m[1] >= 0 else null
+			g.vel = m[3]
+			g.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+			add_child(g)
+			g.global_position = m[2]
+			if g.dono and g.dono.visual:
+				g.dono.visual.arremessar()
+
+func _veiculos_vieram(b: PackedByteArray) -> void:
+	var quando := b.decode_u32(1)
+	var p := 5
+	while p + Protocolo.TAM_VEICULO <= b.size():
+		var n := b[p]
+		if n < veiculos.size():
+			var v: Veiculo = veiculos[n]
+			if v.estados_rede.is_empty() or quando > int(v.estados_rede[-1][0]):
+				v.estados_rede.append([quando, Protocolo.ler_pos(b, p + 1), Protocolo.de_ang(b.decode_u16(p + 9)), b.decode_s16(p + 11) / 300.0, b.decode_s8(p + 13) / 127.0, b[p + 15] & 64 != 0])
+				if v.estados_rede.size() > 12:
+					v.estados_rede.pop_front()
+			v.agua.apagado = b[p + 15] & 128 != 0
+			v.vida = (b[p + 15] & 63) / 60.0 * float(Veiculo.CONFIG.vida)
+			var quem: Actor = actors[b[p + 14]] if b[p + 14] < actors.size() else null
+			if quem != v.motorista:
+				if v.motorista:
+					v.motorista._sair_veiculo()
+				if quem and quem.alive:
+					if quem.veiculo:
+						quem._sair_veiculo()
+					quem._entrar_veiculo(v)
+			if v.vida <= 0.0 and not v.destruido:
+				v._explodir(null)
+		p += Protocolo.TAM_VEICULO
 
 func _participante(i: int, f: Array) -> void:
 	var a := actors[i]

@@ -206,8 +206,43 @@ func _afundar(dt: float) -> void:
 func assento() -> Transform3D:
 	return _visual.global_transform * Transform3D(Basis(), ASSENTO)
 
+## Online: o carro é do servidor; aqui ele segue o que chega (posições entre dois avisos).
+var estados_rede: Array = []     # [passo, pos, rumo, velocidade, esterço, no chão]
+var parado_rede := 9.0           # servidor: s desde o último movimento
+func _seguir_rede(dt: float) -> void:
+	if estados_rede.is_empty():
+		return
+	var t: float = arena._relogio - arena._atraso
+	while estados_rede.size() > 2 and float(estados_rede[1][0]) <= t:
+		estados_rede.pop_front()
+	var e: Array = estados_rede[0]
+	var pos: Vector3 = e[1]
+	var rumo: float = e[2]
+	velocidade = e[3]
+	ester = e[4]
+	_no_chao = e[5]
+	if estados_rede.size() > 1:
+		var f: Array = estados_rede[1]
+		var u := clampf((t - float(e[0])) / maxf(float(f[0]) - float(e[0]), 1.0), 0.0, 1.0)
+		pos = pos.lerp(f[1], u)
+		rumo = lerp_angle(rumo, f[2], u)
+		velocidade = lerpf(velocidade, f[3], u)
+		ester = lerpf(ester, f[4], u)
+	elif motorista == null and t > float(e[0]) + 60.0:
+		estados_rede.clear()         # parou de vez: não gasta mais nada
+	velocity = (pos - global_position) / dt
+	if velocity.length() > 80.0:
+		velocity = Vector3.ZERO
+	global_position = pos
+	rotation.y = rumo
+	_animar(dt, _sondar_rodas())
+	_som_motor(dt)
+
 func _physics_process(dt: float) -> void:
 	_t += dt
+	if CenarioRede.so_ver:
+		_seguir_rede(dt)
+		return
 	_batida_t -= dt
 	if motorista and (not is_instance_valid(motorista) or not motorista.alive):
 		if is_instance_valid(motorista):
@@ -458,7 +493,7 @@ func _atropelar() -> void:
 
 ## Dano de tiros, granadas e batidas. Em 0 explode.
 func receber_dano(dano: float, de: Actor) -> void:
-	if destruido or dano <= 0.0:
+	if destruido or dano <= 0.0 or CenarioRede.so_ver:
 		return
 	vida -= dano
 	if vida <= 0.0:

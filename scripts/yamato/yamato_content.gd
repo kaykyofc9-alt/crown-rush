@@ -39,7 +39,8 @@ func setup(p_map: YamatoMap, p_quality: int) -> void:
 	grama.name = "Grama"
 	add_child(grama)
 	Diagnostico.marca("carrega grama")
-	grama.setup(map, Settings.qualidade_grama())
+	if not CenarioRede.sem_visual:
+		grama.setup(map, Settings.qualidade_grama())
 	grama.auto = Settings.grama_auto
 	grama.alvo_fps = clampf(float(Settings.fps_limit if Settings.fps_limit > 0 else 60), 30.0, 60.0)
 	Settings.changed.connect(_config_mudou)
@@ -79,7 +80,7 @@ func is_water(x: float, z: float) -> bool:
 	return _river[iz * _n + ix] > map.height_at(x, z)
 
 func _config_mudou() -> void:
-	if grama:
+	if grama and not CenarioRede.sem_visual:
 		grama.auto = Settings.grama_auto
 		if Settings.qualidade_grama() != grama.quality:
 			grama.aplicar_qualidade(Settings.qualidade_grama())

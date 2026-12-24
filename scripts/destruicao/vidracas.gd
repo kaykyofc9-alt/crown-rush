@@ -89,6 +89,7 @@ func quebrar(i: int, ponto: Vector3, dir := Vector3.ZERO) -> bool:
 	if not inteiro(i):
 		return false
 	_quebrado[i] = 1
+	CenarioRede.contar(["v", get_meta("ladrilho", Vector2i.ZERO), i, ponto, dir])
 	shape_owner_set_disabled(_donos[i], true)
 	_mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ZERO), _xf[i].origin))
 	var cam := get_viewport().get_camera_3d()

@@ -88,5 +88,6 @@ static func construir(arena: Node, a: Actor, forma: int, dir: Vector3, preferido
 	pc.grid_coordinates = coords
 	pc.transform = r.xf
 	arena.add_child(pc)
+	CenarioRede.contar(["k", coords, forma, mat, r.xf, r.apoiada, arena.actors.find(a)])
 	Sfx.play_at("construir_" + ["madeira", "pedra", "metal"][mat], (r.xf as Transform3D).origin, -2.0 if a.is_player else -8.0)
 	return pc
