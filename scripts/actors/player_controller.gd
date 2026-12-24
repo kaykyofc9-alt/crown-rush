@@ -106,6 +106,9 @@ func _atualizar_fantasma() -> void:
 	_fantasma_mat.albedo_color = Color(0.3, 0.6, 1.0, 0.42) if pode else Color(1.0, 0.25, 0.2, 0.42)
 	_fantasma.visible = true
 
+## O clique que fecha o mapa não pode virar tiro.
+var _solte_tiro := false
+
 func _process(delta: float) -> void:
 	if actor == null:
 		return
@@ -237,8 +240,16 @@ func _process(delta: float) -> void:
 
 	if actor.agua.molhado():
 		_aim_toggle = false     # saiu da água: não volta mirando sozinho
-	if arena.mochila != null and arena.mochila.aberta:
-		# mexendo na mochila: anda, mas não atira, não mira e não gira a câmera
+	var no_mapa: bool = arena.mapa != null and arena.mapa.aberto
+	if no_mapa:
+		_solte_tiro = true
+	elif _solte_tiro and not inp.fire:
+		_solte_tiro = false          # soltou o botão depois de fechar o mapa: volta a atirar
+	if _solte_tiro:
+		inp.fire = false
+		inp.fire_pressed = false
+	if no_mapa or arena.mochila != null and arena.mochila.aberta:
+		# mexendo na mochila ou no mapa: anda, mas não atira, não mira e não gira a câmera
 		inp.fire = false
 		inp.fire_pressed = false
 		inp.aim = false
@@ -254,14 +265,14 @@ func _process(delta: float) -> void:
 	var dy := curva(look.y) * LOOK_DEG_PER_PIXEL * sens * 0.85
 	# giroscópio: inclinar o aparelho gira a câmera (valores já vêm na orientação da tela)
 	var giro_on := touch_mode and Settings.giroscopio and (Settings.giro_quando == 0 or actor.aiming)
-	if giro_on:
+	if giro_on and not no_mapa:
 		var g := Input.get_gyroscope()
 		var gs := Settings.sens_giro * (Settings.sens_mira(rig.zoom) * rig.escala_sens_mira() if actor.aiming else 1.0)
 		dx += rad_to_deg(-g.y * delta) * gs
 		dy += rad_to_deg(-g.x * delta) * gs
 	var held := actor.inventory.held()
 	if not Settings.assist_original:
-		if giro_on or (arena.mochila != null and arena.mochila.aberta) or arena.finished or arena.aquecendo:
+		if giro_on or no_mapa or (arena.mochila != null and arena.mochila.aberta) or arena.finished or arena.aquecendo:
 			assist.desligar()
 		else:
 			var giro := assist.aplicar(dx, dy, delta, actor, rig, arena, inp.fire and held != null and held.mag > 0 and held.reloading <= 0.0, touch_mode)

@@ -73,10 +73,15 @@ var vol_efeitos := 1.0
 var vol_ui := 0.8
 # HUD de toque: nome do botão -> {"pos": Vector2, "esc": float, "alfa": float}
 var hud_layout := {}
+# mapa
+var mapa_rotativo := false      # falso: norte para cima
+var feixe_marcacao := true      # feixe de luz no destino marcado
+var tecla_mapa: int = KEY_M
 
 func _ready() -> void:
 	_register_inputs()
 	load_settings()
+	aplicar_tecla_mapa()
 	apply()
 
 func is_touch() -> bool:
@@ -121,7 +126,7 @@ func load_settings() -> void:
 
 const _EXTRAS := ["mira_assistida", "assist_toque", "assist_mouse", "curva_mira", "giroscopio", "sens_giro", "giro_quando", "vibracao", "exibir_dano", "efeitos_abate", "participantes", "medalhas_abate", "intensidade_medalha", "narrador", "vol_narrador", "vol_abate", "first_blood_global", "notificacoes",
 	"sens_ponto", "sens_2x", "sens_4x", "sens_sniper", "sens_livre", "sombras", "antialias",
-	"distancia", "dist_camera", "vegetacao", "versao_arvores", "grama", "grama_auto", "efeitos", "vol_musica", "musica_ligada", "vol_musica_lobby", "vol_musica_vitoria", "vol_efeitos", "vol_ui", "hud_layout"]
+	"distancia", "dist_camera", "vegetacao", "versao_arvores", "grama", "grama_auto", "efeitos", "vol_musica", "musica_ligada", "vol_musica_lobby", "vol_musica_vitoria", "vol_efeitos", "vol_ui", "hud_layout", "mapa_rotativo", "feixe_marcacao", "tecla_mapa"]
 
 ## Sensibilidade ao mirar conforme o zoom da arma.
 func sens_mira(zoom: float) -> float:
@@ -204,6 +209,12 @@ func vibrar(ms: int) -> void:
 			_pode_vibrar = 1 if "android.permission.VIBRATE" in OS.get_granted_permissions() else 0
 	if _pode_vibrar == 1:
 		Input.vibrate_handheld(ms)
+
+## Tecla do mapa escolhida nas configurações.
+func aplicar_tecla_mapa() -> void:
+	if InputMap.has_action("mapa"):
+		InputMap.action_erase_events("mapa")
+	_add_key("mapa", [tecla_mapa])
 
 func _add_key(action: String, keys: Array) -> void:
 	if not InputMap.has_action(action):

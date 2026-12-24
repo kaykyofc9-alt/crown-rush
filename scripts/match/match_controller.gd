@@ -34,6 +34,8 @@ var rig: CameraRig
 var hud: HUD
 var touch: TouchControls
 var mochila: Mochila
+var mapa: MapaGrande
+var marcacoes: Marcacoes
 var controller: PlayerController
 var player: Actor
 var actors: Array[Actor] = []
@@ -112,6 +114,7 @@ func _ready() -> void:
 	var env_sun := _build_environment()
 	island = YamatoMap.new() if yamato else IslandBuilder.new()
 	add_child(island)
+	island.lado_mapa = rules.map_size
 	island.build(rules, seed_value, Settings.quality)
 	island.configure_environment(env_sun[0], env_sun[1], Settings.quality)
 	_sol = env_sun[1]
@@ -508,6 +511,9 @@ func _fechar_sala() -> void:
 
 ## Botão voltar do Android / ESC: abre (ou fecha) o menu de pausa.
 func voltar() -> void:
+	if mapa != null and mapa.aberto:
+		mapa.fechar()
+		return
 	if mochila != null and mochila.aberta:
 		mochila.fechar()
 		return
@@ -722,6 +728,12 @@ func _build_ui() -> void:
 	mochila = Mochila.new()
 	layer.add_child(mochila)
 	mochila.setup(self)
+	marcacoes = Marcacoes.new()
+	add_child(marcacoes)
+	marcacoes.setup(self)
+	mapa = MapaGrande.new()
+	layer.add_child(mapa)
+	mapa.setup(self)
 	hud.setup(self)
 	abates = KillAnnouncerManager.new()
 	add_child(abates)

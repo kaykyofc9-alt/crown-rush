@@ -46,7 +46,15 @@ func update_streaming(_camera_pos: Vector3) -> void:
 func configure_environment(_env: Environment, _sun: DirectionalLight3D, _quality: int) -> void:
 	pass
 
-## Imagem do minimapa (null = desenho simples).
+## Regiões que só aparecem no mapa e no nome do lugar: [{name, pos, radius}]
+var distritos: Array = []
+
+## Limites do mapa no mundo (X, Z): a carta do minimapa cobre exatamente isto.
+var lado_mapa := 640.0
+func limites_mapa() -> Rect2:
+	return Rect2(-lado_mapa * 0.5, -lado_mapa * 0.5, lado_mapa, lado_mapa)
+
+## Carta do minimapa (null = fundo liso).
 func minimap_texture() -> Texture2D:
 	return null
 

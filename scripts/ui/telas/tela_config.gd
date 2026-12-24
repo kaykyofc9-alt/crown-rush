@@ -149,10 +149,48 @@ func _controles() -> void:
 	_deslizante("Mira 4x", "sens_4x", 0.1, 2.0, 0.05)
 	_deslizante("Sniper (8x)", "sens_sniper", 0.1, 2.0, 0.05)
 	_deslizante("Câmera livre (queda/balão)", "sens_livre", 0.2, 2.5, 0.05)
+	_secao("MAPA")
+	_opcoes("Minimapa", ["Norte para cima", "Gira com a câmera"], int(Settings.mapa_rotativo), func(i: int) -> void: Settings.mapa_rotativo = i == 1)
+	_chave("Feixe de luz no destino marcado", "feixe_marcacao")
+	_tecla_mapa()
+	_nota("Tamanho, posição e transparência do minimapa: aba HUD. No celular, toque no minimapa para abrir o mapa.")
 	_secao("CÂMERA")
 	_deslizante("Distância da câmera", "dist_camera", 0.6, 1.4, 0.05)
 	_nota("Menor = câmera mais perto do personagem. Vale na hora.")
 	_nota("As sensibilidades de mira multiplicam a sensibilidade geral quando você mira com o zoom correspondente.")
+
+const TECLAS_USADAS := [KEY_W, KEY_A, KEY_S, KEY_D, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_ESCAPE, KEY_TAB, KEY_I]
+## Escolher a tecla do mapa: clicar no botão e apertar a tecla nova.
+func _tecla_mapa() -> void:
+	var h := _linha("Tecla para abrir o mapa (PC)")
+	var b := Tema.botao(OS.get_keycode_string(Settings.tecla_mapa), "aba", 16)
+	b.custom_minimum_size = Vector2(160, 36)
+	b.toggle_mode = true
+	b.focus_mode = Control.FOCUS_CLICK
+	b.toggled.connect(func(on: bool) -> void:
+		b.text = "APERTE A TECLA" if on else OS.get_keycode_string(Settings.tecla_mapa))
+	b.gui_input.connect(func(e: InputEvent) -> void:
+		if not b.button_pressed or not e is InputEventKey or not e.pressed or e.echo:
+			return
+		b.accept_event()
+		var t: int = e.physical_keycode if e.physical_keycode != 0 else e.keycode
+		if t in TECLAS_USADAS or _tecla_ocupada(t):
+			if t != KEY_ESCAPE:
+				lobby.mostrar_toast("Essa tecla já tem outra função.")
+		else:
+			Settings.tecla_mapa = t
+			Settings.aplicar_tecla_mapa()
+			_salvar()
+		b.button_pressed = false)
+	h.add_child(b)
+
+func _tecla_ocupada(t: int) -> bool:
+	for a in InputMap.get_actions():
+		if a != "mapa" and not a.begins_with("ui_"):
+			for ev in InputMap.action_get_events(a):
+				if ev is InputEventKey and ev.physical_keycode == t:
+					return true
+	return false
 
 func _graficos() -> void:
 	_opcoes("Qualidade", ["Baixa", "Média", "Alta", "Ultra"], Settings.quality, func(i: int) -> void:

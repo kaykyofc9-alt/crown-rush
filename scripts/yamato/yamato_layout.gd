@@ -68,6 +68,15 @@ const POIS := {
 	"hanami":    {"name": "Bairro Hanami",     "px": Vector2(588, 482), "r": 150.0, "blend": 30.0, "h": 30.0, "forma": "bairro"},
 }
 
+## Bairros da expansão (construir_expansao.gd): nome, centro (m, X e Z) e raio. Só para o mapa e o
+## nome da região no HUD; quem escolhe onde pousar continua usando os POIS.
+const DISTRITOS := [
+	["Crow Airport", Vector2(-636, 480), 165.0], ["Crow Arena", Vector2(698, -426), 85.0], ["Fazenda Esmeralda", Vector2(-450, 450), 80.0],
+	["Iron Industries", Vector2(-252, -476), 80.0], ["Crow Shopping", Vector2(486, -450), 75.0], ["Porto Dourado", Vector2(412, -24), 60.0],
+	["Rush Park", Vector2(-610, -286), 70.0], ["Academia Central", Vector2(410, 568), 70.0], ["Complexo Ômega", Vector2(-806, -214), 55.0],
+	["Neo Crow City", Vector2(-346, -230), 70.0], ["Sunset Hills", Vector2(-556, -130), 65.0], ["Vila Tropical", Vector2(-770, -394), 60.0],
+	["Frost Village", Vector2(-66, -426), 50.0], ["Dust Town", Vector2(244, 900), 52.0]]
+
 ## Bairro Hanami: platô plano entre o Castelo Himeji e o lago (metros do mundo).
 const BAIRRO_RECT := Rect2(-150.0, -158.0, 420.0, 143.0)
 const BAIRRO_Y := 30.0

@@ -55,6 +55,8 @@ func build(_rules: MatchConfig, _seed_value: int, p_quality: int) -> void:
 	for cena in _content.construcoes.locais:
 		village_info.append({"name":cena.registro.nome, "pos":cena.global_position,
 			"radius":36.0, "id":cena.tipo})
+	for d in L.DISTRITOS:
+		distritos.append({"name": d[0], "pos": Vector3(d[1].x, height_at(d[1].x, d[1].y), d[1].y), "radius": d[2]})
 	loot_points = _content.loot_points.duplicate()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = _seed_value
@@ -96,7 +98,7 @@ func height_at(x: float, z: float) -> float:
 func region_name(pos: Vector3) -> String:
 	var melhor := map_name
 	var menor := 1.15
-	for v in village_info:
+	for v in village_info + distritos:
 		var p: Vector3 = v.pos
 		var r := Vector2(pos.x, pos.z).distance_to(Vector2(p.x, p.z)) / float(v.radius)
 		if r < menor:
@@ -616,5 +618,9 @@ func configure_environment(env: Environment, sun: DirectionalLight3D, q: int) ->
 	sun.shadow_normal_bias = 2.5
 	sun.shadow_bias = 0.08
 
+func limites_mapa() -> Rect2:
+	return Rect2(-L.MAP_SIZE * 0.5, -L.MAP_SIZE * 0.5, L.MAP_SIZE, L.MAP_SIZE)
+
 func minimap_texture() -> Texture2D:
-	return load(DIR + "minimapa.png")
+	# 2048 px comprimida (5,3 MB na memória); 4096 só no Ultra. Nunca as duas ao mesmo tempo.
+	return load(DIR + ("minimapa_4k.png" if quality >= 3 else "minimapa.png"))

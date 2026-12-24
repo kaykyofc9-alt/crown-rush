@@ -20,6 +20,8 @@ var _frame_ms := 16.0
 var _end_panel: Control
 var _pause_panel: PanelContainer
 var _pause_btn: Button
+var _som_btn: Button
+var minimapa: Minimapa
 var _fade := 0.0
 var _fade_dur := 0.3
 var _golpe_t := 0.0
@@ -64,9 +66,26 @@ func setup(p_arena: MatchController) -> void:
 	arena.match_ended.connect(_show_end)
 	arena.vencedor_definido.connect(_on_vencedor)
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	minimapa = Minimapa.new()
+	add_child(minimapa)
+	minimapa.setup(arena)
 	# botões invisíveis por cima dos ícones desenhados (engrenagem e alto-falante)
 	_pause_btn = _botao_invisivel(36, _toggle_pause)
-	_botao_invisivel(88, func() -> void: AudioServer.set_bus_mute(0, not AudioServer.is_bus_mute(0)))
+	_som_btn = _botao_invisivel(88, func() -> void: AudioServer.set_bus_mute(0, not AudioServer.is_bus_mute(0)))
+
+## Engrenagem e som ficam ao lado do minimapa, onde quer que ele esteja.
+func _coluna_x(s: Vector2, k: float) -> float:
+	var q := Minimapa.quadro(s)
+	return q.position.x - 41 * k if q.end.x > s.x - 60 * k and q.position.y < 115 * k else s.x - 36 * k
+
+var _col_x := -1.0
+func _acertar_botoes(x: float, k: float) -> void:
+	if is_equal_approx(x, _col_x):
+		return
+	_col_x = x
+	for par in [[_pause_btn, 36.0], [_som_btn, 88.0]]:
+		par[0].size = Vector2(52, 52) * k
+		par[0].position = Vector2(x - 26 * k, (par[1] - 26.0) * k)
 
 func _botao_invisivel(y: float, cb: Callable) -> Button:
 	var b := Button.new()
@@ -307,7 +326,7 @@ func _draw() -> void:
 		col.a = minf(f.t, 1.0)
 		_text(Vector2(18 * k, (86 + i * 24) * k), ("★ " if f.head else "") + f.text, int(16 * k), col)
 
-	_draw_minimap(s, k)
+	_draw_marcas(s, k)
 
 	# Barra de vida do objeto atingido pela picareta.
 	if _golpe_t > 0.0:
@@ -855,15 +874,19 @@ func _draw_topo(s: Vector2, k: float, c: Vector2, p: Actor) -> void:
 	if p.alive and not arena.zone.is_inside(p.global_position) and arena.zone.phase_index >= 0:
 		_text(Vector2(c.x, r.end.y + 42 * k), "VOCÊ ESTÁ NA TEMPESTADE  -%d/s" % int(arena.zone.current_damage()), int(17 * k), Color(1, 0.4, 0.9), true)
 	# botões redondos ao lado do minimapa (engrenagem = menu, alto-falante = som)
-	var bx := s.x - 258 * k
+	var bx := _coluna_x(s, k)
+	_acertar_botoes(bx, k)
 	_redondo(Vector2(bx, 36 * k), 23 * k)
 	Icones.desenhar(self, "engrenagem", Vector2(bx, 36 * k), 15 * k, Color.WHITE)
 	_redondo(Vector2(bx, 88 * k), 23 * k)
 	Icones.desenhar(self, "mudo" if AudioServer.is_bus_mute(0) else "som", Vector2(bx + 2 * k, 88 * k), 15 * k, Color.WHITE)
 	# cronômetro da zona, vivos e abates (abaixo do minimapa)
+	var quadro := Minimapa.quadro(s)
 	var mm := 205.0 * k
-	var ox := s.x - mm - 12 * k
-	var py := 12 * k + mm + 18 * k
+	var ox := clampf(quadro.get_center().x - mm * 0.5, 4.0, s.x - mm - 12 * k)
+	var py := quadro.end.y + 18 * k
+	if py + 115 * k > s.y:
+		py = quadro.position.y - 100 * k   # minimapa embaixo: o placar vai para cima dele
 	var pill := Rect2(ox, py - 15 * k, mm, 30 * k)
 	draw_rect(pill, Color(0.2, 0.2, 0.22, 0.65))
 	Icones.desenhar(self, "tempestade", Vector2(ox + 16 * k, py), 12 * k, Color.WHITE)
@@ -880,76 +903,34 @@ func _draw_topo(s: Vector2, k: float, c: Vector2, p: Actor) -> void:
 		Icones.desenhar(self, "pessoa" if i == 0 else "caveira", q.position + Vector2(17 * k, 31 * k), 11 * k, cor)
 		_text(q.position + Vector2(qw * 0.5 + 8 * k, 15 * k), "VIVOS" if i == 0 else "ABATES", int(12 * k), Color(1, 1, 1, 0.75), true)
 		_text(q.position + Vector2(qw * 0.5 + 8 * k, 42 * k), str(arena.alive_count if i == 0 else p.kills), int(26 * k), cor, true)
+	_text(Vector2(ox + mm * 0.5, py + 88 * k), arena.island.region_name(arena.foco.global_position), int(14 * k), Color(1, 1, 1, 0.85), true)
 
-var _map_tex: Texture2D
-var _map_tex_checked := false
-
-func _draw_minimap(s: Vector2, k: float) -> void:
-	var size := 205.0 * k
-	var origin := Vector2(s.x - size - 12 * k, 12 * k)
-	if not _map_tex_checked:
-		_map_tex_checked = true
-		_map_tex = arena.island.minimap_texture()
-	var pp := arena.foco.global_position
-	# Janela do minimapa (m): mapa pequeno mostra tudo; mapa grande mostra a região do jogador.
-	var span: float = arena.rules.map_size if arena.rules.map_size <= 800.0 else 900.0
-	var half_map: float = arena.rules.map_size * 0.5
-	var view_c := Vector2.ZERO if span >= arena.rules.map_size else Vector2(pp.x, pp.z)
-	view_c = view_c.clamp(Vector2.ONE * (-half_map + span * 0.5), Vector2.ONE * (half_map - span * 0.5))
-	var scale := size / span
-	var to_px := func(w: Vector2) -> Vector2: return origin + (w - view_c) * scale + Vector2(size, size) * 0.5
-	if _map_tex:
-		var ts := _map_tex.get_size()
-		var src := Rect2((view_c - Vector2(span, span) * 0.5 + Vector2(half_map, half_map)) / arena.rules.map_size * ts, Vector2(span, span) / arena.rules.map_size * ts)
-		draw_texture_rect_region(_map_tex, Rect2(origin, Vector2(size, size)), src)
-	else:
-		draw_rect(Rect2(origin, Vector2(size, size)), Color(0.2, 0.55, 0.8, 0.75))
-		draw_circle(to_px.call(Vector2.ZERO), arena.rules.island_radius * scale * 0.95, Color(0.4, 0.8, 0.45, 0.9))
-		for v in arena.island.village_info:
-			var vp: Vector3 = v.pos
-			draw_circle(to_px.call(Vector2(vp.x, vp.z)), 5.0 * k, Color(1, 0.9, 0.7, 0.9))
-	var z := arena.zone
-	_clip_arc(to_px.call(z.center), z.radius * scale, Color(0.75, 0.4, 1), 2.0 * k, origin, size)
-	if z.phase_index >= 0:
-		_clip_arc(to_px.call(z.next_center), z.next_radius * scale, Color.WHITE, 1.5 * k, origin, size)
-	if is_instance_valid(arena.ship):
-		var a: Vector2 = to_px.call(Vector2(arena.ship.start_point.x, arena.ship.start_point.z))
-		var b: Vector2 = to_px.call(Vector2(arena.ship.end_point.x, arena.ship.end_point.z))
-		var r := Rect2(origin, Vector2(size, size))
-		var cut = Geometry2D.clip_polyline_with_polygon(PackedVector2Array([a, b]), PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]))
-		for seg in cut:
-			draw_polyline(seg, Color(1, 0.85, 0.3, 0.8), 1.5 * k)
-		var sp := arena.ship.global_position
-		var spx: Vector2 = to_px.call(Vector2(sp.x, sp.z))
-		if r.has_point(spx):
-			draw_circle(spx, 4.0 * k, Color(1, 0.85, 0.3))
-	var pc: Vector2 = (to_px.call(Vector2(pp.x, pp.z)) as Vector2).clamp(origin, origin + Vector2(size, size))
-	var yaw := arena.rig.yaw
-	var fwd := Vector2(-sin(yaw), -cos(yaw))
-	var right := Vector2(-fwd.y, fwd.x)
-	var seta := PackedVector2Array([pc + fwd * 11 * k, pc - fwd * 7 * k + right * 8 * k, pc - fwd * 3 * k, pc - fwd * 7 * k - right * 8 * k])
-	draw_colored_polygon(seta, Color.WHITE)
-	seta.append(seta[0])
-	draw_polyline(seta, Color(0, 0, 0, 0.8), 1.5)
-	draw_rect(Rect2(origin, Vector2(size, size)), Color(0, 0, 0, 0.5), false, 5.0 * k)
-	draw_rect(Rect2(origin, Vector2(size, size)), Color(1, 1, 1, 0.95), false, 2.5 * k)
-	_text(origin + Vector2(size * 0.5, 14 * k), "N", int(12 * k), ACENTO, true)
-	_text(origin + Vector2(size * 0.5, size + 120 * k), arena.island.region_name(pp), int(14 * k), Color(1, 1, 1, 0.85), true)
-
-## Círculo recortado pela moldura do minimapa.
-func _clip_arc(c: Vector2, r: float, col: Color, w: float, origin: Vector2, size: float) -> void:
-	var pts := PackedVector2Array()
-	var rect := Rect2(origin, Vector2(size, size))
-	for i in 65:
-		var p := c + Vector2(cos(TAU * i / 64.0), sin(TAU * i / 64.0)) * r
-		if rect.has_point(p):
-			pts.append(p)
-		else:
-			if pts.size() > 1:
-				draw_polyline(pts, col, w)
-			pts = PackedVector2Array()
-	if pts.size() > 1:
-		draw_polyline(pts, col, w)
+# ---------------------------------------------------------------- destino marcado, no mundo
+## Símbolo e distância no lugar do destino; fora da tela, preso à borda com uma seta.
+func _draw_marcas(s: Vector2, k: float) -> void:
+	if arena.mapa.aberto or arena.marcacoes.marcas.is_empty():
+		return
+	var cam := arena.rig.camera
+	var area := Rect2(Vector2(70, 110) * k, s - Vector2(140, 250) * k)
+	for d: Actor in arena.marcacoes.visiveis(arena.player):
+		var m: Dictionary = arena.marcacoes.marcas[d]
+		var alvo: Vector3 = m.pos + Vector3.UP * 3.0
+		var cor := arena.marcacoes.cor(d)
+		var atras := cam.is_position_behind(alvo)
+		var p := cam.unproject_position(alvo)
+		if atras or not area.has_point(p):
+			var c := area.get_center()
+			var v := (p - c) * (-1.0 if atras else 1.0)
+			if atras and v.y < 0.0:
+				v.y = -v.y            # atrás do jogador: a seta fica embaixo
+			var h := area.size * 0.5
+			var dir := v.normalized() if v.length() > 1.0 else Vector2.DOWN
+			p = c + dir * minf(h.x / maxf(absf(dir.x), 0.001), h.y / maxf(absf(dir.y), 0.001))
+			var q := p + dir * 21 * k
+			draw_colored_polygon(PackedVector2Array([q + dir * 9 * k, q + dir.orthogonal() * 7 * k, q - dir.orthogonal() * 7 * k]), cor)
+		var e: float = 1.0 + 0.8 * pow(1.0 - minf(m.t / 0.3, 1.0), 2.0)
+		VistaMapa.desenhar_marca(self, p, 10.0 * k * e, cor)
+		_text(p + Vector2(0, 30 * k), "%d m" % roundi(m.dist), int(15 * k), Color.WHITE, true)
 
 # ---------------------------------------------------------------- telas
 func _panel(title: String) -> Array:

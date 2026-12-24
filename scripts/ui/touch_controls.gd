@@ -45,9 +45,11 @@ func _ready() -> void:
 			_buttons[nome].alfa = float(o.get("alfa", 1.0))
 
 ## Botões que o jogador pode mover no editor de HUD.
-const EDITAVEIS := ["sprint", "fire", "aim", "weapon", "crouch", "jump", "reload", "slot_m", "prone", "slide", "olho", "tras", "mochila", "e_guard", "e_bastion", "e_dome", "a_drone", "a_kit", "folego", "medalha"]
+const EDITAVEIS := ["sprint", "fire", "aim", "weapon", "crouch", "jump", "reload", "slot_m", "prone", "slide", "olho", "tras", "mochila", "e_guard", "e_bastion", "e_dome", "a_drone", "a_kit", "folego", "medalha", "minimapa"]
 ## Centro da medalha de abate (a partir do meio do topo), longe da mira.
 const MEDALHA_POS := Vector2(0, 122)
+## Centro do minimapa (a partir do canto superior direito).
+const MINIMAPA_POS := Vector2(-114.5, 114.5)
 
 ## Arte dos botões (recortada da referência de HUD do projeto). Sem arte: base vazia + ícone.
 const ARTE := {"sprint": "correr", "fire": "fogo", "aim": "mira", "weapon": "trocar", "crouch": "agachar",
@@ -111,6 +113,7 @@ static func layout_padrao() -> Dictionary:
 	add.call("a_kit", Vector2(-290, -130), 46, "kit", Vector2(1, 1))
 	# barra de fôlego (só desenhada pelo HUD; aqui para o editor poder mover)
 	add.call("folego", Vector2(22, -11), 14, "folego", Vector2(0, 1))
+	add.call("minimapa", MINIMAPA_POS, 102.5, "mapa", Vector2(1, 0))
 	add.call("medalha", MEDALHA_POS, 50, "caveira", Vector2(0.5, 0))
 	# barra de itens (6 casas de 76 px, centrada)
 	for i in 6:
@@ -124,6 +127,10 @@ func _btn_center(b: Dictionary) -> Vector2:
 
 ## Mochila aberta: só o joystick e o CORRER continuam valendo (o resto fica atrás do painel).
 var mochila_aberta := false
+
+## Mapa grande aberto: solta tudo; quem já estava andando ou com o CORRER travado continua.
+func abrir_mapa(on: bool) -> void:
+	abrir_mochila(on)
 
 func abrir_mochila(on: bool) -> void:
 	mochila_aberta = on
@@ -139,7 +146,7 @@ func _is_visible(name: String) -> bool:
 		return name == "sprint" and not in_ship
 	if in_ship:
 		return name == "eject"
-	if name == "eject" or name == "folego" or name == "medalha":
+	if name == "eject" or name == "folego" or name == "medalha" or name == "minimapa":
 		return false
 	if name == "swap":
 		return context_swap != ""
@@ -178,6 +185,8 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var p: Vector2 = event.position
 		if event.pressed:
+			if Minimapa.quadro(get_viewport_rect().size).has_point(p):
+				return   # é do minimapa: não gira a câmera nem atira
 			var name := _hit_button(p)
 			if name != "":
 				var key: String = "fire" if name == "fire_left" else name
