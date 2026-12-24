@@ -17,14 +17,15 @@ func _ready() -> void:
 	var b := L.BAIRRO_RECT
 	var k := L.poi_position("kyoto")
 	var pts := {"hanami": [b.get_center(), 0.3, 0.02], "avenida": [Vector2(b.position.x + 40.0, b.get_center().y), -PI * 0.5, 0.02],
-		"kyoto": [k, 0.8, 0.03], "campo": [k + Vector2(-420, 60), 2.0, 0.05], "ceu": [k + Vector2(-420, 60), 0.9, 0.45]}
+		"kyoto": [k, 0.8, 0.03], "campo": [k + Vector2(-420, 60), 2.0, 0.05], "alto": [b.get_center() + Vector2(-150, 160), 0.6, -0.22], "mata": [k + Vector2(-300, 260), 1.0, 0.0], "ceu": [k + Vector2(-420, 60), 0.9, 0.45]}
 	m.hud.visible = false
 	m.zone.visible = false
 	for lu in _arg("lugares", "hanami,kyoto").split(","):
 		var xz: Vector2 = pts[lu][0]
 		p.state = Actor.State.GROUND
 		p.visible = true
-		p.global_position = Vector3(xz.x, m.island.height_at(xz.x, xz.y) + 1.0, xz.y)
+		p.global_position = Vector3(xz.x, m.island.height_at(xz.x, xz.y) + (75.0 if lu == "alto" else 1.0), xz.y)
+		p.set_physics_process(lu != "alto")
 		p.velocity = Vector3.ZERO
 		p.reset_physics_interpolation()
 		m.rig.follow_actor(p)

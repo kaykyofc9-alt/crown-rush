@@ -83,6 +83,8 @@ func setup(env: Environment, luz: DirectionalLight3D, mapa: Node, relogio: Calla
 	_alto_dir = (frente * cos(alt) + Vector3.UP * sin(alt)).normalized()
 	_env.background_mode = Environment.BG_COLOR     # quem desenha o céu é a cúpula
 	_env.background_color = Color.BLACK
+	# o Sky não pode enxergar o sol: cada passo do sol refaria a radiância (custava 1 a 3 ms de GPU)
+	_luz.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
 	_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	_env.fog_aerial_perspective = 0.0               # a cor da neblina já segue o horizonte
@@ -106,7 +108,12 @@ func _criar_cupula() -> void:
 	esf.radial_segments = 24
 	esf.rings = 14
 	_ceu = ShaderMaterial.new()
-	_ceu.shader = load("res://scripts/world/iluminacao/day_night_sky.gdshader")
+	var sh: Shader = load("res://scripts/world/iluminacao/day_night_sky.gdshader")
+	if not _alto:
+		var simples := Shader.new()
+		simples.code = sh.code.replace("//SIMPLES", "#define SIMPLES")
+		sh = simples
+	_ceu.shader = sh
 	_ceu.render_priority = -100
 	_cupula = MeshInstance3D.new()
 	_cupula.name = "Ceu"
@@ -159,7 +166,7 @@ func definir_hora(hora: float, suave := false) -> void:
 	if _congelado >= 0.0:
 		_congelado = fposmod(_congelado + dif * dur, dur)
 	else:
-		_ajuste_alvo += dif * dur
+		_ajuste_alvo = _ajuste + dif * dur     # a partir da hora aplicada: correções seguidas não se somam
 	if not suave:
 		_ajuste = _ajuste_alvo
 		atualizar_agora()
@@ -199,12 +206,13 @@ func _process(delta: float) -> void:
 	_t_luz += delta
 	if _t_luz < 1.0 / updates_per_second:
 		return
-	_ler_relogio(_t_luz)
-	_t_lento += _t_luz
-	_t_luz = 0.0
+	var passo := _t_luz - fmod(_t_luz, 1.0 / updates_per_second)
+	_ler_relogio(passo)
+	_t_lento += passo
+	_t_luz = fmod(_t_luz, 1.0 / updates_per_second)
 	_aplicar_luz()
 	if _t_lento >= 1.0 / slow_updates_per_second:
-		_t_lento = 0.0
+		_t_lento = fmod(_t_lento, 1.0 / slow_updates_per_second)
 		_aplicar_lento()
 		_conferir_fase()
 		time_of_day_changed.emit(current_hour)

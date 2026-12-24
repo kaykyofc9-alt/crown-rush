@@ -34,10 +34,15 @@ const PASTA_V2 := "res://assets/armas_v2/"
 ## Boca do cano: a mesma da V1 (o tiro sai daqui, então não pode mudar com o visual).
 const BOCA := {"faisca_ar": Vector3(0, 0.04, 0.68), "vespa_smg": Vector3(0, 0.04, 0.42), "trovao": Vector3(0, 0.05, 0.71),
 	"agulha": Vector3(0, 0.04, 1.06), "rojao": Vector3(0, 0.045, 0.21)}
-static var _v2 := {}        # id -> {mesh, mat}
+static var _v2 := {}        # id + relevo -> {mesh, mat, brilho}
+static var _tem := {}       # id -> bool
 
 static func tem_v2(id: String) -> bool:
-	return versao == 2 and BOCA.has(id) and ResourceLoader.exists(PASTA_V2 + id + ".res")
+	if versao != 2 or not BOCA.has(id):
+		return false
+	if not _tem.has(id):
+		_tem[id] = ResourceLoader.exists(PASTA_V2 + id + ".res")
+	return _tem[id]
 
 ## Carrega antes da partida, para não engasgar ao pegar a arma pela primeira vez.
 static func preparar(armas: Array) -> void:
@@ -46,7 +51,9 @@ static func preparar(armas: Array) -> void:
 			_dados_v2(d.id)
 
 static func _dados_v2(id: String) -> Dictionary:
-	if not _v2.has(id):
+	var relevo := Settings.quality > 0   # no gráfico Baixo o relevo sai (menos uma textura por pixel)
+	var chave := id + ("+" if relevo else "")
+	if not _v2.has(chave):
 		var m := ORMMaterial3D.new()
 		m.albedo_texture = load(PASTA_V2 + id + "_albedo.png")
 		m.orm_texture = load(PASTA_V2 + id + "_orm.png")
@@ -54,21 +61,26 @@ static func _dados_v2(id: String) -> Dictionary:
 		m.roughness = 1.0
 		m.ao_enabled = true
 		m.ao_light_affect = 0.35
-		if Settings.quality > 0:   # no gráfico Baixo o relevo sai (menos uma textura por pixel)
+		m.emission_enabled = true          # preenchimento leve: na sombra a arma continua legível
+		m.emission = Color.BLACK
+		m.emission_texture = m.albedo_texture
+		m.emission_energy_multiplier = 0.3
+		if relevo:
 			m.normal_enabled = true
 			m.normal_texture = load(PASTA_V2 + id + "_normal.png")
 		var b := StandardMaterial3D.new()   # filetes de energia: cor viva, sem estourar no branco
 		var cor: Color = load("res://resources/weapons/%s.tres" % id).color
 		b.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		b.albedo_color = cor.lightened(0.18)
-		_v2[id] = {"brilho": b, "mesh": load(PASTA_V2 + id + ".res"), "mat": m}
-	return _v2[id]
+		_v2[chave] = {"brilho": b, "mesh": load(PASTA_V2 + id + ".res"), "mat": m}
+	return _v2[chave]
 
-static func _build_v2(data: WeaponData) -> Node3D:
+static func _build_v2(data: WeaponData, detalhe: float) -> Node3D:
 	var d := _dados_v2(data.id)
 	var n := Node3D.new()
 	var mi := MeshInstance3D.new()
 	mi.mesh = d.mesh
+	mi.lod_bias = detalhe
 	mi.set_surface_override_material(0, d.mat)
 	if mi.mesh.get_surface_count() > 1:
 		mi.set_surface_override_material(1, d.brilho)
@@ -79,9 +91,10 @@ static func _build_v2(data: WeaponData) -> Node3D:
 	n.add_child(mz)
 	return n
 
-static func build(data: WeaponData) -> Node3D:
+## "detalhe" só vale na V2: acima de 1 segura a malha cheia (arma do jogador), abaixo simplifica antes (chão).
+static func build(data: WeaponData, detalhe := 1.0) -> Node3D:
 	if tem_v2(data.id):
-		return _build_v2(data)
+		return _build_v2(data, detalhe)
 	if not _cache.has(data.id):
 		_cache[data.id] = _montar(data)
 	var c: Dictionary = _cache[data.id]

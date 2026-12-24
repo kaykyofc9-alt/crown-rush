@@ -80,7 +80,7 @@ func _build() -> void:
 	add_child(fi)
 	match kind:
 		Kind.WEAPON:
-			var m := WeaponModels.build(weapon)
+			var m := WeaponModels.build(weapon, 0.6)
 			m.position = Vector3(0, 0.45, -0.25)
 			_spin.add_child(m)
 		_:

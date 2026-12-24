@@ -465,6 +465,9 @@ func _animar_planador(delta: float, aberto: bool) -> void:
 		var lado := 1.0 if i == 0 else -1.0
 		_asas[i].basis = Basis(Vector3.BACK, lado * dobra) * Basis.from_scale(Vector3(lado, 1, 1))
 
+## Nível de detalhe da arma na mão (o jogador local usa mais; ver Actor).
+var detalhe_arma := 1.0
+
 func set_weapon(data: WeaponData) -> void:
 	var id := data.id if data != null else ""
 	if id == _current_weapon_id:
@@ -480,7 +483,7 @@ func set_weapon(data: WeaponData) -> void:
 			rig.arma = -1
 			rig.arma_visivel = false
 		return
-	_weapon_model = WeaponModels.build(data)
+	_weapon_model = WeaponModels.build(data, detalhe_arma)
 	_weapon_holder.add_child(_weapon_model)
 	if rig:
 		rig.arma = data.kind

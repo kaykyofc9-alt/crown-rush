@@ -10,6 +10,10 @@ func _ready() -> void:
 		if a.begins_with("--quality="):
 			Settings.quality = int(a.split("=")[1])
 			Settings.apply()
+	if "--livre" in OS.get_cmdline_user_args():      # sem trava de FPS: mostra a folga de verdade
+		Engine.max_fps = 0
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
 	m = load("res://scenes/match.tscn").instantiate()
 	add_child(m)
 	await get_tree().create_timer(1.5).timeout
@@ -38,15 +42,23 @@ func _ready() -> void:
 		var quadros := 0
 		var prim := 0.0
 		var draw := 0.0
+		var gpu := 0.0
+		var ts: Array[float] = []
+		var ant := Time.get_ticks_usec()
 		var t0 := Time.get_ticks_usec()
 		while Time.get_ticks_usec() - t0 < 2000000:
 			await get_tree().process_frame
 			quadros += 1
+			ts.append((Time.get_ticks_usec() - ant) / 1000.0)
+			ant = Time.get_ticks_usec()
+			gpu += RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid())
 			prim += Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
 			draw += Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
 		var fps := quadros / 2.0
 		soma_fps += fps
-		print("BENCH %-15s fps=%5.1f draw=%4.0f prim=%7.0f" % [pt[0], fps, draw / quadros, prim / quadros])
+		ts.sort()
+		var pior := ts.slice(int(ts.size() * 0.99))
+		print("BENCH %-15s fps=%5.1f 1%%baixo=%5.1f gpu=%5.2f draw=%4.0f prim=%7.0f" % [pt[0], fps, 1000.0 / (pior.reduce(func(a, b): return a + b, 0.0) / pior.size()), gpu / quadros, draw / quadros, prim / quadros])
 		if "--exclusao" in OS.get_cmdline_user_args() and pt[0] == "hanami_centro":
 			await _exclusao()
 	print("BENCH_FIM fps_medio=%.1f" % (soma_fps / pontos.size()))

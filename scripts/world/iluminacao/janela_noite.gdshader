@@ -1,7 +1,7 @@
 // Vidro das janelas com o ciclo ligado: igual ao original de dia; à noite parte delas acende.
 // Uma luz por vidraça sairia caro: aqui é só cor, no mesmo desenho que o vidro já fazia.
 shader_type spatial;
-render_mode cull_disabled, shadows_disabled;
+render_mode cull_disabled;
 global uniform float cidade_acesa;
 varying flat float acesa;
 

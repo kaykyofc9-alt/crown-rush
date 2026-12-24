@@ -100,6 +100,11 @@ func _ready() -> void:
 	ok(absf(g.current_hour - h2) < 0.001, "ressincronizar é suave")
 	rodar(g, 8.0, 60.0)
 	ok(absf(g.current_hour - h2 - 0.05 - 8.0 / 45.0) < 0.02, "e chega na hora certa")
+	var h3 := g.current_hour
+	for i in 5:       # cinco avisos seguidos do servidor com a mesma hora: não podem se somar
+		g.definir_hora(h3 + 0.05, true)
+	rodar(g, 8.0, 60.0)
+	ok(absf(g.current_hour - h3 - 0.05 - 8.0 / 45.0) < 0.02, "correções repetidas não se somam")
 	# dois "clientes" com o mesmo relógio veem a mesma hora
 	relogio = 400.0
 	var g2: DayNightCycleManager = novo()[0]

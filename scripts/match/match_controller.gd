@@ -1023,7 +1023,8 @@ var _far_base := 0.0
 var _sala_leve := false
 
 func _process(delta: float) -> void:
-	match_time += delta
+	if sala == null:          # o relógio da partida (e o do dia) só anda depois da sala de espera
+		match_time += delta
 	_sons_perto(delta)
 	var sem := sala != null and Settings.quality <= 1
 	if _sol and sem != _sala_leve:
