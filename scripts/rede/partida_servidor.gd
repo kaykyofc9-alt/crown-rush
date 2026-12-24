@@ -32,6 +32,7 @@ var rede: ServidorRede
 var cfg: ConfigServidor
 var pessoas: Array[Pessoa] = []
 var por_peer := {}
+var _por_ator := {}              # Actor -> Pessoa
 var passo := 0                   # relógio da partida (60 por segundo)
 var semente := 0
 var _hist: Array = []            # anel de PackedVector3Array, uma posição por participante
@@ -46,6 +47,9 @@ var _fim_t := -1.0
 var _relogio_ms := 0.0
 var pior_ms := 0.0
 var media_ms := 0.0
+var partes := [0.0, 0.0, 0.0]    # ms: pessoas, bots e regras, fotos
+var _escritos: Array[PackedByteArray] = []   # cada participante é escrito uma vez por passo...
+var _ja_escritos := PackedByteArray()        # ...e o mesmo pedaço serve para todos
 
 func _init() -> void:
 	servidor = true
@@ -86,6 +90,11 @@ func _spawn_actors(seed_value: int) -> void:
 		brains.append(b)
 		a._fase = i
 	alive_count = actors.size()
+	_ja_escritos.resize(actors.size())
+	for i in actors.size():
+		var e := PackedByteArray()
+		e.resize(Protocolo.TAM_ATOR)
+		_escritos.append(e)
 	_espera.resize(brains.size())
 	for i in HISTORICO:
 		var h := PackedVector3Array()
@@ -112,10 +121,7 @@ func _comecar() -> void:
 
 # ---------------------------------------------------------------- pessoas
 func _pessoa_de(a: Actor) -> Pessoa:
-	for p in pessoas:
-		if p.ator == a:
-			return p
-	return null
+	return _por_ator.get(a)
 
 func conectadas() -> int:
 	return por_peer.size()
@@ -153,6 +159,7 @@ func entrar(peer: int, d: Dictionary) -> String:
 	p.id = livre
 	p.ator = actors[livre]
 	pessoas.append(p)
+	_por_ator[p.ator] = p
 	por_peer[peer] = p
 	var a := p.ator
 	a.display_name = _nome_limpo(str(d.get("nome", "")), livre)
@@ -203,6 +210,7 @@ func saiu(peer: int) -> void:
 	p.fila.clear()
 	if aquecendo:
 		pessoas.erase(p)
+		_por_ator.erase(p.ator)
 		var a := p.ator
 		a.humano = false
 		a.display_name = "Bot %d" % (p.id + 1)
@@ -277,7 +285,9 @@ func _physics_process(delta: float) -> void:
 	for p in pessoas:
 		p.trocas = maxf(p.trocas - delta * 8.0, 0.0)
 		_andar(p, delta)
+	var t1 := Time.get_ticks_usec()
 	super(delta)
+	var t2 := Time.get_ticks_usec()
 	var h: PackedVector3Array = _hist[passo % HISTORICO]
 	var c: PackedFloat32Array = _alturas[passo % HISTORICO]
 	for i in actors.size():
@@ -286,11 +296,17 @@ func _physics_process(delta: float) -> void:
 	_hist[passo % HISTORICO] = h
 	_alturas[passo % HISTORICO] = c
 	@warning_ignore("integer_division")
-	if passo % (Protocolo.HZ / cfg.fotos_por_segundo) == 0:
-		for p in pessoas:
-			if p.pronto:
-				_foto(p)
+	var ciclo := Protocolo.HZ / cfg.fotos_por_segundo
+	_ja_escritos.fill(0)
+	for i in pessoas.size():
+		# cada pessoa num passo diferente: o trabalho não cai todo no mesmo instante
+		if pessoas[i].pronto and (passo + i) % ciclo == 0:
+			_foto(pessoas[i])
+	var t3 := Time.get_ticks_usec()
 	_colisao_perto()
+	partes[0] = lerpf(partes[0], (t1 - t0) / 1000.0, 0.02)
+	partes[1] = lerpf(partes[1], (t2 - t1) / 1000.0, 0.02)
+	partes[2] = lerpf(partes[2], (t3 - t2) / 1000.0, 0.02)
 	_relogio_ms = (Time.get_ticks_usec() - t0) / 1000.0
 	media_ms = lerpf(media_ms, _relogio_ms, 0.02)
 	pior_ms = maxf(pior_ms, _relogio_ms)
@@ -597,7 +613,7 @@ func _foto(p: Pessoa) -> void:
 			quem.append(i)
 	const EU := 52
 	var b := PackedByteArray()
-	b.resize(EU + quem.size() * Protocolo.TAM_ATOR)
+	b.resize(EU)
 	b[0] = Protocolo.Msg.FOTO
 	b.encode_u32(1, passo)
 	b.encode_u32(5, maxi(p.seq, 0))
@@ -621,8 +637,13 @@ func _foto(p: Pessoa) -> void:
 	b.encode_u16(45, alive_count)
 	b.encode_float(47, match_time)
 	b[51] = quem.size()
-	for k in quem.size():
-		Protocolo.escrever_ator(b, EU + k * Protocolo.TAM_ATOR, quem[k], actors[quem[k]])
+	for i in quem:
+		if _ja_escritos[i] == 0:
+			_ja_escritos[i] = 1
+			var e := _escritos[i]
+			Protocolo.escrever_ator(e, 0, i, actors[i])
+			_escritos[i] = e
+		b.append_array(_escritos[i])
 	rede.enviar(p.peer, b, 1)
 
 # ---------------------------------------------------------------- acontecimentos

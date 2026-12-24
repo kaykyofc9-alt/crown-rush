@@ -118,7 +118,7 @@ func _process(delta: float) -> void:
 		_gravar_estado()
 	if "--relatar" in OS.get_cmdline_user_args():
 		var n := numeros()
-		print("SRV pessoas=%d vivos=%d passo_ms=%.2f pior_ms=%.1f passos_s=%d envia_kBs=%.1f recebe_kBs=%.1f ram_mb=%d descartados=%d" % [n.pessoas, n.vivos, n.passo_ms, n.pior_ms, n.passos_s, n.envia / 1024.0, n.recebe / 1024.0, n.ram_mb, n.descartados])
+		print("SRV pessoas=%d vivos=%d passo_ms=%.2f pior_ms=%.1f passos_s=%d envia_kBs=%.1f recebe_kBs=%.1f ram_mb=%d descartados=%d partes=%.1f/%.1f/%.1f" % [n.pessoas, n.vivos, n.passo_ms, n.pior_ms, n.passos_s, n.envia / 1024.0, n.recebe / 1024.0, n.ram_mb, n.descartados, partida.partes[0], partida.partes[1], partida.partes[2]])
 	partida.pior_ms = 0.0
 	if partida.terminou():
 		print("SERVIDOR partida encerrada")
