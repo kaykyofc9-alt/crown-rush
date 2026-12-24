@@ -249,6 +249,7 @@ func _vencer_reservas() -> void:
 	for p: Pessoa in pessoas.duplicate():
 		if p.peer == 0 and passo / 60.0 - p.caiu_em > cfg.tempo_reconexao:
 			_devolver_ao_bot(p)
+			print("VAGA de %s voltou para um bot (vivo=%s)" % [p.ator.display_name, p.ator.alive])
 
 func receber(peer: int, b: PackedByteArray) -> void:
 	var p: Pessoa = por_peer.get(peer)
