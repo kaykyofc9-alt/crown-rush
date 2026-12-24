@@ -1405,6 +1405,7 @@ func _gravar_patios() -> void:
 	if _placas_novas.is_empty():
 		return
 	const TILE := 125.0
+	var usados: Dictionary = FileAccess.open(DIR + "construcoes.dat", FileAccess.READ).get_var()
 	var por_tile := {}
 	for pl in _placas_novas:
 		var c: Vector3 = pl[0]
@@ -1437,7 +1438,8 @@ func _gravar_patios() -> void:
 		var extra := st.commit_to_arrays()
 		for prefixo in ["n_", "f_"]:
 			var caminho := DIR + "construcoes/%s%02d_%02d.res" % [prefixo, t.x, t.y]
-			if not FileAccess.file_exists(caminho):
+			# só ladrilho que faz parte do mapa: na pasta há arquivos do mapa antigo de 4 km
+			if not t in (usados.tiles if prefixo == "n_" else usados.far) or not FileAccess.file_exists(caminho):
 				continue
 			var m: ArrayMesh = load(caminho)
 			var nome := "fosco"

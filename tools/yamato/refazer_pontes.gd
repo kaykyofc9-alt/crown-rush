@@ -371,25 +371,31 @@ func _montar(p0: Vector3, p1: Vector3, w: float, minimo: float, agua: float) -> 
 			caixa(Vector3(l.x, base + 2.08, l.z), Vector3(0.36, 0.18, 0.36), plano, pedra.darkened(0.2), "fosco", false)
 			colisao(Vector3(l.x, base + 1.1, l.z), Vector3(0.6, 2.2, 0.6), plano)
 
+## Soma num ladrilho só se ele já faz parte do mapa: na pasta há arquivos do mapa antigo de
+## 4 km (outra origem), e somar neles punha casas no céu.
 func _salvar_malhas() -> void:
 	for t: Vector2i in st_perto:
 		var caminho := DIR + "construcoes/n_%02d_%02d.res" % [t.x, t.y]
-		var m: ArrayMesh = load(caminho) if ResourceLoader.exists(caminho) else ArrayMesh.new()
+		var m: ArrayMesh = load(caminho) if t in d.tiles and ResourceLoader.exists(caminho) else ArrayMesh.new()
 		for mat in st_perto[t]:
 			var st: SurfaceTool = st_perto[t][mat]
 			st.index()
 			st.commit(m, Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES)
 			m.surface_set_name(m.get_surface_count() - 1, mat)
-		ResourceSaver.save(m, caminho, ResourceSaver.FLAG_COMPRESS)
+		if ResourceSaver.save(m, caminho, ResourceSaver.FLAG_COMPRESS) != OK:
+			push_error("não gravou " + caminho)   # não registra: o arquivo do disco pode ser o antigo
+			continue
 		if not t in d.tiles:
 			d.tiles.append(t)
 	for t: Vector2i in st_longe:
 		var caminho := DIR + "construcoes/f_%02d_%02d.res" % [t.x, t.y]
-		var m: ArrayMesh = load(caminho) if ResourceLoader.exists(caminho) else ArrayMesh.new()
+		var m: ArrayMesh = load(caminho) if t in d.far and ResourceLoader.exists(caminho) else ArrayMesh.new()
 		var st: SurfaceTool = st_longe[t]
 		st.index()
 		st.commit(m, Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES)
 		m.surface_set_name(m.get_surface_count() - 1, "fosco")
-		ResourceSaver.save(m, caminho, ResourceSaver.FLAG_COMPRESS)
+		if ResourceSaver.save(m, caminho, ResourceSaver.FLAG_COMPRESS) != OK:
+			push_error("não gravou " + caminho)   # não registra: o arquivo do disco pode ser o antigo
+			continue
 		if not t in d.far:
 			d.far.append(t)

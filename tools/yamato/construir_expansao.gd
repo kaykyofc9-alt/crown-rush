@@ -408,6 +408,7 @@ func _tropical() -> void:
 	for s in [-1.0, 1.0]:
 		for t in [-1.0, 1.0]:
 			caixa(50.0 + s * 2.2, 3.5, 30.0 + t * 2.2, Vector3(0.4, 7.0, 0.4), Color("7a5232"), "madeira")
+			caixa(50.0 + s * 2.2, 8.2, 30.0 + t * 2.2, Vector3(0.24, 2.6, 0.24), Color("7a5232"), "madeira")   # segura o telhado
 	laje(50.0, 30.0, 6.0, 6.0, Color("a87a4d"), 7.0, "madeira")
 	cone(50.0, 9.2, 30.0, 5.0, 2.6, Color("e9c46a"), "madeira", 4)
 	for k in 6:
@@ -592,9 +593,13 @@ func _aeroporto() -> void:
 	for s in [-1.0, 1.0]:
 		caixa(hx + s * 20.0, 7.0, hz, Vector3(0.6, 14.0, 26.0), Color("c9ced6"), "metal")
 	for k in 5:
-		var a := PI * (k + 0.5) / 5.0
-		var yy := 14.0 + sin(a) * 5.0
-		caixa(hx, yy, hz - cos(a) * 13.0, Vector3(41.0, 0.5, 8.4), Color("2e86de"), "metal", 0.0)
+		# chapas em arco, encostadas uma na outra e nas paredes
+		var a0 := PI * k / 5.0
+		var a1 := PI * (k + 1) / 5.0
+		var dy := (sin(a1) - sin(a0)) * 5.0
+		var dz := (cos(a0) - cos(a1)) * 13.3
+		var meio_c := W(hx, 14.0 + (sin(a0) + sin(a1)) * 2.5, hz - (cos(a0) + cos(a1)) * 6.65)
+		caixa_b(meio_c, Vector3(41.0, 0.5, Vector2(dy, dz).length() + 0.5), Basis(Vector3.UP, g) * Basis(Vector3.RIGHT, -atan2(dy, dz)), Color("2e86de"), "metal")
 	caixa(hx, 13.0, hz + 13.0, Vector3(40.0, 2.0, 0.6), Color("24364f"), "metal")
 	# avião estacionado
 	var ax := hx
@@ -881,11 +886,13 @@ func _vegetacao() -> void:
 	d.loot = lp
 	print("VEGETAÇÃO tirada dos lotes=%d reassentada=%d" % [tiradas, assentadas])
 
+## Soma num ladrilho só se ele já faz parte do mapa: na pasta há arquivos do mapa antigo de
+## 4 km (outra origem), e somar neles punha casas no céu.
 func _gravar_ladrilhos() -> void:
 	var tris := 0
 	for t: Vector2i in _near:
 		var caminho := DIR + "construcoes/n_%02d_%02d.res" % [t.x, t.y]
-		var m: ArrayMesh = load(caminho) if FileAccess.file_exists(caminho) else ArrayMesh.new()
+		var m: ArrayMesh = load(caminho) if t in d.tiles and FileAccess.file_exists(caminho) else ArrayMesh.new()
 		for mat in _near[t]:
 			var st: SurfaceTool = _near[t][mat]
 			st.index()
@@ -893,17 +900,21 @@ func _gravar_ladrilhos() -> void:
 			tris += (arr[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3
 			m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 			m.surface_set_name(m.get_surface_count() - 1, mat)
-		ResourceSaver.save(m, caminho, ResourceSaver.FLAG_COMPRESS)
+		if ResourceSaver.save(m, caminho, ResourceSaver.FLAG_COMPRESS) != OK:
+			push_error("não gravou " + caminho)   # não registra: o arquivo do disco pode ser o antigo
+			continue
 		if not t in d.tiles:
 			d.tiles.append(t)
 	for t: Vector2i in _far:
 		var caminho := DIR + "construcoes/f_%02d_%02d.res" % [t.x, t.y]
-		var m: ArrayMesh = load(caminho) if FileAccess.file_exists(caminho) else ArrayMesh.new()
+		var m: ArrayMesh = load(caminho) if t in d.far and FileAccess.file_exists(caminho) else ArrayMesh.new()
 		var st: SurfaceTool = _far[t]
 		st.index()
 		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, st.commit_to_arrays())
 		m.surface_set_name(m.get_surface_count() - 1, "fosco")
-		ResourceSaver.save(m, caminho, ResourceSaver.FLAG_COMPRESS)
+		if ResourceSaver.save(m, caminho, ResourceSaver.FLAG_COMPRESS) != OK:
+			push_error("não gravou " + caminho)   # não registra: o arquivo do disco pode ser o antigo
+			continue
 		if not t in d.far:
 			d.far.append(t)
 	print("LADRILHOS perto=%d longe=%d triângulos novos=%d" % [_near.size(), _far.size(), tris])
