@@ -61,14 +61,24 @@ func _ready() -> void:
 	print("ABATES_FIM falhas=%d" % falhas)
 	get_tree().quit(1 if falhas > 0 else 0)
 
-## Grava o som que sai do jogo em 11 abates seguidos (tudo junto e só o narrador).
+## Grava o som que sai do jogo em 11 abates seguidos (tudo junto, só o narrador e só os efeitos).
+## Com --tiros o jogador atira sem parar e há inimigos atirando por perto, como numa troca de tiros.
 func _gravar(pasta: String) -> void:
 	var recs := {}
-	for bus in ["Master", "KillAnnouncer"]:
+	for bus in ["Master", "KillAnnouncer", "Efeitos"]:
 		var r := AudioEffectRecord.new()
 		AudioServer.add_bus_effect(AudioServer.get_bus_index(bus), r)
 		r.set_recording_active(true)
 		recs[bus] = r
+	if "--tiros" in OS.get_cmdline_user_args():
+		var t := Timer.new()
+		t.wait_time = 0.1
+		t.autostart = true
+		t.timeout.connect(func() -> void:
+			Sfx.play("rifle", -2.0)
+			if randf() < 0.4:
+				Sfx.play_at("smg", p.global_position + Vector3(12, 0, 6), -3.0))
+		add_child(t)
 	_fila.pop_back().take_damage(9999.0, p, false, "Teste")
 	await get_tree().create_timer(2.0).timeout
 	for i in 10:
@@ -172,14 +182,44 @@ func _regras() -> void:
 	_matar(false)
 	p.take_damage(99999.0, _fila.back(), false, "Teste")
 	_ok(not k.medalha.visible and k.sequencia_de(p).streak == 0 and not k.audio._voz.playing, "morrer zera as sequências e cala o narrador")
-	# partida nova começa zerada
+	# os outros sons abaixam só durante a fala, sem mexer no volume escolhido
+	var be := AudioServer.get_bus_index("Efeitos")
+	var vol := AudioServer.get_bus_volume_db(be)
+	await get_tree().create_timer(0.5).timeout
+	_ok(is_zero_approx(k.audio._ganho.volume_db) and not _abaixa_ligado(be, k.audio._ganho), "sem fala, os outros sons ficam no volume normal")
+	# a fala falsa de cima tem duração zero; aqui precisa de uma que dure de verdade (2 s)
+	var longa := w.duplicate() as AudioStreamWAV
+	var mudo := PackedByteArray()
+	mudo.resize(22050 * 4)
+	longa.data = mudo
+	k.audio._vozes["double_kill"] = longa
+	var real := Time.get_ticks_msec()
+	k.audio.anunciar(["double_kill"] as Array[String])
+	await get_tree().create_timer(0.15).timeout
+	_ok(is_equal_approx(k.audio._ganho.volume_db, cfg.abaixar_outros_db) and _abaixa_ligado(be, k.audio._ganho), "durante a fala, os outros sons abaixam um pouco")
+	_ok(is_equal_approx(vol, AudioServer.get_bus_volume_db(be)), "o volume escolhido pelo jogador não muda")
+	while k.audio._voz.playing and Time.get_ticks_msec() - real < 6000:
+		await get_tree().process_frame
+	await get_tree().create_timer(0.5).timeout
+	_ok(is_zero_approx(k.audio._ganho.volume_db) and not _abaixa_ligado(be, k.audio._ganho), "acabou a fala: os outros sons voltam sozinhos")
+	k.audio.anunciar(["double_kill"] as Array[String])
+	await get_tree().create_timer(0.15).timeout
+	var n_fx := AudioServer.get_bus_effect_count(be)
+	# partida nova começa zerada (e sair no meio de uma fala não deixa o som baixo)
 	m.queue_free()
 	await get_tree().process_frame
 	await get_tree().process_frame
+	_ok(AudioServer.get_bus_effect_count(be) == n_fx - 1, "sair no meio da fala devolve o som normal")
 	m = load("res://scenes/match.tscn").instantiate()
 	add_child(m)
 	await get_tree().create_timer(0.8).timeout
 	_ok(m.abates._contas.is_empty() and not m.abates._saiu_primeiro, "partida nova começa zerada")
+
+func _abaixa_ligado(b: int, g: AudioEffect) -> bool:
+	for i in AudioServer.get_bus_effect_count(b):
+		if AudioServer.get_bus_effect(b, i) == g:
+			return AudioServer.is_bus_effect_enabled(b, i)
+	return false
 
 func _fotos(pasta: String) -> void:
 	DirAccess.make_dir_recursive_absolute(pasta)

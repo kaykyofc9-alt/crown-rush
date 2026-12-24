@@ -25,6 +25,14 @@ extends Resource
 ## Uma voz que ficou esperando mais do que isto é jogada fora.
 @export var validade_na_fila := 1.6
 @export var espera_maxima := 1
+## Voz mais cheia (dB antes do limitador do canal dela) e mais alta (dB depois dele; o
+## limitador da saída geral impede que estoure).
+@export var reforco_voz_db := 6.0
+@export var ganho_voz_db := 6.0
+## Quanto os outros sons abaixam só enquanto o narrador fala (dB).
+@export var abaixar_outros_db := -7.0
+@export var tempo_abaixar := 0.06
+@export var tempo_voltar := 0.3
 
 @export_group("Medalha")
 @export var atlas: Texture2D

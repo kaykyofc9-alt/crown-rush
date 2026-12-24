@@ -104,7 +104,7 @@ func _ready() -> void:
 		(mi as MeshInstance3D).visibility_range_end = 180.0
 	_som = AudioStreamPlayer3D.new()
 	_som.stream = Sfx.stream("motor")
-	_som.bus = "SFX" if AudioServer.get_bus_index("SFX") >= 0 else "Master"
+	_som.bus = "Efeitos"
 	_som.unit_size = 9.0
 	_som.max_distance = 90.0
 	_som.volume_db = -6.0

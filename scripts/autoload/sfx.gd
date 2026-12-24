@@ -55,7 +55,6 @@ func _ready() -> void:
 ## Câmera debaixo d'água: abafa só o barramento de efeitos, com transição curta. É um filtro
 ## no barramento: os volumes escolhidos pelo jogador não mudam.
 var _filtro: AudioEffectLowPassFilter
-var _filtro_i := -1
 var _abafado := false
 const DE_INTERFACE := ["ui", "contagem", "folego_baixo", "respira", "heal", "pickup"]
 
@@ -67,15 +66,21 @@ func abafar(sim: bool) -> void:
 	if _filtro == null:
 		_filtro = AudioEffectLowPassFilter.new()
 		_filtro.cutoff_hz = 20000.0
-		_filtro_i = AudioServer.get_bus_effect_count(barra)
 		AudioServer.add_bus_effect(barra, _filtro)
-	AudioServer.set_bus_effect_enabled(barra, _filtro_i, true)
+	_ligar_filtro(true)
 	var tw := create_tween()
 	tw.tween_property(_filtro, "cutoff_hz", 650.0 if sim else 20000.0, 0.18)
 	if not sim:
 		tw.tween_callback(func() -> void:
 			if not _abafado:
-				AudioServer.set_bus_effect_enabled(AudioServer.get_bus_index("Efeitos"), _filtro_i, false))
+				_ligar_filtro(false))
+
+## Procura o filtro no canal: a posição muda quando outro efeito entra ou sai.
+func _ligar_filtro(sim: bool) -> void:
+	var barra := AudioServer.get_bus_index("Efeitos")
+	for i in AudioServer.get_bus_effect_count(barra):
+		if AudioServer.get_bus_effect(barra, i) == _filtro:
+			AudioServer.set_bus_effect_enabled(barra, i, sim)
 
 ## Toca um som "na cabeça" do jogador.
 func play(name: String, volume_db := 0.0, pitch_var := 0.06) -> void:

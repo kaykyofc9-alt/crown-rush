@@ -13,12 +13,18 @@ var _fila: Array = []                 # [id, prioridade, vale até]
 var _falando := 99                    # prioridade da voz que está tocando
 ## Últimas vozes pedidas (para teste): ids na ordem em que começaram a tocar.
 var historico: PackedStringArray = []
+## Canais que abaixam um pouco durante a fala. É um efeito à parte: os volumes escolhidos
+## pelo jogador não mudam, e fora da fala o efeito fica desligado.
+const ABAIXAM := ["Efeitos", "Musica"]
+var _ganho: AudioEffectAmplify
+var _tw: Tween
 
 func setup(cfg: KillAnnouncerConfig) -> void:
 	_cfg = cfg
 	_voz = AudioStreamPlayer.new()
 	_voz.bus = BARRAMENTO
 	add_child(_voz)
+	_preparar_canais()
 	_voz.finished.connect(_proxima)
 	for i in 3:
 		var p := AudioStreamPlayer.new()
@@ -29,6 +35,58 @@ func setup(cfg: KillAnnouncerConfig) -> void:
 		var arq := cfg.pasta_vozes.path_join(id + ".ogg")
 		if ResourceLoader.exists(arq):
 			_vozes[id] = load(arq)
+
+func _preparar_canais() -> void:
+	var b := AudioServer.get_bus_index(BARRAMENTO)
+	var lim: AudioEffectHardLimiter
+	var alto: AudioEffectAmplify
+	for i in AudioServer.get_bus_effect_count(b):
+		if AudioServer.get_bus_effect(b, i) is AudioEffectHardLimiter:
+			lim = AudioServer.get_bus_effect(b, i)
+		elif AudioServer.get_bus_effect(b, i) is AudioEffectAmplify:
+			alto = AudioServer.get_bus_effect(b, i)
+	if lim == null:
+		lim = AudioEffectHardLimiter.new()
+		AudioServer.add_bus_effect(b, lim)
+		alto = AudioEffectAmplify.new()
+		AudioServer.add_bus_effect(b, alto)
+	lim.pre_gain_db = _cfg.reforco_voz_db
+	lim.ceiling_db = -0.8
+	alto.volume_db = _cfg.ganho_voz_db
+	_ganho = AudioEffectAmplify.new()
+	for nome: String in ABAIXAM:
+		AudioServer.add_bus_effect(AudioServer.get_bus_index(nome), _ganho)
+	_ligar_ganho(false)
+
+func _ligar_ganho(sim: bool) -> void:
+	for nome: String in ABAIXAM:
+		var b := AudioServer.get_bus_index(nome)
+		for i in AudioServer.get_bus_effect_count(b):
+			if AudioServer.get_bus_effect(b, i) == _ganho:
+				AudioServer.set_bus_effect_enabled(b, i, sim)
+
+func _abaixar_outros(sim: bool) -> void:
+	if _tw:
+		_tw.kill()
+	if sim and Settings.vol_narrador <= 0.001:
+		sim = false                       # narrador no zero: nada a destacar
+	if sim:
+		_ligar_ganho(true)
+	_tw = create_tween()
+	_tw.tween_property(_ganho, "volume_db", _cfg.abaixar_outros_db if sim else 0.0, _cfg.tempo_abaixar if sim else _cfg.tempo_voltar)
+	if not sim:
+		_tw.tween_callback(_ligar_ganho.bind(false))
+
+## Fim da partida no meio de uma fala: os canais voltam ao normal.
+func _exit_tree() -> void:
+	if _ganho == null:
+		return
+	for nome: String in ABAIXAM:
+		var b := AudioServer.get_bus_index(nome)
+		for i in range(AudioServer.get_bus_effect_count(b) - 1, -1, -1):
+			if AudioServer.get_bus_effect(b, i) == _ganho:
+				AudioServer.remove_bus_effect(b, i)
+	_ganho = null
 
 func faltando() -> PackedStringArray:
 	var f: PackedStringArray = []
@@ -73,9 +131,12 @@ func _proxima() -> void:
 			_voz.stream = _vozes[v[0]]
 			_voz.play()
 			historico.append(v[0])
+			_abaixar_outros(true)
 			return
+	_abaixar_outros(false)
 
 func parar() -> void:
 	_fila.clear()
 	_falando = 99
 	_voz.stop()
+	_abaixar_outros(false)
