@@ -13,7 +13,7 @@ extends Resource
 @export var angulo_manter_mais := 2.0        ## folga (graus) para continuar no mesmo alvo
 @export var alcance_maximo := 65.0
 @export var buscas_por_segundo := 15.0
-@export var conferir_visao := 0.05           ## segundos entre um teste de visão do alvo e outro
+@export var conferir_visao := 0.016          ## segundos entre um teste de visão do alvo e outro
 @export var vantagem_atual := 0.35           ## histerese: quanto o outro precisa ser melhor
 @export_range(0.5, 0.95) var altura_peito := 0.8     ## fração da altura do pescoço
 @export_range(0.5, 1.0) var alcance_cheio := 0.55    ## até esta fração do alcance: força toda

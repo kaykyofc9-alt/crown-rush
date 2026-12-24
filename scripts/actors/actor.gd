@@ -164,7 +164,7 @@ func _physics_process(delta: float) -> void:
 	# bots longe da câmera ou sem perigo simulam em menos passos, com o tempo somado
 	if not vai_simular():
 		_skipped_delta += delta
-		if _embalo and _desloc != Vector3.ZERO:
+		if _embalo and _desloc != Vector3.ZERO and _parede_t <= 0.0 and not is_on_wall():
 			# passo pulado perto da câmera: o corpo segue no embalo (e é acertado no próximo)
 			var e := _desloc * delta
 			_adiantado += e
@@ -354,15 +354,17 @@ func _escolher_lod(delta: float) -> void:
 		n = SIM.passo_combate
 	_lod = n
 
-## Longe da câmera: anda com 3 raios (peito, cabeça e chão) no lugar do movimento com
+## Longe da câmera: anda com uma varredura do corpo e um raio no chão, no lugar do movimento com
 ## degraus, escalada e escorregão. Qualquer coisa no caminho -> devolve false e o passo sai
 ## pelo movimento completo; por isso ninguém atravessa parede nem terreno.
 static var _raio_leve: PhysicsRayQueryParameters3D
+static var _corpo_leve: PhysicsShapeQueryParameters3D
 func _mover_leve(delta: float) -> bool:
-	if not SIM.movimento_leve or not is_on_floor() or stance != Stance.STAND or agua.corpo != null \
+	if not SIM.movimento_leve or not is_on_floor() or stance != Stance.STAND or agua.corpo != null or _piso != 0 \
 			or _vault_t >= 0.0 or _slide_t > 0.0 or _rolar_t >= 0.0 or _arremesso_t > 0.0 or _jump_hold > 0.0 \
 			or input.jump_pressed or input.crouch_pressed or input.prone_pressed or input.slide_pressed or velocity.y > 0.5:
 		return false
+	_slide_cd -= delta
 	var quanto := input.move.limit_length(1.0).length()
 	_sprinting = input.sprint and input.move.y > 0.5 and _use_left <= 0.0 and not aiming
 	var vel := movement.sprint_speed if _sprinting else (movement.run_speed if quanto >= 0.55 else movement.walk_speed)
@@ -374,27 +376,36 @@ func _mover_leve(delta: float) -> bool:
 	var hv := Vector2(velocity.x, velocity.z).move_toward(Vector2(alvo.x, alvo.z), movement.ground_accel * delta)
 	var passo := Vector3(hv.x, 0.0, hv.y) * delta
 	var comp := passo.length()
+	if _raio_leve == null:
+		_raio_leve = PhysicsRayQueryParameters3D.create(Vector3.ZERO, Vector3.ZERO, MASCARA_MOVER)
+		_corpo_leve = PhysicsShapeQueryParameters3D.new()
+		var cap := CapsuleShape3D.new()
+		cap.radius = movement.capsule_radius
+		cap.height = movement.stand_height - SIM.degrau_leve - 0.1
+		_corpo_leve.shape = cap
+		_corpo_leve.collision_mask = MASCARA_MOVER
+	var esp := get_world_3d().direct_space_state
+	var p := global_position
 	if comp > 0.005:
-		if _raio_leve == null:
-			_raio_leve = PhysicsRayQueryParameters3D.create(Vector3.ZERO, Vector3.ZERO, MASCARA_MOVER)
-		var q := _raio_leve
-		var esp := get_world_3d().direct_space_state
-		var p := global_position
-		var frente := passo * ((comp + movement.capsule_radius + 0.1) / comp)
-		for h: float in [0.55, 1.6]:
-			q.from = p + Vector3.UP * h
-			q.to = q.from + frente
-			if not esp.intersect_ray(q).is_empty():
-				return false
-		q.from = p + passo + Vector3.UP * 1.0
-		q.to = q.from + Vector3.DOWN * (1.0 + SIM.degrau_leve + comp)
-		var chao := esp.intersect_ray(q)
-		Medidor.raios += 3
-		if chao.is_empty() or (chao.normal as Vector3).y < cos(floor_max_angle):
+		# o corpo inteiro (acima da altura de um degrau) precisa caber no caminho
+		_corpo_leve.transform = Transform3D(Basis(), p + Vector3.UP * (SIM.degrau_leve + 0.05 + (_corpo_leve.shape as CapsuleShape3D).height * 0.5))
+		_corpo_leve.motion = passo * ((comp + 0.05) / comp)
+		if esp.cast_motion(_corpo_leve)[0] < 1.0:
 			return false
-		var y: float = (chao.position as Vector3).y
-		if y - p.y > SIM.degrau_leve + comp:
-			return false
+	else:
+		passo = Vector3.ZERO
+	# chão sempre conferido, mesmo parado (a construção embaixo pode ter sido destruída)
+	var q := _raio_leve
+	q.from = p + passo + Vector3.UP * 1.0
+	q.to = q.from + Vector3.DOWN * (1.0 + SIM.degrau_leve + comp)
+	var chao := esp.intersect_ray(q)
+	Medidor.raios += 2
+	if chao.is_empty() or (chao.normal as Vector3).y < cos(floor_max_angle):
+		return false
+	var y: float = (chao.position as Vector3).y
+	if y - p.y > SIM.degrau_leve + comp:
+		return false
+	if passo != Vector3.ZERO or absf(y - p.y) > 0.01:
 		global_position = Vector3(p.x + passo.x, y, p.z + passo.z)
 	velocity = Vector3(hv.x, 0.0, hv.y)
 	_peak_y = global_position.y
@@ -1949,8 +1960,10 @@ func _fire(w: WeaponInstance) -> void:
 		return
 	if escudo and escudo.ligado():
 		escudo.desligar()   # atirar desliga o escudo
-	# desconta o atraso do passo: a cadência média é a mesma simulando a 60 ou a 15 vezes por segundo
-	w.cooldown = 1.0 / w.data.fire_rate + clampf(w.cooldown, -SIM.atraso_tiro, 0.0)
+	# Bot simulado em menos passos, no meio de uma rajada: desconta o atraso do passo, para a
+	# cadência média ser a mesma. Arma que estava parada (e o jogador) não ganha desconto.
+	var atraso := w.cooldown if _lod > 1 and w.cooldown > -SIM.atraso_tiro else 0.0
+	w.cooldown = 1.0 / w.data.fire_rate + minf(atraso, 0.0)
 	w.mag -= 1
 	_cancel_use()
 	var spread := current_spread()

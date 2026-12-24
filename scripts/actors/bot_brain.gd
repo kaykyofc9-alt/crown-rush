@@ -195,6 +195,7 @@ func _escolher_pouso_alcancavel() -> void:
 		if melhor <= 0.0:
 			break
 		ponto = arena.pick_landing(_rng)
+	arena.confirmar_pouso(landing)
 
 # ---------------------------------------------------------------- decisão
 ## Tempo até a próxima decisão: curto em combate e perto da câmera, longo do outro lado do mapa.
@@ -215,7 +216,7 @@ var _empacado := false
 var _vigia_t := 0.0
 var _vigia_pos := Vector3.INF
 func _vigiar(delta: float) -> void:
-	if mode != Mode.LOOT and mode != Mode.ROAM and mode != Mode.ZONE:
+	if mode != Mode.LOOT and mode != Mode.ROAM and mode != Mode.ZONE and not (mode == Mode.INVESTIGAR and _espreita <= 0.0):
 		_vigia_t = 0.0
 		return
 	_vigia_t += delta
@@ -230,11 +231,36 @@ func _vigiar(delta: float) -> void:
 				_desistiu.erase(k)
 		if mode == Mode.LOOT and is_instance_valid(target_pickup):
 			_desistiu[target_pickup] = agora + 60.0
+		if mode == Mode.INVESTIGAR:
+			_inv_t = 0.0
 		target_pickup = null
 		_empacado = true
+		_dar_a_volta(p)
 		_destino = Vector3.INF
 		actor.yaw += _rng.randf_range(1.5, 4.5)
+	elif _vigia_pos != Vector3.INF and p.distance_squared_to(_vigia_pos) > 400.0:
+		_vezes_preso = 0
 	_vigia_pos = p
+
+## Preso: por alguns segundos vai a um ponto em terra ali perto, cada vez mais longe, em vez de
+## insistir na linha reta (lago no caminho, telhado, canto de muro). Na segunda vez ignora a
+## rota da construção, que pode começar num lugar que ele não alcança.
+var _volta := Vector3.INF
+var _volta_t := 0.0
+var _vezes_preso := 0
+var _sem_rota := false
+func _dar_a_volta(p: Vector3) -> void:
+	_vezes_preso += 1
+	_sem_rota = _vezes_preso % 2 == 0
+	var raio := minf(12.0 + 14.0 * _vezes_preso, 90.0)
+	for i in 8:
+		var a := _rng.randf() * TAU
+		var x := p.x + cos(a) * raio
+		var z := p.z + sin(a) * raio
+		if arena.island.is_land(x, z) and (WaterManager.atual == null or WaterManager.atual.superficie(x, z) == -INF):
+			_volta = Vector3(x, 0.0, z)
+			_volta_t = 4.0 + raio * 0.2
+			return
 
 func _decide() -> void:
 	Medidor.decisoes += 1
@@ -328,20 +354,28 @@ func _act(delta: float) -> void:
 	inp.fire = false
 	inp.aim = false
 	inp.sprint = false
+	if mode != Mode.FIGHT:
+		_flanco = Vector3.INF
 	match mode:
 		Mode.HEAL:
 			inp.move = Vector2.ZERO
 			if actor.using_item() == "":
 				inp.heal_pressed = true
 		Mode.FIGHT:
-			_destino = Vector3.INF
+			if _flanco == Vector3.INF:
+				_destino = Vector3.INF
 			_fight(delta)
 		Mode.FARM:
 			_farm(delta)
 		Mode.INVESTIGAR:
 			_investigar(delta)
 		_:
-			_go_to(target_pos, delta, mode == Mode.ZONE)
+			_volta_t -= delta
+			if _volta_t > 0.0 and Vector2(_volta.x - actor.global_position.x, _volta.z - actor.global_position.z).length() > 3.0:
+				_go_to(_volta, delta, true)
+			else:
+				_volta_t = 0.0
+				_go_to(target_pos, delta, mode == Mode.ZONE)
 	# Recarrega fora de combate.
 	var w := actor.inventory.held()
 	if w != null and mode != Mode.FIGHT and not w.is_melee() and w.mag < w.data.magazine / 2:
@@ -462,7 +496,7 @@ func _go_to(goal: Vector3, delta: float, hurry: bool) -> void:
 		_passo = 0
 		if arena.island is YamatoMap:
 			Medidor.rotas += 1
-			_rota = arena.island.rota_local(pos, goal, mode == Mode.LOOT)
+			_rota = PackedVector3Array() if _sem_rota else arena.island.rota_local(pos, goal, mode == Mode.LOOT)
 	while _passo < _rota.size():
 		var trecho := _rota[_passo] - pos
 		if trecho.length_squared() < 0.35 * 0.35:
@@ -750,6 +784,7 @@ var _espreita := 0.0
 var _inv_cd := 0.0
 var _flanco := Vector3.INF
 var _flanco_t := 0.0
+var _flanco_de: Actor
 var _flanco_cd := 4.0
 
 ## Ouviu tiros: às vezes vai ver, dando a volta em vez de ir reto no barulho.
@@ -775,7 +810,7 @@ func _ouvir_combate(pos: Vector3) -> bool:
 	target_pos = alvo
 	target_pickup = null
 	_inv_som = som
-	_inv_t = 30.0
+	_inv_t = 12.0 + pos.distance_to(alvo) / 4.0
 	_espreita = 0.0
 	mode = Mode.INVESTIGAR
 	return true
@@ -784,7 +819,7 @@ func _investigar(delta: float) -> void:
 	_inv_t -= delta
 	var falta := target_pos - actor.global_position
 	falta.y = 0.0
-	if _espreita <= 0.0 and falta.length() > 3.0:
+	if _espreita <= 0.0 and falta.length() > 6.0:
 		_go_to(target_pos, delta, falta.length() > 15.0)
 		return
 	# chegou: agacha virado para o barulho e espera alguém aparecer
@@ -812,7 +847,7 @@ func _flanquear(delta: float, dist: float) -> bool:
 		_flanco_t -= delta
 		var falta := _flanco - actor.global_position
 		falta.y = 0.0
-		if _flanco_t <= 0.0 or falta.length() < 3.0 or dist < 9.0 or _dano_rec > actor.max_health * 0.1:
+		if _flanco_t <= 0.0 or falta.length() < 3.0 or dist < 9.0 or enemy != _flanco_de or _dano_rec > actor.max_health * 0.1:
 			_flanco = Vector3.INF
 			_reaction = 0.0
 			return false
@@ -830,6 +865,7 @@ func _flanquear(delta: float, dist: float) -> bool:
 	if not arena.island.is_land(p.x, p.z) or not arena.zone.is_inside(p):
 		return false
 	_flanco = p
+	_flanco_de = enemy
 	_flanco_t = 8.0
 	return true
 

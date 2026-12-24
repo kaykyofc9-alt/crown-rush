@@ -38,6 +38,9 @@ func desligar() -> void:
 	correcao = Vector2.ZERO
 	na_cabeca = false
 	_alvo_ant = null
+	_atirava = false
+	_recuo = 0.0
+	_movido = 0.0
 
 ## Estados em que não há assistência nenhuma.
 func _pode(eu: Actor, w: WeaponInstance) -> bool:
@@ -60,7 +63,6 @@ func _aplicar(dx: float, dy: float, dt: float, eu: Actor, rig: CameraRig, arena:
 	var qual := modo(toque)
 	if qual == Modo.DESLIGADA or dt <= 0.0 or rig.olho_livre or not _pode(eu, w):
 		desligar()
-		_recuo = 0.0
 		return pedido
 	var p := CFG.perfil(w.data.kind)
 	var mult := CFG.multiplicador_mira(eu.aiming, rig.zoom) * (CFG.modo_padrao if qual == Modo.PADRAO else CFG.modo_precisao) * (1.0 if toque else CFG.fator_mouse)
@@ -69,7 +71,7 @@ func _aplicar(dx: float, dy: float, dt: float, eu: Actor, rig: CameraRig, arena:
 		return pedido
 	# o recuo que o jogador já puxou de volta deixa de contar; o resto some devagar sem atirar
 	if dy > 0.0:
-		_recuo = maxf(_recuo - dy, 0.0)
+		_recuo = maxf(_recuo - dy * resistencia.y, 0.0)
 	if not atirando:
 		_recuo = move_toward(_recuo, 0.0, dt * 20.0)
 	# nova intenção depois de um abate: soltou o gatilho ou mexeu a mira de propósito
@@ -81,8 +83,9 @@ func _aplicar(dx: float, dy: float, dt: float, eu: Actor, rig: CameraRig, arena:
 	seletor.atualizar(dt, eu, arena, cam, frente, p, pedido)
 	var alvo := seletor.alvo
 	if alvo != _alvo_ant:
+		if alvo == null or _alvo_ant == null:
+			puxada.zerar()          # trocar de alvo no meio da puxada não a cancela
 		_alvo_ant = alvo
-		puxada.zerar()
 		_entrada = 0.0
 		_giro = Vector2.ZERO
 		_dir_ant = Vector2.INF

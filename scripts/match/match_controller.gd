@@ -610,7 +610,7 @@ func nearest_pickup(pos: Vector3, radius: float, who: Actor, ignorar := {}) -> L
 				var d: float = p.global_position.distance_squared_to(pos)
 				var dy: float = p.global_position.y - pos.y
 				d += dy * dy * 8.0       # outro andar custa bem mais que o mesmo tanto no chão
-				if d < best_d and not ignorar.has(p):
+				if d < best_d and float(ignorar.get(p, -1.0)) < match_time:
 					best_d = d
 					best = p
 	return best
@@ -796,9 +796,18 @@ func _sortear_local(rng: RandomNumberGenerator) -> int:
 	for i in n:
 		x -= pesos[i]
 		if x <= 0.0:
-			_pousos[i] += 1
 			return i
 	return n - 1
+
+## O bot decidiu onde vai pousar: só o destino final conta como lugar ocupado.
+func confirmar_pouso(p: Vector3) -> void:
+	if not modo.dividir_locais or _pousos.size() != island.village_info.size():
+		return
+	for i in _pousos.size():
+		var v: Dictionary = island.village_info[i]
+		if Vector2(p.x - v.pos.x, p.z - v.pos.z).length() < v.radius:
+			_pousos[i] += 1
+			return
 
 ## Últimos tiros ouvidos no mapa (anel fixo, sem alocar): os bots táticos investigam. Eles só
 ## sabem de onde veio o som, não quem atirou nem onde a pessoa está agora.
@@ -882,6 +891,23 @@ func _start_stress() -> void:
 	zone.start(5.0)
 
 # ---------------------------------------------------------------- consultas para bots
+func _candidato_serve(a: Actor, me: Actor) -> bool:
+	return a != null and a != me and a.alive and a.state == Actor.State.GROUND and a.team != me.team
+
+## Campo de visão de ~220°, mas "ouve" quem está muito perto.
+func _no_campo(para: Vector3, d2: float, fwd: Vector3) -> bool:
+	return d2 <= 64.0 or fwd.dot(para) >= -0.35 * sqrt(d2)
+
+func _sortear_candidato(me: Actor, p: Vector3, fwd: Vector3) -> int:
+	if _candidatos.is_empty():
+		return -1
+	var i := _rng.randi() % _candidatos.size()
+	var a := _candidatos[i]
+	if not _candidato_serve(a, me):
+		return -1
+	var para := a.global_position - p
+	return i if _no_campo(para, para.length_squared(), fwd) else -1
+
 ## O inimigo mais perto que "me" consegue ver: grade -> distância -> campo de visão -> e só
 ## então o raio, do mais perto para o mais longe, parando no primeiro visível.
 func find_visible_enemy(me: Actor, max_dist: float) -> Actor:
@@ -889,22 +915,22 @@ func find_visible_enemy(me: Actor, max_dist: float) -> Actor:
 	var fwd := -me.global_basis.z
 	grade.perto(p, max_dist, _candidatos)
 	for tent in 4:
-		var melhor := -1
+		# dois mais perto; depois, dois sorteados: gente atrás de parede não esconde quem está exposto
+		var melhor := _sortear_candidato(me, p, fwd) if tent >= 2 else -1
 		var melhor_d := INF
-		for i in _candidatos.size():
+		for i in (_candidatos.size() if tent < 2 else 0):
 			var a := _candidatos[i]
-			if a == null or a == me or not a.alive or a.state != Actor.State.GROUND or a.team == me.team:
+			if not _candidato_serve(a, me):
 				continue
 			var para := a.global_position - p
 			var d := para.length_squared()
-			if d >= melhor_d:
-				continue
-			# campo de visão de ~220°, mas "ouve" quem está muito perto
-			if d > 64.0 and fwd.dot(para) < -0.35 * sqrt(d):
+			if d >= melhor_d or not _no_campo(para, d, fwd):
 				continue
 			melhor_d = d
 			melhor = i
 		if melhor < 0:
+			if tent >= 2:
+				continue
 			return null
 		var alvo := _candidatos[melhor]
 		if has_line_of_sight(me, alvo):
