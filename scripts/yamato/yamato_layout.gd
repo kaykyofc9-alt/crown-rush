@@ -239,3 +239,30 @@ const SAKURAS_COLOSSAIS := [Vector2(455, 350), Vector2(700, 520), Vector2(300, 4
 const ROCHAS_COLOSSAIS := [[Vector2(690, 840), 1.2], [Vector2(850, 900), 1.0], [Vector2(585, 240), 1.1],
 	[Vector2(870, 170), 1.0], [Vector2(488, 440), 0.9], [Vector2(760, 640), 0.8], [Vector2(985, 270), 1.0],
 	[Vector2(230, 330), 1.0], [Vector2(430, 905), 0.9], [Vector2(935, 600), 0.8], [Vector2(300, 660), 0.9]]
+
+## Metade da largura da superfície do rio (as beiras ficam enterradas na margem).
+const RIO_MEIA := RIVER_WIDTH * 0.5 + 3.0
+
+## Eixo do rio já suavizado e a altura da água em cada ponto: [PackedVector2Array,
+## PackedFloat32Array]. A malha (gerar_malhas.gd) e as regras (WaterBody) usam o mesmo.
+static func eixo_rio() -> Array:
+	var linha := PackedVector2Array()
+	for p in RIVER_PX:
+		linha.append(px(p))
+	for k in 3:
+		var nova := PackedVector2Array([linha[0]])
+		for i in linha.size() - 1:
+			nova.append(linha[i].lerp(linha[i + 1], 0.25))
+			nova.append(linha[i].lerp(linha[i + 1], 0.75))
+		nova.append(linha[-1])
+		linha = nova
+	var total := 0.0
+	for i in linha.size() - 1:
+		total += linha[i].distance_to(linha[i + 1])
+	var niveis := PackedFloat32Array()
+	var acc := 0.0
+	for i in linha.size():
+		niveis.append(lerpf(RIVER_TOP_LEVEL, LAKE_LEVEL, acc / total) - 0.25)
+		if i < linha.size() - 1:
+			acc += linha[i].distance_to(linha[i + 1])
+	return [linha, niveis]

@@ -1,4 +1,5 @@
 // Estrada: UV.x de −1 a 1 (largura), UV.y = distância em metros. COLOR.r = 1 asfalto, 0 terra.
+// COLOR.g = 1 acostamento (UV.x 0 na pista, 1 enterrado no chão); COLOR.b = 1 rebaixo de calçada.
 shader_type spatial;
 render_mode diffuse_lambert_wrap, specular_disabled;
 uniform sampler2D ruido : filter_linear_mipmap, repeat_enable;
@@ -25,7 +26,16 @@ void fragment() {
 	ter = mix(ter, ter * 0.8, smoothstep(0.25, 0.45, u) * (1.0 - smoothstep(0.55, 0.7, u)));
 	vec3 c = mix(ter, asf, COLOR.r);
 	// borda suave para não parecer fita colada no chão
-	float alfa = 1.0 - smoothstep(0.92, 1.0, u + (nz.b - 0.5) * 0.1 * (1.0 - COLOR.r));
+	float alfa = COLOR.r > 0.5 ? 1.0 : 1.0 - smoothstep(0.92, 1.0, u + (nz.b - 0.5) * 0.1);
+	if (COLOR.b > 0.5) {
+		c = vec3(0.51, 0.485, 0.42) * (0.92 + nz.r * 0.16);
+		alfa = 1.0;
+	} else if (COLOR.g > 0.5) {
+		// acostamento: cascalho escuro junto ao asfalto, terra perto do chão
+		vec3 casc = mix(terra * 0.62, asfalto * 1.25, COLOR.r * (1.0 - smoothstep(0.0, 0.45, UV.x + (nz.b - 0.5) * 0.5)));
+		c = casc * (0.82 + nz.g * 0.36);
+		alfa = 1.0;
+	}
 	ALBEDO = c;
 	ROUGHNESS = 0.95;
 	if (alfa < 0.5) { discard; }

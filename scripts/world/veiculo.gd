@@ -331,7 +331,7 @@ func _animar(dt: float, apoios: Array) -> void:
 		cima = -cima
 	if cima.y < 0.3:
 		cima = Vector3.UP if cima.y < 0.0 else cima.lerp(Vector3.UP, 0.5).normalized()
-	var yaw_b := global_basis
+	var yaw_b := global_basis.orthonormalized()
 	var z := yaw_b.z.slide(cima).normalized()
 	var x := cima.cross(z).normalized()
 	var alvo := Basis(x, cima, z)

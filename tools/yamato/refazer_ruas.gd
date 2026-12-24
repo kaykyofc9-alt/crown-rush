@@ -14,6 +14,9 @@ extends SceneTree
 ##  3) Relevo acomodado à estrada (corte/aterro com taludes suaves): a pista fica rente ao
 ##     chão, sem borda no ar. Máscara/terra da estrada, vegetação, enfeites e loot seguem.
 ##  4) Refaz as malhas do terreno/estradas e a colisão do asfalto (colisao/e_*.res).
+## DEPOIS desta ferramenta (ou de qualquer mudança de traçado/relevo) rode SEMPRE
+## tools/yamato/conformar_estradas.tscn (emendas, perfil e relevo da faixa) e confira com
+## tests/validar_estradas.tscn. Só ela garante a pista sem degraus.
 ## Uso: godot --headless --path . --script res://tools/yamato/refazer_ruas.gd [-- --seco]
 const L := preload("res://scripts/yamato/yamato_layout.gd")
 const R := preload("res://tools/yamato/raster_mapa.gd")
@@ -87,7 +90,7 @@ func _initialize() -> void:
 	_colisao_asfalto()
 	_gravar_patios()
 	_abrir_passagens()
-	print("REFAZER_RUAS_FIM")
+	print("REFAZER_RUAS_FIM (agora rode tools/yamato/conformar_estradas.tscn)")
 	quit()
 
 # ------------------------------------------------------------ utilidades
