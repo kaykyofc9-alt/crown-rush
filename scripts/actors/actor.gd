@@ -33,6 +33,14 @@ var veiculo: Veiculo = null   # dirigindo (sentado no assento do motorista)
 var display_name := "Jogador"
 var is_player := false
 var team := 0
+# --- rede (scripts/rede): fora do modo online nada disto muda nada
+var humano := false             # controlado por uma pessoa: neste aparelho ou, no servidor, pela rede
+var fantoche := false           # cliente: outro participante, movido pelo que o servidor manda
+var rede_cliente := false       # dano, itens e abates só o servidor decide
+var rede_servidor := false
+var personagem := ""            # "" = escolhido aqui (perfil do jogador ou sorteio do bot)
+var atraso_mira := 0            # servidor: passos entre o que a pessoa via e o presente, neste tiro
+var pisando := false            # fantoche: está no chão
 
 var input := ActorInput.new()
 var state: State = State.IN_SHIP
@@ -82,6 +90,9 @@ func setup(p_movement: MovementConfig, p_rules: MatchConfig, p_arena: Node, p_na
 	arena = p_arena
 	display_name = p_name
 	is_player = player
+	humano = player or humano
+	rede_cliente = arena.get("cliente") == true
+	rede_servidor = arena.get("servidor") == true
 	max_health = rules.player_max_health
 	max_shield = rules.player_max_shield
 	health = max_health
@@ -93,7 +104,7 @@ func setup(p_movement: MovementConfig, p_rules: MatchConfig, p_arena: Node, p_na
 	collision_mask = MASCARA_MOVER
 	floor_max_angle = deg_to_rad(movement.max_slope_deg)
 	floor_snap_length = 0.35
-	if not is_player:
+	if not humano:
 		max_slides = 3
 	_capsule = CapsuleShape3D.new()
 	_capsule.radius = movement.capsule_radius
@@ -113,7 +124,10 @@ func setup(p_movement: MovementConfig, p_rules: MatchConfig, p_arena: Node, p_na
 		hoodie = Catalogo.cor_item(Perfil.equipado_em("skins"))
 	hoodie_color = hoodie
 	# jogador: personagem escolhido; bots: os quatro misturados (fixo por bot)
-	var quem: String = Perfil.personagem if is_player else ["ghost", "feminina", "benny", "aurora"][absi(hash(name)) % 4]
+	var quem: String = personagem
+	if quem == "":
+		quem = Perfil.personagem if is_player else ["ghost", "feminina", "benny", "aurora"][absi(hash(name)) % 4]
+	personagem = quem
 	visual.detalhe_arma = 8.0 if is_player else 1.0
 	visual.build(hoodie, Color(0.2, 0.42, 0.95), quem if is_player else quem + "_bot")
 	visual.set_weapon(inventory.held().data)
@@ -121,6 +135,8 @@ func setup(p_movement: MovementConfig, p_rules: MatchConfig, p_arena: Node, p_na
 
 # ------------------------------------------------------------------ física
 func _physics_process(delta: float) -> void:
+	if fantoche:
+		return
 	_slide_k = 1.0
 	if state == State.IN_SHIP:
 		input.clear_pulses()
@@ -203,7 +219,7 @@ func _physics_process(delta: float) -> void:
 	if not ((input.fire or input.fire_pressed or _use_left > 0.0) and agua.acabou_de_entrar()):
 		_update_weapon(delta)
 		_update_healing(delta)
-	if not is_player:
+	if not humano:
 		_desloc = (global_position - pos_ini) / delta if state == State.GROUND and _vault_t < 0.0 else Vector3.ZERO
 		if _desloc.length_squared() > 400.0:
 			_desloc = Vector3.ZERO      # foi levado para outro lugar
@@ -252,7 +268,7 @@ func _atualizar_pose() -> void:
 	visual.nado = 0 if not agua.nadando else (2 if agua.cabeca_submersa() else 1)
 	visual.usando = using_item()
 	visual.recarga = reload_progress() if held and held.reloading > 0.0 else -1.0
-	visual.update_pose(_pose_acc, hs, is_on_floor() or agua.nadando, state, stance, pitch, aiming, held != null and (not held.is_melee() or input.fire), true)
+	visual.update_pose(_pose_acc, hs, is_on_floor() or agua.nadando or pisando, state, stance, pitch, aiming, held != null and (not held.is_melee() or input.fire), true)
 	_pose_acc = 0.0
 
 var _pose_acc := 0.0
@@ -317,7 +333,11 @@ var em_perigo := false
 ## A IA e o corpo usam a mesma conta: pensam e andam no mesmo passo. As fases são
 ## diferentes entre os bots, para o trabalho não cair todo no mesmo quadro.
 func vai_simular() -> bool:
-	return _lod <= 1 or is_player or state != State.GROUND or (Engine.get_physics_frames() + _fase) % _lod == 0
+	return _lod <= 1 or humano or state != State.GROUND or (Engine.get_physics_frames() + _fase) % _lod == 0
+
+## Servidor: esta pessoa manda os próprios comandos (o cérebro de bot fica de lado).
+func humano_remoto() -> bool:
+	return rede_servidor and humano
 
 func promover() -> void:
 	_lod = mini(_lod, SIM.passo_combate_longe)
@@ -328,15 +348,19 @@ func _escolher_lod(delta: float) -> void:
 	if _lod_t > 0.0:
 		return
 	_lod_t = SIM.reavaliar
-	var rig: CameraRig = arena.get("rig")
-	if rig == null:
-		_lod = 1
-		return
-	var rel := global_position - rig.camera.global_position
-	var d := rel.length()
-	# na luneta o que está longe aparece perto
-	if rig.zoom > 1.0 and rel.dot(-rig.camera.global_basis.z) > d * 0.94:
-		d /= rig.zoom
+	var d := 0.0
+	if rede_servidor:
+		d = arena.distancia_publico(global_position)      # a pessoa mais perto, não a câmera
+	else:
+		var rig: CameraRig = arena.get("rig")
+		if rig == null:
+			_lod = 1
+			return
+		var rel := global_position - rig.camera.global_position
+		d = rel.length()
+		# na luneta o que está longe aparece perto
+		if rig.zoom > 1.0 and rel.dot(-rig.camera.global_basis.z) > d * 0.94:
+			d /= rig.zoom
 	# folga: para piorar de nível precisa se afastar um pouco mais
 	var f := 1.0 + SIM.histerese
 	var n := SIM.passo_longe
@@ -459,6 +483,8 @@ func _pode_animar(passo: float) -> bool:
 
 ## Intervalo entre atualizações de pose (0 = não animar: fora do alcance de visão).
 func _pose_step() -> float:
+	if rede_servidor:
+		return 0.0      # ninguém olha o servidor
 	if is_player:
 		return 0.0001
 	var rig = arena.get("rig")
@@ -830,7 +856,7 @@ func _guardar_na_agua() -> void:
 ## Saiu da água: a arma que estava na mão volta. Se o botão de tiro continuou apertado,
 ## só atira depois de soltar.
 func _sacar_fora_da_agua() -> void:
-	_soltar_gatilho = is_player      # bots não têm "botão preso"
+	_soltar_gatilho = humano         # bots não têm "botão preso"
 	var w := inventory.held()
 	if veiculo == null and alive:
 		visual.set_weapon(w.data if w else null)
@@ -1588,7 +1614,7 @@ func ground_height_below() -> float:
 # ------------------------------------------------------------------ armas
 func _update_weapon(delta: float) -> void:
 	# bot sem nada para fazer com a arma: não refaz a conta toda
-	if not is_player and _arma_quieta(delta):
+	if not humano and _arma_quieta(delta):
 		return
 	if agua.molhado():
 		_itens_na_agua()
@@ -1969,7 +1995,7 @@ func _fire(w: WeaponInstance) -> void:
 	var spread := current_spread()
 	var origin := input.aim_origin
 	var base_dir := input.aim_dir.normalized()
-	var muzzle := visual.muzzle_position()
+	var muzzle := _cano()
 	# Cano atravessando a parede (encostado nela, ou pose de bot longe desatualizada): a bala
 	# nasce dentro do corpo do atirador. Se a parede está entre o peito e o cano, o tiro para nela.
 	var cano_preso := _cano_bloqueado(muzzle)
@@ -2007,6 +2033,20 @@ func _fire(w: WeaponInstance) -> void:
 	inventory_changed.emit()
 
 ## Raio do peito até o cano: o que estiver no meio (parede, vidro), ou {} se o cano está livre.
+func _cano() -> Vector3:
+	if not rede_servidor:
+		return visual.muzzle_position()
+	# sem animação no servidor: ponta da arma calculada pela direção da mira
+	var d := input.aim_dir.normalized()
+	return eye_position() + d * 0.75 + d.cross(Vector3.UP) * 0.18 + Vector3.DOWN * 0.16
+
+## Raio de bala. No servidor, para quem joga pela rede, os alvos são testados onde estavam na
+## tela da pessoa (compensação de atraso, com limite).
+func raio_bala(de: Vector3, ate: Vector3) -> Dictionary:
+	if rede_servidor and humano:
+		return arena.raio_compensado(self, de, ate, atraso_mira)
+	return get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(de, ate, MASCARA_BALA, [get_rid()]))
+
 func _cano_bloqueado(muzzle: Vector3) -> Dictionary:
 	var peito := global_position + Vector3.UP * minf(eye_position().y - global_position.y, 1.3)
 	var q := PhysicsRayQueryParameters3D.create(peito, muzzle, LAYER_WORLD | LAYER_VIDRO, [get_rid()])
@@ -2040,22 +2080,17 @@ func _spread_dir(dir: Vector3, spread_deg: float) -> Vector3:
 
 ## Direção do cano até o ponto que a mira (câmera) acerta.
 func _converge(origin: Vector3, dir: Vector3, muzzle: Vector3, max_dist: float) -> Vector3:
-	var space := get_world_3d().direct_space_state
-	var q := PhysicsRayQueryParameters3D.create(origin, origin + dir * max_dist, MASCARA_BALA, [get_rid()])
-	var hit := space.intersect_ray(q)
+	var hit := raio_bala(origin, origin + dir * max_dist)
 	var target: Vector3 = hit.position if hit else origin + dir * max_dist
 	return (target - muzzle).normalized()
 
 func _hitscan(d: WeaponData, origin: Vector3, dir: Vector3, muzzle: Vector3) -> void:
-	var space := get_world_3d().direct_space_state
 	var max_dist := d.effective_range * 2.0
-	var q := PhysicsRayQueryParameters3D.create(origin, origin + dir * max_dist, MASCARA_BALA, [get_rid()])
-	var hit := space.intersect_ray(q)
+	var hit := raio_bala(origin, origin + dir * max_dist)
 	var end: Vector3 = hit.position if hit else origin + dir * max_dist
 	# Segundo raio a partir do cano: impede atirar "através" de paredes
 	# só porque a câmera está do lado de fora.
-	var q2 := PhysicsRayQueryParameters3D.create(muzzle, end + (end - muzzle).normalized() * 0.05, MASCARA_BALA, [get_rid()])
-	var hit2 := space.intersect_ray(q2)
+	var hit2 := raio_bala(muzzle, end + (end - muzzle).normalized() * 0.05)
 	if hit2:
 		end = hit2.position
 		hit = hit2
@@ -2068,7 +2103,7 @@ func _hitscan(d: WeaponData, origin: Vector3, dir: Vector3, muzzle: Vector3) -> 
 		Vidracas.tentar(hit, dd)
 		ini = end + dd * 0.03
 		var fim := muzzle + dd * max_dist
-		hit = space.intersect_ray(PhysicsRayQueryParameters3D.create(ini, fim, MASCARA_BALA, [get_rid()]))
+		hit = raio_bala(ini, fim)
 		end = hit.position if hit else fim
 	_aplicar_bala(d, muzzle, end, hit)
 
@@ -2105,7 +2140,7 @@ func dano_na_distancia(d: WeaponData, dist: float) -> float:
 	return (DestruicaoDados.DANO_PICARETA_ATOR if d.kind == WeaponData.Kind.MELEE else d.damage) * falloff
 
 func apply_hit(target: Actor, d: WeaponData, point: Vector3, dist: float) -> void:
-	if not target.alive or target == self:
+	if not target.alive or target == self or rede_cliente:
 		return
 	var falloff := 1.0
 	if dist > d.effective_range:
@@ -2169,7 +2204,7 @@ func pickaxe_ray(alcance: float) -> Dictionary:
 	var dir := input.aim_dir.normalized()
 	var olho := eye_position()
 	var mask := LAYER_ACTORS | LAYER_WORLD | LAYER_VIDRO
-	if is_player:
+	if humano:
 		var o := input.aim_origin
 		var ini := o + dir * maxf((olho - o).dot(dir), 0.0)
 		var h := space.intersect_ray(PhysicsRayQueryParameters3D.create(ini, ini + dir * (alcance + 1.5), mask, [get_rid()]))
@@ -2185,6 +2220,8 @@ func pickaxe_ray(alcance: float) -> Dictionary:
 # ------------------------------------------------------------------ vida
 ## Aplica dano (escudo absorve primeiro, exceto zona/queda). Devolve o dano real.
 func take_damage(amount: float, attacker: Actor, headshot: bool, source: String, ignore_shield := false) -> float:
+	if rede_cliente:
+		return 0.0
 	if _lod > SIM.passo_combate_longe:
 		promover()
 	_hurt_timer = 4.0
@@ -2317,7 +2354,7 @@ func _cancel_use() -> void:
 
 # ------------------------------------------------------------------ loot
 func _auto_pickup() -> void:
-	if state != State.GROUND:
+	if state != State.GROUND or rede_cliente:
 		return
 	# o que foi jogado fora volta a valer depois que a pessoa se afasta
 	for i in range(_jogados.size() - 1, -1, -1):
@@ -2339,7 +2376,7 @@ func _auto_pickup() -> void:
 			var slot := inventory.free_slot()
 			if slot >= 0:
 				_give_weapon(p, slot)
-			elif not is_player and _bot_prefers(p.weapon):
+			elif not humano and _bot_prefers(p.weapon):
 				_swap_weapon(p)
 		elif p.kind == LootPickup.Kind.GRENADE:
 			_pegar_granada(p, false)
@@ -2364,6 +2401,8 @@ func pode_mexer_mochila() -> bool:
 
 ## Troca duas casas da barra. O que está na mão continua na mão. false = não pode.
 func trocar_casas(a: int, b: int) -> bool:
+	if rede_cliente and pode_mexer_mochila():
+		arena.pedir(Protocolo.Acao.TROCAR_CASAS, a, b)      # e troca já aqui; o servidor confirma
 	if not pode_mexer_mochila() or not inventory.trocar_casas(a, b):
 		return false
 	inventory_changed.emit()
@@ -2373,6 +2412,9 @@ func trocar_casas(a: int, b: int) -> bool:
 func descartar_casa(casa: int) -> bool:
 	if not pode_mexer_mochila():
 		return false
+	if rede_cliente:
+		arena.pedir(Protocolo.Acao.DESCARTAR_CASA, casa)
+		return true
 	var itens: Array = []
 	var pt := _ponto_descarte()
 	if casa == inventory.granada_slot and inventory.granadas > 0:
@@ -2412,6 +2454,9 @@ func descartar_municao(tipo: int) -> bool:
 	var n: int = inventory.ammo.get(tipo, 0)
 	if n <= 0 or not pode_mexer_mochila():
 		return false
+	if rede_cliente:
+		arena.pedir(Protocolo.Acao.DESCARTAR_MUNICAO, tipo)
+		return true
 	inventory.ammo[tipo] = 0
 	var pt := _ponto_descarte()
 	_jogar([arena._spawn_item(LootPickup.Kind.AMMO, n, pt, tipo)], pt)
@@ -2458,6 +2503,9 @@ func _give_weapon(p: LootPickup, slot: int) -> void:
 
 ## Troca a arma da mão pela do chão (botão "Trocar").
 func swap_with_nearest() -> void:
+	if rede_cliente:
+		arena.pedir(Protocolo.Acao.INTERAGIR)
+		return
 	if veiculo:
 		_sair_veiculo()
 		return

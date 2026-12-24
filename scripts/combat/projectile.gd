@@ -7,10 +7,12 @@ var data: WeaponData
 var velocity := Vector3.ZERO
 var start := Vector3.ZERO
 var life := 2.0
+var atraso := 0                  # compensação de rede do atirador, fixada no disparo
 
 func launch(p_shooter: Actor, p_data: WeaponData, from: Vector3, dir: Vector3) -> void:
 	shooter = p_shooter
 	data = p_data
+	atraso = shooter.atraso_mira if shooter else 0
 	start = from
 	global_position = from
 	velocity = dir * data.projectile_speed
@@ -30,8 +32,12 @@ func _physics_process(delta: float) -> void:
 	var ex: Array[RID] = []
 	if is_instance_valid(shooter):
 		ex.append(shooter.get_rid())
-	var q := PhysicsRayQueryParameters3D.create(from, to, Actor.MASCARA_BALA, ex)
-	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	var hit: Dictionary
+	if is_instance_valid(shooter):
+		shooter.atraso_mira = atraso
+		hit = shooter.raio_bala(from, to)
+	else:
+		hit = get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, to, Actor.MASCARA_BALA))
 	# escudo energético / drone no caminho (até o ponto atingido ou o fim do passo)
 	if not EscudoEnergia.barreiras.is_empty():
 		var bar := EscudoEnergia.interceptar(from, hit.position if hit else to, shooter if is_instance_valid(shooter) else null)

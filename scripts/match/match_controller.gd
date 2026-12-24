@@ -47,6 +47,8 @@ var finished := false
 var match_time := 0.0
 var ciclo: DayNightCycleManager     # null = iluminação original
 var stress := false
+var servidor := false    # partida do servidor dedicado (PartidaServidor)
+var cliente := false     # partida online neste aparelho (PartidaCliente)
 var autopilot := false   # teste: o jogador é controlado por um bot
 
 var _rng := RandomNumberGenerator.new()
@@ -92,17 +94,14 @@ func _ready() -> void:
 	MusicManager.prepare_match()
 	stress = "--stress" in OS.get_cmdline_user_args()
 	autopilot = "--autopilot" in OS.get_cmdline_user_args()
-	_rng.randomize()
-	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--semente="):
-			_rng.seed = int(a.get_slice("=", 1))
+	_semear()
 	var seed_value := _rng.randi()
 	var yamato := Settings.map_id == "yamato"
 	rules = load("res://config/match_yamato.tres" if yamato else "res://config/match_default.tres")
 	rules = rules.duplicate()
-	modo = load(MODOS[100 if participantes() > 50 else 50])
+	modo = load(MODOS[100 if _total() > 50 else 50])
 	if yamato:                      # a ilha antiga continua com os 20 dela
-		rules.bot_count = participantes() - 1
+		rules.bot_count = _total() - 1
 	movement = load("res://config/movement_default.tres")
 	camera_cfg = load("res://config/camera_default.tres")
 	zone_cfg = load("res://config/zone_yamato.tres" if yamato else "res://config/zone_default.tres")
@@ -152,6 +151,22 @@ func _ready() -> void:
 	_spawn_estruturas.call_deferred(seed_value)
 	_spawn_actors(seed_value)
 	_build_ui()
+	_comecar()
+
+func _semear() -> void:
+	_rng.randomize()
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--semente="):
+			_rng.seed = int(a.get_slice("=", 1))
+
+func _total() -> int:
+	return participantes()
+
+## Distância até quem está vendo (a câmera; no servidor, a pessoa mais perto).
+func distancia_publico(p: Vector3) -> float:
+	return p.distance_to(rig.camera.global_position)
+
+func _comecar() -> void:
 	if stress:
 		MusicManager.transition_to_match()
 		_start_stress()
@@ -1205,12 +1220,12 @@ func _physics_process(delta: float) -> void:
 	for i in brains.size():
 		var a := brains[i].actor
 		_espera[i] += delta
-		if a.alive and a.vai_simular():
+		if a.alive and not a.humano_remoto() and a.vai_simular():
 			brains[i].update(_espera[i])
 			_espera[i] = 0.0
 			if a.state == Actor.State.GROUND:
 				grade.mover(a)
-	if player.alive and player.state == Actor.State.GROUND:
+	if player != null and player.alive and player.state == Actor.State.GROUND:
 		grade.mover(player)
 	prof_brains_us = Time.get_ticks_usec() - t0
 	zone.tick_damage(delta, actors)

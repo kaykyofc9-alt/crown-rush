@@ -208,6 +208,22 @@ func _poll(limite := 32) -> void:
 func pending() -> bool:
 	return not _pend.is_empty() or not _col_pend.is_empty() or not _col_fila.is_empty() or not _col_tarefas.is_empty()
 
+## Servidor (sem malhas): só a colisão detalhada, em volta de cada pessoa.
+func colisao_em_volta(pontos: PackedVector2Array, raio: float) -> void:
+	for t: Vector2i in _tiles:
+		var r := Rect2(Vector2(t) * TILE - Vector2.ONE * L.MAP_SIZE * 0.5, Vector2.ONE * TILE)
+		var d := INF
+		for p in pontos:
+			d = minf(d, p.distance_to(p.clamp(r.position, r.end)))
+		if d < raio and not _near.has(t):
+			_near[t] = null
+			_pedir_colisao(t)
+		elif d > raio + 90.0 and _near.has(t):
+			_near.erase(t)
+			if _col.has(t):
+				_col[t].queue_free()
+				_col.erase(t)
+
 func _pedir_colisao(t: Vector2i) -> void:
 	var caminho := dir + "colisao/s_%02d_%02d.res" % [t.x, t.y]
 	if _col.has(t) or not ResourceLoader.exists(caminho):

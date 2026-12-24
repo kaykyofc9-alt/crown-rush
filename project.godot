@@ -22,6 +22,7 @@ Sfx="*res://scripts/autoload/sfx.gd"
 Perfil="*res://scripts/autoload/perfil.gd"
 MusicManager="*res://scripts/autoload/music_manager.gd"
 Diagnostico="*res://scripts/autoload/diagnostico.gd"
+Rede="*res://scripts/autoload/rede.gd"
 BuildingGridManager="*res://scripts/autoload/building_grid_manager.gd"
 
 [debug]

@@ -312,7 +312,7 @@ func _decide() -> void:
 		if has_gun or arena.nearest_pickup(pos, 30.0, actor) == null:
 			_farm_alvo = _achar_coleta()
 			_farm_virtual = false
-			if _farm_alvo == Vector3.INF and pos.distance_to(arena.rig.camera.global_position) > LONGE_CAMERA:
+			if _farm_alvo == Vector3.INF and arena.distancia_publico(pos) > LONGE_CAMERA:
 				# ninguém vê: anda até perto e "quebra" algo (mesmo ritmo da picareta)
 				var a := _rng.randf() * TAU
 				_farm_alvo = pos + Vector3(cos(a), 0, sin(a)) * _rng.randf_range(4.0, 9.0)
