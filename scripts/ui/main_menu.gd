@@ -404,7 +404,7 @@ func _montar_direita() -> void:
 	col.anchor_bottom = 1.0
 	col.offset_left = -282
 	col.offset_right = -16
-	col.offset_top = -428
+	col.offset_top = -504
 	col.add_theme_constant_override("separation", 8)
 	_ui.add_child(col)
 	_lobby_ui.append(col)
@@ -412,6 +412,10 @@ func _montar_direita() -> void:
 	_cartoes_br.add_theme_constant_override("separation", 8)
 	col.add_child(_cartoes_br)
 	_montar_cartoes_br()
+	var on := _cartao_modo("ONLINE", "ENTRAR EM UM SERVIDOR", true, Color(0.1, 0.42, 0.36))
+	on.name = "Online"
+	on.pressed.connect(func() -> void: _ui.add_child(TelaOnline.new()))
+	col.add_child(on)
 	var c4 := _cartao_modo("4x4", "MODO COMPETITIVO • EM BREVE", false, Color(0.15, 0.3, 0.68))
 	c4.pressed.connect(func() -> void: mostrar_toast("O modo 4x4 competitivo ainda está em desenvolvimento."))
 	col.add_child(c4)
@@ -620,6 +624,10 @@ func _jogar() -> void:
 
 ## Botão voltar do Android: fecha a aba aberta; no lobby, sai do jogo.
 func voltar() -> void:
+	for c in _ui.get_children():
+		if c is TelaOnline:
+			c.fechar()
+			return
 	if _tela:
 		fechar_tela()
 	else:

@@ -7,6 +7,9 @@ var _seg := 0.0
 var _tempo := 60.0
 var _dano := 0.0
 var _ult := [0, 0]
+var _cair := -1.0
+var _fotos := ""
+var _foto_t := 0.0
 
 func _ready() -> void:
 	var destino := "127.0.0.1:7350"
@@ -15,12 +18,17 @@ func _ready() -> void:
 			destino = a.get_slice("=", 1)
 		elif a.begins_with("--tempo="):
 			_tempo = a.get_slice("=", 1).to_float()
+		elif a.begins_with("--cair="):
+			_cair = a.get_slice("=", 1).to_float()
+		elif a.begins_with("--fotos="):
+			_fotos = a.get_slice("=", 1)
 		elif a.begins_with("--nome="):
 			Perfil.nome = a.get_slice("=", 1)
 	if DisplayServer.get_name() == "headless":
 		Engine.max_fps = 60
 	Rede.falhou.connect(func(e: String) -> void: print("CLI falhou: ", e); get_tree().quit(3))
 	Rede.comecou.connect(func() -> void:
+		_seg = 0.0
 		m = load("res://scenes/partida_online.tscn").instantiate()
 		add_child(m)
 		print("CLI carregou itens_mapa=%d baus=%d" % [m._itens_do_mapa, m._baus.size()])
@@ -43,6 +51,24 @@ func _process(delta: float) -> void:
 		_seg = 0.0
 		m.correcoes = 0
 		m.erro_max = 0.0
+	if _cair > 0.0 and _t > _cair:
+		# derruba a conexão sem avisar e volta 4 s depois, como quem perdeu o Wi-Fi
+		_cair = -1.0
+		print("CLI caindo: pos=%s vida=%d abates=%d eu=%d" % [m.player.global_position.round(), m.player.health, m.player.kills, m.actors.find(m.player)])
+		var velho := m
+		m = null
+		Rede._peer.host.destroy()
+		Rede._peer = null
+		Rede.sair()
+		velho.queue_free()
+		await get_tree().create_timer(4.0).timeout
+		Rede.conectar(Rede.destino)
+		return
+	if _fotos != "":
+		_foto_t -= delta
+		if _foto_t <= 0.0:
+			_foto_t = 6.0
+			get_viewport().get_texture().get_image().save_jpg("%s/online_%02d.jpg" % [_fotos, _t], 0.85)
 	if _t > _tempo:
 		print("FIM_LIMPO")
 		Rede.sair()

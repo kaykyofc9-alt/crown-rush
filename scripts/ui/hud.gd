@@ -981,7 +981,23 @@ func _notification(what: int) -> void:
 	if _pause_panel == null and _end_panel == null:
 		_toggle_pause()
 
+## Online: a conexão caiu. Oferece voltar ao mesmo lugar (o servidor guarda por um tempo).
+func conexao_caiu(motivo: String) -> void:
+	if _end_panel != null:
+		return
+	if _pause_panel != null:
+		_pause_panel.queue_free()
+	var pb := _panel(motivo)
+	_pause_panel = pb[0]
+	_pause_panel.set_meta("queda", true)
+	_button(pb[1], "Voltar à partida", func() -> void: arena.reconectar())
+	_button(pb[1], "Ir para o lobby", _go_menu)
+	_pause_panel.position = get_viewport_rect().size * 0.5 - Vector2(200, 130)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
 func _toggle_pause() -> void:
+	if _pause_panel != null and _pause_panel.has_meta("queda"):
+		return
 	Sfx.play("ui")
 	if _pause_panel != null:
 		_pause_panel.queue_free()
@@ -994,10 +1010,10 @@ func _toggle_pause() -> void:
 	# não abre a pausa por cima da tela de resultado
 	if _end_panel != null or arena.finished:
 		return
-	var pb := _panel("Pausado")
+	var pb := _panel("Menu" if arena.cliente else "Pausado")
 	_pause_panel = pb[0]
 	_pause_panel.process_mode = Node.PROCESS_MODE_ALWAYS
-	get_tree().paused = true
+	get_tree().paused = not arena.cliente      # online a partida não para
 	_button(pb[1], "Continuar a partida", _toggle_pause)
 	_button(pb[1], "Voltar para o lobby", _go_menu)
 	_pause_panel.position = get_viewport_rect().size * 0.5 - Vector2(200, 130)
@@ -1161,6 +1177,7 @@ func _on_vencedor(_v: Actor) -> void:
 
 func _go_menu() -> void:
 	MusicManager.transition_to_lobby()
+	Rede.sair()
 	get_tree().paused = false
 	Sfx.play("ui")
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE

@@ -95,9 +95,6 @@ func _comecar() -> void:
 	_abrir_sala()
 	Rede.pronta.call_deferred(self)
 
-func _spawn_estruturas(seed_value: int) -> void:
-	super(seed_value)
-
 # ---------------------------------------------------------------- comandos
 func _physics_process(delta: float) -> void:
 	if not _estado_certo:
@@ -730,13 +727,20 @@ func _build_ui() -> void:
 		if a == player:
 			Rede.enviar(Protocolo.dic(Protocolo.Msg.MARCA, marcacoes.pacote(a))))
 
-## Só o servidor destrói e colhe; aqui fica o efeito do golpe.
-func _finish(victory: bool, place: int) -> void:
-	super(victory, place)
-
 func conexao_caiu(motivo: String) -> void:
 	set_physics_process(false)
-	message.emit(motivo)
+	_estado_certo = false
 	caiu.emit(motivo)
+	if not finished:
+		hud.conexao_caiu(motivo)
 
 signal caiu(motivo: String)
+
+## Volta ao mesmo lugar: conecta de novo e recomeça a cena com o estado atual do servidor.
+func reconectar() -> void:
+	var d := Rede.destino
+	Rede.comecou.connect(func() -> void: TelaCarregando.iniciar(get_tree(), "res://scenes/partida_online.tscn"), CONNECT_ONE_SHOT)
+	Rede.falhou.connect(func(m: String) -> void:
+		if is_inside_tree():
+			hud.conexao_caiu(m), CONNECT_ONE_SHOT)
+	Rede.conectar(d)

@@ -42,6 +42,7 @@ var efeitos_abate := true
 var medalhas_abate := true
 ## Tamanho da partida: 50 (clássico) ou 100 (intenso, experimental).
 const TAMANHOS := [50, 100]
+var servidor_online := ""      # último endereço usado em "Jogar online"
 var participantes := 50
 var intensidade_medalha := 1.0
 var narrador := true
@@ -126,7 +127,7 @@ func load_settings() -> void:
 
 const _EXTRAS := ["mira_assistida", "assist_toque", "assist_mouse", "curva_mira", "giroscopio", "sens_giro", "giro_quando", "vibracao", "exibir_dano", "efeitos_abate", "participantes", "medalhas_abate", "intensidade_medalha", "narrador", "vol_narrador", "vol_abate", "first_blood_global", "notificacoes",
 	"sens_ponto", "sens_2x", "sens_4x", "sens_sniper", "sens_livre", "sombras", "antialias",
-	"distancia", "dist_camera", "vegetacao", "versao_arvores", "grama", "grama_auto", "efeitos", "vol_musica", "musica_ligada", "vol_musica_lobby", "vol_musica_vitoria", "vol_efeitos", "vol_ui", "hud_layout", "mapa_rotativo", "feixe_marcacao", "tecla_mapa"]
+	"distancia", "dist_camera", "vegetacao", "versao_arvores", "grama", "grama_auto", "efeitos", "vol_musica", "musica_ligada", "vol_musica_lobby", "vol_musica_vitoria", "vol_efeitos", "vol_ui", "hud_layout", "mapa_rotativo", "feixe_marcacao", "tecla_mapa", "servidor_online"]
 
 ## Sensibilidade ao mirar conforme o zoom da arma.
 func sens_mira(zoom: float) -> float:
