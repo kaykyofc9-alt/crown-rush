@@ -245,6 +245,7 @@ func _process(delta: float) -> void:
 		_solte_tiro = true
 	elif _solte_tiro and not inp.fire:
 		_solte_tiro = false          # soltou o botão depois de fechar o mapa: volta a atirar
+		inp.fire_pressed = false     # clique rápido no X, apertado e solto no mesmo quadro
 	if _solte_tiro:
 		inp.fire = false
 		inp.fire_pressed = false

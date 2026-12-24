@@ -28,6 +28,9 @@ var _fonte: Font
 var _borda := PackedVector2Array()
 var _borda_de := Rect2()
 var _dt := 0.0
+var _janela: Control              # recorta as camadas na moldura
+var _camadas: Control
+var _ci: CanvasItem = self        # onde os desenhos vão agora (camadas ou por cima da moldura)
 
 func montar(m: MatchController) -> void:
 	arena = m
@@ -44,6 +47,15 @@ func montar(m: MatchController) -> void:
 		nomes.append({"nome": String(v.name).to_upper(), "xz": Vector2(p.x, p.z), "raio": float(v.radius), "local": local,
 			"peso": 0.0 if local else clampf(float(v.radius) / 260.0, 0.2, 1.0), "alfa": 0.0, "desvio": Vector2.ZERO, "larg": {}})
 	nomes.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.peso > b.peso)
+	_janela = Control.new()
+	_janela.clip_contents = true
+	_janela.show_behind_parent = true
+	_janela.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_camadas = Control.new()
+	_camadas.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_camadas.draw.connect(_desenhar_camadas)
+	_janela.add_child(_camadas)
+	add_child(_janela)
 	if DisplayServer.get_name() == "headless":
 		return   # servidor e testes sem tela: nada de texturas
 	_tex = m.island.minimap_texture()
@@ -60,10 +72,15 @@ func montar(m: MatchController) -> void:
 	_fundo.material = _mat
 	_fundo.draw.connect(_desenhar_fundo)
 	add_child(_fundo)
+	move_child(_fundo, 0)
 
 ## Pede novo desenho; dt = tempo desde o último (para os nomes deslizarem).
 func atualizar(dt: float) -> void:
 	_dt = minf(dt, 0.1)
+	_janela.position = carta.tela.position
+	_janela.size = carta.tela.size
+	_camadas.position = -carta.tela.position
+	_camadas.queue_redraw()
 	queue_redraw()
 	if _fundo:
 		_fundo.queue_redraw()
@@ -103,7 +120,8 @@ func _desenhar_fundo() -> void:
 	_mat.set_shader_parameter("grossura", 2.4 * k)
 	_fundo.draw_colored_polygon(pts, BRANCO, uv, _tex)
 
-func _draw() -> void:
+func _desenhar_camadas() -> void:
+	_ci = _camadas
 	if arena == null or arena.foco == null or carta.tela.size.x <= 0.0:
 		return
 	var eu := arena.foco
@@ -145,8 +163,8 @@ func _draw() -> void:
 		_destino(d[2], arena.marcacoes.cor(d[0]), d[1], d[3])
 	for e in equipe:
 		var c := arena.marcacoes.cor(e[0])
-		draw_circle(e[1], 6.5 * icone * k, SOMBRA)
-		draw_circle(e[1], 5.0 * icone * k, c)
+		_ci.draw_circle(e[1], 6.5 * icone * k, SOMBRA)
+		_ci.draw_circle(e[1], 5.0 * icone * k, c)
 		_texto(e[1] + Vector2(0, 3.6 * icone * k), str(arena.marcacoes.indice(e[0]) + 1), 9.0 * icone * k, BRANCO, 0.0)
 	if nave and t.grow(-14.0 * icone * k).has_point(p_nave):
 		_icone_nave(p_nave, dir)
@@ -197,17 +215,22 @@ func _arrumar_nomes(livres: Array[Rect2]) -> void:
 				p.y -= tam * 1.1          # nome do prédio em cima dele, sem tampar o telhado
 			# o nome nunca sai da região dele: o desvio vale até a borda (ou uma linha de texto)
 			var folga := maxf(minf(n.raio, 260.0) * carta.escala, tam * 1.9)
+			var novo := Vector2.ZERO
 			for d: Vector2 in DESVIOS:
 				if (d * cx).length() > folga:
 					continue
 				var r := Rect2(p + d * cx - cx * 0.5, cx)
 				if area.encloses(r) and not _bate(r, livres) and not _bate(r, usados):
 					alvo = 1.0
+					novo = d
 					n.desvio = n.desvio.lerp(d, clampf(_dt * 9.0, 0.0, 1.0)) if n.alfa > 0.05 else d
 					break
-			var real := Rect2(p + n.desvio * cx - cx * 0.5, cx)
-			# no meio do caminho entre dois lugares, nunca por cima de nada
-			if alvo > 0.0 and area.encloses(real) and not _bate(real, livres) and not _bate(real, usados):
+			if alvo > 0.0:
+				# deslizando de um lugar para o outro: se o caminho está ocupado, vai direto
+				var real := Rect2(p + n.desvio * cx - cx * 0.5, cx)
+				if not area.encloses(real) or _bate(real, livres) or _bate(real, usados):
+					n.desvio = novo
+					real = Rect2(p + novo * cx - cx * 0.5, cx)
 				n.rect = real
 				usados.append(real)
 			else:
@@ -225,15 +248,15 @@ func _bate(r: Rect2, lista: Array[Rect2]) -> bool:
 func _nome(n: Dictionary) -> void:
 	var r: Rect2 = n.rect
 	var base := Vector2(r.position.x + n.tam * 0.25, r.position.y + n.tam * 0.95)
-	draw_string_outline(_fonte, base + Vector2(0, k), n.nome, HORIZONTAL_ALIGNMENT_LEFT, -1, n.tam, int(maxf(n.tam * 0.36, 3.0)), Color(0.03, 0.05, 0.1, 0.8 * n.alfa))
-	draw_string(_fonte, base, n.nome, HORIZONTAL_ALIGNMENT_LEFT, -1, n.tam, Color(1, 1, 1, n.alfa) if not n.local else Color(1, 0.93, 0.7, n.alfa))
+	_ci.draw_string_outline(_fonte, base + Vector2(0, k), n.nome, HORIZONTAL_ALIGNMENT_LEFT, -1, n.tam, int(maxf(n.tam * 0.36, 3.0)), Color(0.03, 0.05, 0.1, 0.8 * n.alfa))
+	_ci.draw_string(_fonte, base, n.nome, HORIZONTAL_ALIGNMENT_LEFT, -1, n.tam, Color(1, 1, 1, n.alfa) if not n.local else Color(1, 0.93, 0.7, n.alfa))
 
 func _texto(p: Vector2, t: String, tam: float, cor: Color, contorno := 0.34) -> void:
 	var s := int(tam)
 	var o := p - Vector2(_fonte.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, s).x * 0.5, 0)
 	if contorno > 0.0:
-		draw_string_outline(_fonte, o, t, HORIZONTAL_ALIGNMENT_LEFT, -1, s, int(maxf(tam * contorno, 3.0)), SOMBRA)
-	draw_string(_fonte, o, t, HORIZONTAL_ALIGNMENT_LEFT, -1, s, cor)
+		_ci.draw_string_outline(_fonte, o, t, HORIZONTAL_ALIGNMENT_LEFT, -1, s, int(maxf(tam * contorno, 3.0)), SOMBRA)
+	_ci.draw_string(_fonte, o, t, HORIZONTAL_ALIGNMENT_LEFT, -1, s, cor)
 
 # ---------------------------------------------------------------- nave
 ## Rota: tracejada no que falta, apagada no que já passou. Recortada pela moldura e aberta
@@ -247,13 +270,19 @@ func _rota(p_nave: Vector2) -> void:
 	_tracejar(p_nave, b, Color(1, 1, 1, 0.92), furos)
 	for e in [[a, 0.45], [b, 1.0]]:
 		if carta.tela.grow(-6.0 * k).has_point(e[0]):
-			draw_circle(e[0], 4.5 * icone * k, SOMBRA)
-			draw_circle(e[0], 3.0 * icone * k, Color(1, 1, 1, e[1]))
+			_ci.draw_circle(e[0], 4.5 * icone * k, SOMBRA)
+			_ci.draw_circle(e[0], 3.0 * icone * k, Color(1, 1, 1, e[1]))
 
 func _tracejar(a: Vector2, b: Vector2, cor: Color, furos: Array[Rect2]) -> void:
 	var tracos: Array = Geometry2D.intersect_polyline_with_polygon(PackedVector2Array([a, b]), moldura())
+	var caixa := Rect2(a, Vector2.ZERO).expand(b)
+	var lado := (b - a).orthogonal()
 	for f in furos:
-		if f.size.x <= 0.0:
+		if f.size.x <= 0.0 or not caixa.intersects(f):
+			continue
+		# os quatro cantos do mesmo lado da linha: não cruza
+		var c := (f.get_center() - a).dot(lado)
+		if absf(c) > absf(lado.x) * f.size.x * 0.5 + absf(lado.y) * f.size.y * 0.5:
 			continue
 		var q := PackedVector2Array([f.position, Vector2(f.end.x, f.position.y), f.end, Vector2(f.position.x, f.end.y)])
 		var resto := []
@@ -262,8 +291,8 @@ func _tracejar(a: Vector2, b: Vector2, cor: Color, furos: Array[Rect2]) -> void:
 		tracos = resto
 	var w := 2.2 * k
 	for s in tracos:
-		draw_dashed_line(s[0], s[-1], Color(0, 0, 0, 0.4 * cor.a), w + 2.0 * k, 8.0 * k, true, true)
-		draw_dashed_line(s[0], s[-1], cor, w, 8.0 * k, true, true)
+		_ci.draw_dashed_line(s[0], s[-1], Color(0, 0, 0, 0.4 * cor.a), w + 2.0 * k, 8.0 * k, true, true)
+		_ci.draw_dashed_line(s[0], s[-1], cor, w, 8.0 * k, true, true)
 
 func _icone_nave(p: Vector2, dir: Vector2) -> void:
 	var r := 13.0 * icone * k
@@ -272,10 +301,10 @@ func _icone_nave(p: Vector2, dir: Vector2) -> void:
 	for q: Vector2 in [Vector2(1.2, 0), Vector2(0.55, 0.32), Vector2(0.2, 0.36), Vector2(-0.25, 1.05), Vector2(-0.6, 1.05), Vector2(-0.4, 0.36), Vector2(-0.8, 0.3),
 			Vector2(-1.1, 0.6), Vector2(-1.1, -0.6), Vector2(-0.8, -0.3), Vector2(-0.4, -0.36), Vector2(-0.6, -1.05), Vector2(-0.25, -1.05), Vector2(0.2, -0.36), Vector2(0.55, -0.32)]:
 		f.append(p + (dir * q.x + l * q.y) * r)
-	draw_circle(p, r * 1.35, Color(0.05, 0.08, 0.16, 0.55), true, -1.0, true)
-	draw_colored_polygon(f, Color("ffd34d"))
+	_ci.draw_circle(p, r * 1.35, Color(0.05, 0.08, 0.16, 0.55), true, -1.0, true)
+	_ci.draw_colored_polygon(f, Color("ffd34d"))
 	f.append(f[0])
-	draw_polyline(f, SOMBRA, 1.6 * k, true)
+	_ci.draw_polyline(f, SOMBRA, 1.6 * k, true)
 
 # ---------------------------------------------------------------- jogador e destino
 func _icone_jogador(p: Vector2) -> void:
@@ -283,21 +312,24 @@ func _icone_jogador(p: Vector2) -> void:
 	var f := Vector2(0, -1).rotated(carta.rot - arena.rig.yaw)
 	var l := f.orthogonal()
 	# cone do olhar
-	draw_colored_polygon(PackedVector2Array([p, p + (f + l * 0.55) * r * 2.6, p + (f - l * 0.55) * r * 2.6]), Color(1, 1, 1, 0.22))
+	_ci.draw_colored_polygon(PackedVector2Array([p, p + (f + l * 0.55) * r * 2.6, p + (f - l * 0.55) * r * 2.6]), Color(1, 1, 1, 0.22))
 	var s := PackedVector2Array([p + f * r * 1.25, p - f * r * 0.85 + l * r * 0.85, p - f * r * 0.35, p - f * r * 0.85 - l * r * 0.85])
-	draw_colored_polygon(s, Color("ffd34d"))
+	_ci.draw_colored_polygon(s, Color("ffd34d"))
 	s.append(s[0])
-	draw_polyline(s, SOMBRA, 1.8 * k, true)
+	_ci.draw_polyline(s, SOMBRA, 1.8 * k, true)
 
 func _destino(p: Vector2, cor: Color, m: Dictionary, fora: bool) -> void:
 	var e: float = 1.0 + 0.9 * pow(1.0 - minf(m.t / 0.3, 1.0), 2.0)      # entra encolhendo
-	desenhar_marca(self, p, 9.0 * icone * k * e, cor)
+	desenhar_marca(_ci, p, 9.0 * icone * k * e, cor)
 	if fora:   # além da janela: seta na borda, para o lado certo
 		var d := (carta.world_to_minimap(m.pos) - p).normalized()
 		var q := p + d * 12.0 * icone * k
-		draw_colored_polygon(PackedVector2Array([q + d * 5 * k, q + d.orthogonal() * 4 * k, q - d.orthogonal() * 4 * k]), cor)
+		_ci.draw_colored_polygon(PackedVector2Array([q + d * 5 * k, q + d.orthogonal() * 4 * k, q - d.orthogonal() * 4 * k]), cor)
 	var acima := p.y + 24.0 * icone * k > carta.tela.end.y
-	_texto(p + Vector2(0, (-14.0 if acima else 21.0) * icone * k), "%d m" % roundi(m.dist), 11.0 * icone * k, BRANCO)
+	var txt := "%d m" % roundi(m.dist)
+	var meio := _fonte.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, int(11.0 * icone * k)).x * 0.5 + 4.0 * k
+	var x := clampf(p.x, carta.tela.position.x + meio, carta.tela.end.x - meio)
+	_texto(Vector2(x, p.y + (-14.0 if acima else 21.0) * icone * k), txt, 11.0 * icone * k, BRANCO)
 
 ## Símbolo do destino: losango com coroa de três pontas (também usado no mundo pelo HUD).
 static func desenhar_marca(ci: CanvasItem, p: Vector2, r: float, cor: Color) -> void:

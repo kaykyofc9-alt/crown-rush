@@ -84,10 +84,11 @@ func pacote(dono: Actor) -> Dictionary:
 
 ## Servidor: `remetente` é quem a conexão diz que é; o pacote não pode falar por outro.
 func receber(remetente: Actor, d: Dictionary) -> bool:
-	if remetente == null or not d.get("id") is int or d.id != arena.actors.find(remetente) or d.get("equipe") != remetente.team:
+	var eu := arena.actors.find(remetente)
+	if eu < 0 or not d.get("id") is int or d.id != eu or not d.get("equipe") is int or d.equipe != remetente.team or not d.get("tem") is bool:
 		return false
-	if d.get("tem") == true:
-		return d.get("xz") is Vector2 and set_waypoint(remetente, d.xz)
+	if d.tem:
+		return remetente.alive and d.get("xz") is Vector2 and set_waypoint(remetente, d.xz)
 	remove_waypoint(remetente)
 	return true
 

@@ -202,6 +202,21 @@ func _gestos() -> void:
 	_ok(m.touch.move_vector().y > 0.5, "quem já estava andando continua andando")
 	_toque(3, j, false)
 	_ok(m.touch.move_vector() == Vector2.ZERO, "soltar o joystick com o mapa aberto para de andar")
+	# marca longe, presa na borda com zoom: o toque nela tira (não cria outra)
+	g.fechar()
+	g.abrir()
+	m.marcacoes._ultima.clear()
+	m.marcacoes.set_waypoint(m.player, Vector2(-900, -900))
+	g.dar_zoom(6.0, g.carta.world_to_minimap(Vector3(600, 0, 600)))
+	var pb := g._prender(g.carta.world_to_minimap(m.marcacoes.marcas[m.player].pos), 13.0 * g.icone * g.k)
+	_toque(0, pb, true)
+	_toque(0, pb, false)
+	_ok(not m.marcacoes.marcas.has(m.player), "tocar na marca presa à borda tira a marca")
+	get_tree().paused = true
+	_ok(not g.visible and not g.aberto, "pausar o jogo esconde o mapa na hora")
+	get_tree().paused = false
+	var meu := m.actors.find(m.player)
+	_ok(not m.marcacoes.receber(m.player, {"id": meu, "equipe": m.player.team}) and not m.marcacoes.receber(null, {"id": -1, "equipe": 0, "tem": false}), "pacote incompleto ou sem dono é recusado")
 	g.fechar()
 	await _q(10)
 

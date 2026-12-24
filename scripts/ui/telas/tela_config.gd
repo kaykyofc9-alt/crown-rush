@@ -159,7 +159,7 @@ func _controles() -> void:
 	_nota("Menor = câmera mais perto do personagem. Vale na hora.")
 	_nota("As sensibilidades de mira multiplicam a sensibilidade geral quando você mira com o zoom correspondente.")
 
-const TECLAS_USADAS := [KEY_W, KEY_A, KEY_S, KEY_D, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_ESCAPE, KEY_TAB, KEY_I]
+const TECLAS_USADAS := [KEY_5, KEY_6, KEY_7, KEY_8, KEY_9, KEY_G, KEY_V, KEY_B, KEY_W, KEY_A, KEY_S, KEY_D, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_ESCAPE, KEY_TAB, KEY_I]
 ## Escolher a tecla do mapa: clicar no botão e apertar a tecla nova.
 func _tecla_mapa() -> void:
 	var h := _linha("Tecla para abrir o mapa (PC)")

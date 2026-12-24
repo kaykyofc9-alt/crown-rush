@@ -40,6 +40,9 @@ func mostra_nome(n: Dictionary) -> bool:
 func _process(delta: float) -> void:
 	if arena == null or arena.foco == null or not is_visible_in_tree():
 		return
+	if arena.mapa != null and arena.mapa.aberto:
+		_pos = Vector2.INF      # coberto pelo mapa grande: não redesenha; volta atualizado
+		return
 	var s := get_viewport_rect().size
 	if s != _tela:
 		_tela = s
@@ -71,7 +74,7 @@ func _process(delta: float) -> void:
 		desenhos += 1
 
 func _draw() -> void:
-	super()
+	_ci = self
 	if arena == null or carta.tela.size.x <= 0.0:
 		return
 	var b := moldura().duplicate()
@@ -113,6 +116,11 @@ func _input(e: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 	elif dedo == _dedo:
 		_dedo = -99
-		if _ini.distance_to(e.position) < 24.0 * k:
+		if not e.is_canceled() and _ini.distance_to(e.position) < 24.0 * k:
 			arena.mapa.abrir()
 		get_viewport().set_input_as_handled()
+
+## Pausou, saiu do aplicativo ou sumiu da tela com o dedo em cima: esquece o toque.
+func _notification(que: int) -> void:
+	if que in [NOTIFICATION_PAUSED, NOTIFICATION_VISIBILITY_CHANGED, NOTIFICATION_APPLICATION_FOCUS_OUT]:
+		_dedo = -99

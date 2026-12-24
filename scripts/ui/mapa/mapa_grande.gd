@@ -72,6 +72,14 @@ func fechar() -> void:
 	if not Settings.is_touch() and not get_tree().paused and not arena.finished:
 		Input.mouse_mode = _mouse_antes
 
+## O jogo pausou (menu ou aplicativo em segundo plano): some na hora, sem animação.
+func _notification(que: int) -> void:
+	if que == NOTIFICATION_PAUSED and visible:
+		fechar()
+		_t = 0.0
+		visible = false
+		set_process(false)
+
 func _process(delta: float) -> void:
 	if aberto and not pode_abrir():
 		fechar()
@@ -248,7 +256,7 @@ func _soltou(i: int, p: Vector2) -> void:
 		_tirar()
 	elif Time.get_ticks_msec() - _ini_ms <= TOQUE_MS:
 		var m: Dictionary = arena.marcacoes.marcas.get(arena.player, {})
-		if not m.is_empty() and carta.world_to_minimap(m.pos).distance_to(p) < 20.0 * k:
+		if not m.is_empty() and _prender(carta.world_to_minimap(m.pos), 13.0 * icone * k).distance_to(p) < 20.0 * k:
 			_tirar()
 		elif arena.player.alive and arena.marcacoes.set_waypoint(arena.player, carta.mundo(p)):
 			Sfx.play("ui", -2.0)
@@ -261,7 +269,7 @@ func _tirar() -> void:
 
 # ---------------------------------------------------------------- desenho
 func _draw() -> void:
-	super()
+	_ci = self
 	if arena == null or carta.tela.size.x <= 0.0:
 		return
 	var b := moldura().duplicate()
