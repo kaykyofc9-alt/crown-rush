@@ -87,6 +87,7 @@ static func participantes() -> int:
 func _ready() -> void:
 	process_physics_priority = -10   # bots decidem antes dos Actors se moverem
 	Diagnostico.mudar_fase("carregando partida")
+	MusicManager.prepare_match()
 	stress = "--stress" in OS.get_cmdline_user_args()
 	autopilot = "--autopilot" in OS.get_cmdline_user_args()
 	_rng.randomize()
@@ -149,6 +150,7 @@ func _ready() -> void:
 	_spawn_actors(seed_value)
 	_build_ui()
 	if stress:
+		MusicManager.transition_to_match()
 		_start_stress()
 	elif rules.waiting_time > 0.0 and not "--sem-espera" in OS.get_cmdline_user_args():
 		_abrir_sala()
@@ -737,6 +739,7 @@ func _build_ui() -> void:
 	player.damaged.connect(func(amt: float, h: bool, att: Actor) -> void: hud.flash_damage(att, amt, h))
 
 func _start_ship() -> void:
+	MusicManager.transition_to_match()
 	var a := _rng.randf() * TAU
 	var dir := Vector3(cos(a), 0, sin(a))
 	var half := rules.map_size * 0.5
@@ -1156,6 +1159,8 @@ func _ver_vencedor() -> void:
 func _finish(victory: bool, place: int) -> void:
 	finished = true
 	if victory:
+		# só aqui, na partida ganha (nunca em rodada); a identificação evita tocar duas vezes
+		MusicManager.play_victory_music("local_%d" % get_instance_id())
 		player.visual.set_crown(true)
 	await get_tree().create_timer(1.2 if victory else 1.0).timeout
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE

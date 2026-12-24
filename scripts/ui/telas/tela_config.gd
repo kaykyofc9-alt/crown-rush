@@ -180,7 +180,10 @@ func _graficos() -> void:
 
 func _som() -> void:
 	_deslizante("Volume geral", "master_volume", 0.0, 1.0, 0.05)
-	_deslizante("Música", "vol_musica", 0.0, 1.0, 0.05)
+	_chave("Música", "musica_ligada")
+	_deslizante("Volume das músicas", "vol_musica", 0.0, 1.0, 0.05)
+	_deslizante("Música do lobby", "vol_musica_lobby", 0.0, 1.0, 0.05)
+	_deslizante("Música de vitória", "vol_musica_vitoria", 0.0, 1.0, 0.05)
 	_deslizante("Efeitos", "vol_efeitos", 0.0, 1.0, 0.05)
 	_deslizante("Interface", "vol_ui", 0.0, 1.0, 0.05)
 	_chave("Narrador de abates", "narrador")

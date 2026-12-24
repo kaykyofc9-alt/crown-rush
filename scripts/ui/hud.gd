@@ -1098,7 +1098,8 @@ func _abrir_resultado(titulo: String, vitoria: bool) -> void:
 	if not vitoria:
 		_btn_assistir = _botao_resultado(botoes, "ASSISTIR", "primario", _assistir)
 	_btn_lobby = _botao_resultado(botoes, "", "escuro", _go_menu)
-	_lobby_t = VOLTA_LOBBY_S
+	# na vitória a volta automática espera a música acabar; o botão funciona o tempo todo
+	_lobby_t = maxf(VOLTA_LOBBY_S, MusicManager.victory_remaining() + 3.0 if vitoria else 0.0)
 	_contar_lobby(0.0)
 	_atualizar_sub()
 
@@ -1126,7 +1127,7 @@ func _contar_lobby(delta: float) -> void:
 	if _lobby_t < 0.0 or _btn_lobby == null:
 		return
 	_lobby_t -= delta
-	_btn_lobby.text = "VOLTAR PARA O LOBBY (%d)" % maxi(ceili(_lobby_t), 0)
+	_btn_lobby.text = "VOLTAR PARA O LOBBY" + (" (%d)" % maxi(ceili(_lobby_t), 0) if _lobby_t <= VOLTA_LOBBY_S else "")
 	if _lobby_t <= 0.0:
 		_lobby_t = -1.0
 		_go_menu()
@@ -1178,6 +1179,7 @@ func _on_vencedor(_v: Actor) -> void:
 	_abrir_resultado("FIM DA PARTIDA", false)
 
 func _go_menu() -> void:
+	MusicManager.transition_to_lobby()
 	get_tree().paused = false
 	Sfx.play("ui")
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE

@@ -42,6 +42,7 @@ func _ready() -> void:
 	Perfil.mudou.connect(atualizar_topo)
 	atualizar_topo()
 	Diagnostico.mudar_fase("menu")
+	MusicManager.transition_to_lobby()
 	if Diagnostico.crash_texto != "":
 		_mostrar_crash.call_deferred(Diagnostico.crash_texto)
 		Diagnostico.crash_texto = ""

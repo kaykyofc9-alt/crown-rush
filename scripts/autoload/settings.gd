@@ -65,7 +65,10 @@ var grama := -1               # -1 = segue a qualidade; 0..3 (Baixo..Ultra)
 var grama_auto := true        # reduz a grama sozinho se o FPS cair (e recupera depois)
 var efeitos := true           # partículas e brilhos extras
 # som
-var vol_musica := 0.7
+var vol_musica := 0.7          # todas as músicas
+var musica_ligada := true
+var vol_musica_lobby := 0.4
+var vol_musica_vitoria := 0.75
 var vol_efeitos := 1.0
 var vol_ui := 0.8
 # HUD de toque: nome do botão -> {"pos": Vector2, "esc": float, "alfa": float}
@@ -118,7 +121,7 @@ func load_settings() -> void:
 
 const _EXTRAS := ["mira_assistida", "assist_toque", "assist_mouse", "curva_mira", "giroscopio", "sens_giro", "giro_quando", "vibracao", "exibir_dano", "efeitos_abate", "participantes", "medalhas_abate", "intensidade_medalha", "narrador", "vol_narrador", "vol_abate", "first_blood_global", "notificacoes",
 	"sens_ponto", "sens_2x", "sens_4x", "sens_sniper", "sens_livre", "sombras", "antialias",
-	"distancia", "dist_camera", "vegetacao", "versao_arvores", "grama", "grama_auto", "efeitos", "vol_musica", "vol_efeitos", "vol_ui", "hud_layout"]
+	"distancia", "dist_camera", "vegetacao", "versao_arvores", "grama", "grama_auto", "efeitos", "vol_musica", "musica_ligada", "vol_musica_lobby", "vol_musica_vitoria", "vol_efeitos", "vol_ui", "hud_layout"]
 
 ## Sensibilidade ao mirar conforme o zoom da arma.
 func sens_mira(zoom: float) -> float:
@@ -163,11 +166,15 @@ func apply() -> void:
 	vp.msaa_3d = Viewport.MSAA_2X if (quality >= 3 or antialias) else Viewport.MSAA_DISABLED
 	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if antialias and quality < 3 else Viewport.SCREEN_SPACE_AA_DISABLED
 	_garantir_barramentos()
-	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(master_volume, 0.001)))
+	AudioServer.set_bus_volume_db(0, _db(master_volume))
 	for b in [["Musica", vol_musica], ["Efeitos", vol_efeitos], ["Interface", vol_ui], ["KillAnnouncer", vol_narrador]]:
 		var i := AudioServer.get_bus_index(b[0])
-		AudioServer.set_bus_volume_db(i, linear_to_db(maxf(float(b[1]), 0.001)))
+		AudioServer.set_bus_volume_db(i, _db(float(b[1])))
 	changed.emit()
+
+## Volume 0 é silêncio de verdade.
+static func _db(v: float) -> float:
+	return linear_to_db(v) if v > 0.001 else -200.0
 
 ## Barramentos de áudio separados (música, efeitos, interface), criados em código.
 func _garantir_barramentos() -> void:
