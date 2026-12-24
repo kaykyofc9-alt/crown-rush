@@ -44,7 +44,7 @@ func _ready() -> void:
 	peer.peer_disconnected.connect(func(id: int) -> void:
 		_con.erase(id)
 		partida.saiu(id))
-	partida = PartidaServidor.new()
+	partida = Partida4x4.new() if cfg.modo == "4x4" else PartidaServidor.new()
 	partida.cfg = cfg
 	partida.rede = self
 	add_child(partida)
@@ -117,6 +117,13 @@ func _process(delta: float) -> void:
 			derrubar(id, "não se apresentou")
 	if cfg.estado != "":
 		_gravar_estado()
+		# o painel pede para fechar: quem está jogando é desligado na hora, sem esperar o tempo acabar
+		if FileAccess.file_exists(cfg.estado + ".parar"):
+			DirAccess.remove_absolute(cfg.estado + ".parar")
+			print("SERVIDOR desligado pelo painel")
+			peer.close()
+			get_tree().quit(3)
+			return
 	if "--relatar" in OS.get_cmdline_user_args():
 		var n := numeros()
 		print("SRV pessoas=%d vivos=%d passo_ms=%.2f pior_ms=%.1f passos_s=%d envia_kBs=%.1f recebe_kBs=%.1f ram_mb=%d descartados=%d partes=%.1f/%.1f/%.1f" % [n.pessoas, n.vivos, n.passo_ms, n.pior_ms, n.passos_s, n.envia / 1024.0, n.recebe / 1024.0, n.ram_mb, n.descartados, partida.partes[0], partida.partes[1], partida.partes[2]])

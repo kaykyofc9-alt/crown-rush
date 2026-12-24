@@ -419,6 +419,8 @@ func info_destrutivel(hit: Dictionary) -> Dictionary:
 
 ## Torres de vigia de madeira em pontos planos e livres do mapa (esperam 1 quadro de física
 ## para os raios enxergarem as casas e não montar torre dentro de nenhuma).
+var equipes := false             # há times: aliados não se ferem e o espectador fica no time
+var congelado := false           # começo de rodada: ninguém anda nem atira
 var torres: Array = []           # [posição, giro] das torres de vigia montadas
 func _spawn_estruturas(seed_value: int) -> void:
 	await get_tree().physics_frame

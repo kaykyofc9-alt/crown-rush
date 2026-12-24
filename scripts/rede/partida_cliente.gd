@@ -56,6 +56,7 @@ func _spawn_actors(seed_value: int) -> void:
 	for i in LEMBRAR:
 		_lembra_pos.append(Vector3.INF)
 	_lembra_est.resize(LEMBRAR)
+	equipes = Rede.inicio.modo == "4x4"
 	var lista: Array = Rede.inicio.atores
 	var eu := int(Rede.inicio.eu)
 	for i in lista.size():
@@ -102,7 +103,7 @@ func _physics_process(delta: float) -> void:
 	if not _estado_certo:
 		return
 	_relogio += 1.0
-	if autopilot and player.alive and not aquecendo:
+	if autopilot and player.alive and not aquecendo and not congelado:
 		for b in brains:
 			b.update(delta)
 	elif autopilot and aquecendo:
@@ -119,6 +120,8 @@ func _physics_process(delta: float) -> void:
 	_lembra_pos[k] = player.global_position
 	_lembra_est[k] = player.state
 	seq += 1
+	if congelado:
+		player.travar_comandos()
 	Protocolo.arredondar(player)
 	if player.input.switch_to != -2 or player.input.cycle_weapon:
 		_troca_em = Time.get_ticks_msec()
@@ -156,6 +159,8 @@ func _process(delta: float) -> void:
 	for a: Actor in _fantoches:
 		if a.fantoche:
 			_mover_fantoche(a, _fantoches[a], t, delta)
+	for a: Actor in _etiquetas:
+		_etiquetas[a].visible = a.alive
 	for d in marcacoes.marcas.keys():
 		if d == player and not player.alive:
 			marcacoes.remove_waypoint(player)
@@ -345,8 +350,16 @@ func _mensagem(m: int, d: Dictionary) -> void:
 		Protocolo.Msg.CENARIO:
 			if _estado_certo:
 				_cenario(d.m, true)
+		Protocolo.Msg.RODADA:
+			if _estado_certo:
+				_rodada(d)
 		Protocolo.Msg.FIM:
-			pass
+			if equipes and not finished:
+				var venci: bool = d.time == player.team
+				player.place = 1 if venci else 2
+				if venci and not player.alive:
+					_reviver_eu(player.global_position)
+				_finish(venci, player.place)
 
 func _estado(d: Dictionary) -> void:
 	if int(d.do_mapa) != _itens_do_mapa:
@@ -458,7 +471,7 @@ func _participante(i: int, f: Array) -> void:
 		a.state = Actor.State.DEAD
 		a.visible = false
 		a.collision_layer = 0
-		if a == player and not finished:
+		if a == player and not finished and not equipes:
 			_finish(false, alive_count + 1)      # voltou depois de eliminado
 
 func _foto(b: PackedByteArray) -> void:
@@ -733,6 +746,91 @@ func _morte(d: Dictionary) -> void:
 	if k:
 		k.kills = int(d.n)
 	v.died.emit(v, k, d.f, d.c)
+
+# ---------------------------------------------------------------- 4x4
+var _placar: PlacarRodadas
+var _etiquetas := {}             # aliado -> nome em cima
+func _rodada(d: Dictionary) -> void:
+	if _placar == null:
+		_placar = PlacarRodadas.new()
+		hud.add_child(_placar)
+		abates.medalha.abaixo = 60.0
+		rig.follow_actor(player)
+		touch.in_ship = false
+		for a in actors:
+			if a != player and a.team == player.team:
+				# aliado: nome azul em cima, visível através das paredes
+				var l := Label3D.new()
+				l.text = a.display_name + "\n▼"
+				l.font = Tema.fonte()
+				l.font_size = 26
+				l.outline_size = 8
+				l.modulate = Color(0.45, 0.78, 1.0)
+				l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+				l.fixed_size = true
+				l.pixel_size = 0.0011
+				l.no_depth_test = true
+				l.position.y = 2.25
+				a.add_child(l)
+				_etiquetas[a] = l
+	var meu := player.team
+	_placar.mostrar(d.p[meu], d.p[1 - meu], "RODADA %d" % d.r, d.t)
+	congelado = d.f == Partida4x4.Fase.PREPARO
+	match int(d.f):
+		Partida4x4.Fase.PREPARO:
+			alive_count = actors.size()
+			for i in actors.size():
+				var a := actors[i]
+				if a == player:
+					_reviver_eu(d.pos[i])
+				else:
+					a.fantoche = true
+					a.renascer(d.pos[i], melee)
+					a.set_physics_process(false)
+					_fantoches[a].estados.clear()
+					_fantoches[a].mao = -1
+			_placar.avisar("PREPARE-SE!  Primeiro a %d vence" % d.meta, d.t)
+			Sfx.play("contagem" if Sfx.has_method("tem") and Sfx.tem("contagem") else "ui")
+		Partida4x4.Fase.LUTA:
+			_placar.avisar("LUTE!", 1.2)
+			Sfx.play("vai", -2.0)
+		Partida4x4.Fase.FIM:
+			_placar.avisar("EMPATE" if d.v < 0 else ("RODADA VENCIDA!" if d.v == meu else "RODADA PERDIDA"), 3.5)
+
+## Sem coroa de rei no 4x4 (o placar já diz quem está ganhando).
+func _update_crown() -> void:
+	if not equipes:
+		super()
+
+func _reviver_eu(pos: Vector3) -> void:
+	player.renascer(pos, melee)
+	for i in LEMBRAR:
+		_lembra_pos[i] = Vector3.INF
+	if espectador:
+		espectador.queue_free()
+		espectador = null
+		rig.espectador = false
+		hud.voltar_a_jogar()
+		controller.process_mode = Node.PROCESS_MODE_INHERIT
+		touch.visible = true
+		if not OS.has_feature("mobile"):
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	foco = player
+	rig.follow_actor(player)
+
+func _on_actor_died(victim: Actor, killer: Actor, source: String, headshot: bool) -> void:
+	if not equipes:
+		super(victim, killer, source, headshot)
+		return
+	grade.tirar(victim)
+	kill_feed.emit(("%s eliminou %s (%s)" % [killer.display_name, victim.display_name, source]) if killer else "%s foi eliminado (%s)" % [victim.display_name, source], headshot)
+	abates.registrar(victim, killer, source, headshot, match_time)
+	if espectador:
+		espectador.ao_cair(victim, killer)
+	if victim == player:
+		await get_tree().create_timer(1.6).timeout
+		if is_inside_tree() and not player.alive and not finished and espectador == null:
+			hud.assistir_rodada()
 
 func _nave(d: Dictionary) -> void:
 	if d.espera >= 0.0:

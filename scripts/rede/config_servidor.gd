@@ -16,6 +16,9 @@ var raio_perto := 160.0          # m: todas as fotos
 var raio_medio := 420.0          # m: 1 em cada 4; além disso, 1 por segundo
 var compensacao_ms := 250        # quanto o tiro pode "voltar no tempo", no máximo
 var tempo_reconexao := 90.0      # segundos com o lugar guardado depois de cair
+var rodadas_para_vencer := 4      # 4x4
+var preparo := 5.0               # 4x4: s parados no começo da rodada
+var duracao_rodada := 110.0      # 4x4: s até a tempestade fechar de vez
 var semente := 0                 # 0 = sorteada
 var estado := ""                 # arquivo onde o servidor escreve os números para o painel
 
@@ -38,6 +41,8 @@ static func carregar() -> ConfigServidor:
 		if args.has(p.name):
 			v = args[p.name]
 		c.set(p.name, type_convert(str_to_var(v) if v is String and p.type == TYPE_BOOL else v, p.type))
+	if c.modo == "4x4":
+		c.participantes = 8
 	c.participantes = clampi(c.participantes, 2, 100)
 	c.max_pessoas = clampi(c.max_pessoas, 1, c.participantes)
 	c.fotos_por_segundo = clampi(c.fotos_por_segundo, 5, 60)

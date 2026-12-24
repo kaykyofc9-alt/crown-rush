@@ -114,6 +114,9 @@ func _draw() -> void:
 		var r := raio * (0.32 + 0.62 * l.y * (1.0 - pow(1.0 - u, 3.0)))
 		draw_line(c + d * r, c + d * (r + l.z * 4.0 * _k * (1.0 - u)), Color(_cor, (1.0 - u) * 0.9), l.z * 0.7 * _k)
 
+## Quanto descer (o placar do 4x4 ocupa o alto da tela).
+var abaixo := 0.0
+
 func _ajuste() -> Dictionary:
 	var a := {"pos": TouchControls.MEDALHA_POS, "esc": 1.0, "alfa": 1.0}
 	a.merge(Settings.hud_layout.get("medalha", {}), true)
@@ -131,6 +134,7 @@ func _posicionar() -> void:
 	if OS.has_feature("mobile") and jan.y > 0:
 		topo = maxf(seg.position.y, 0) * tela.y / jan.y
 	var c := Vector2(tela.x * 0.5, topo) + (a.pos as Vector2) * ku
+	c.y += abaixo
 	var l := _cfg.lado * _k
 	_medalha.size = Vector2(l, l)
 	_medalha.pivot_offset = _medalha.size * 0.5

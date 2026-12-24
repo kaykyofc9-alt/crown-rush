@@ -11,7 +11,7 @@ signal kill_streak_updated(atacante: Actor, total: int)
 signal achievement_triggered(atacante: Actor, id: String)
 
 const CFG: KillAnnouncerConfig = preload("res://scripts/kill_announcer/kill_announcer_config.tres")
-const CENA := preload("res://scripts/kill_announcer/kill_medal.tscn")
+const CENA := "res://scripts/kill_announcer/kill_medal.tscn"   # (preload fecharia um círculo com o HUD)
 var audio: KillAudioManager
 var medalha: KillMedalController
 var _jogador: Actor
@@ -26,7 +26,7 @@ func setup(jogador: Actor) -> void:
 	audio = KillAudioManager.new()
 	add_child(audio)
 	audio.setup(CFG)
-	medalha = CENA.instantiate()
+	medalha = (load(CENA) as PackedScene).instantiate()
 	add_child(medalha)
 	medalha.setup(CFG)
 	medalha.aquecer()

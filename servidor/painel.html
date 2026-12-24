@@ -1,0 +1,51 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Crown Rush — servidor</title>
+<style>
+:root{--f:#14121f;--c:#211d33;--l:#3a3457;--t:#f1eefb;--s:#aaa3c6;--o:#ffce3a;--v:#5fd68a;--r:#ff7b7b}
+*{box-sizing:border-box}body{margin:0;background:var(--f);color:var(--t);font:15px/1.45 "Segoe UI",system-ui,sans-serif;padding:20px;max-width:1100px;margin:auto}
+h1{font-size:22px;margin:0}h2{font-size:19px;margin:0}header{display:flex;gap:28px;align-items:baseline;flex-wrap:wrap;margin-bottom:18px}
+.m b{font-variant-numeric:tabular-nums}.m,small{color:var(--s)}.m b{color:var(--t)}
+section{background:var(--c);border:1px solid var(--l);border-radius:12px;padding:18px;margin-bottom:18px}
+.topo{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.topo h2{margin-right:4px}.fim{margin-left:auto;display:flex;gap:8px}
+.luz{width:11px;height:11px;border-radius:50%;background:#666}.on{background:var(--v)}.mal{background:var(--r)}
+button{background:#332d4f;color:var(--t);border:1px solid var(--l);border-radius:8px;padding:8px 14px;font:inherit;cursor:pointer}
+button:hover{background:#40396300;border-color:var(--o)}button.p{background:var(--o);color:#201a00;font-weight:600}button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:2px solid var(--o);outline-offset:2px}
+.num{display:grid;grid-template-columns:repeat(auto-fill,minmax(135px,1fr));gap:12px;margin:16px 0}.num b{display:block;font-size:20px;font-variant-numeric:tabular-nums}
+.aviso{color:var(--r);margin:10px 0 0}.larga{overflow-x:auto}table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:5px 12px 5px 0;border-top:1px solid var(--l);font-variant-numeric:tabular-nums}
+th{color:var(--s);font-weight:400}form{display:flex;gap:12px;flex-wrap:wrap;align-items:end;margin-top:14px}label{color:var(--s);font-size:13px}
+input{display:block;width:112px;background:var(--f);color:var(--t);border:1px solid var(--l);border-radius:7px;padding:7px;font:inherit}
+pre{background:#0d0b15;padding:12px;border-radius:8px;max-height:320px;overflow:auto;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+</style>
+<header><h1>Crown Rush — servidor</h1><span class="m" id="pc"></span></header><main id="salas"></main>
+<template id="t"><section><div class="topo"><i class="luz"></i><h2></h2><small class="sit"></small><div class="fim">
+<button class="p" data-a="ligar">Ligar</button><button data-a="reiniciar">Reiniciar</button><button data-a="desligar">Desligar</button></div></div>
+<p class="aviso" role="status"></p><div class="num"></div><div class="larga"><table></table></div>
+<form><label>Porta UDP<input name="porta" type="number"></label><label>Participantes (com bots)<input name="participantes" type="number"></label>
+<label>Máximo de pessoas<input name="max_pessoas" type="number"></label><label>Espera na sala (s)<input name="espera" type="number"></label>
+<button>Salvar</button><small>vale a partir da próxima partida</small></form>
+<p><button class="reg">Ver registro</button></p><pre hidden></pre></section></template>
+<script>
+const CHAVE="@CHAVE@",$=(e,s)=>e.querySelector(s),mb=b=>Math.round(b/1048576),nomes={br:"Battle Royale","4x4":"4x4"},el={};
+const pedir=(u,o={})=>fetch(u,{...o,headers:{"X-Chave":CHAVE,"Content-Type":"application/json"}});
+async function agir(sala,acao,valores){const r=await(await pedir("/acao",{method:"POST",body:JSON.stringify({sala,acao,valores})})).json();el[sala].erro=r.erro||"";ver()}
+function criar(s){const e=$(document,"#t").content.firstElementChild.cloneNode(true);$(document,"#salas").append(e);el[s.nome]=e;e.erro="";$(e,"h2").textContent=nomes[s.nome]||s.nome;
+ e.querySelectorAll("[data-a]").forEach(b=>b.onclick=async()=>{if(b.dataset.a!="ligar"&&e.gente&&!confirm("Há "+e.gente+" pessoa(s) jogando. Continuar?"))return;b.disabled=true;await agir(s.nome,b.dataset.a)});
+ const f=$(e,"form");for(const k in s.aj)f[k].value=s.aj[k];if(s.nome=="4x4")for(const k of["participantes","max_pessoas"])f[k].parentNode.hidden=true;
+ f.onsubmit=v=>{v.preventDefault();const d=Object.fromEntries(new FormData(f));if(s.nome=="4x4"){delete d.participantes;delete d.max_pessoas}agir(s.nome,"ajustar",d)};
+ $(e,".reg").onclick=async()=>{const p=$(e,"pre");p.hidden=!p.hidden;if(!p.hidden){p.textContent=await(await pedir("/registro/"+s.nome)).text();p.scrollTop=p.scrollHeight}}}
+function linha(tag,l){const r=document.createElement("tr");for(const x of l){const c=document.createElement(tag);c.textContent=x;r.append(c)}return r}
+async function ver(){let d;try{d=await(await pedir("/estado")).json()}catch{$(document,"#pc").textContent="O painel foi fechado.";return}
+ const pc=$(document,"#pc");pc.textContent=`Computador: processador ${d.pc.cpu.toFixed(0)}% de ${d.pc.nucleos} núcleos · memória ${mb(d.pc.ram)} de ${mb(d.pc.total)} MB`;
+ for(const s of d.salas){if(!el[s.nome])criar(s);const e=el[s.nome],n=s.n,j=n.jogadores||[],lig=j.filter(x=>x.ligado);e.gente=lig.length;
+  const pronto=n.porta!==undefined,mal=n.travado||(s.ligada&&pronto&&n.passos_s<54);
+  $(e,".luz").className="luz "+(mal?"mal":s.ligada?"on":"");
+  $(e,".sit").textContent=!s.ligada?(s.quero?"reabrindo…":"desligada"):!pronto?"abrindo…":n.travado?"não responde":({sala:"sala de espera",partida:"em partida",fim:"fim de partida"})[n.fase]+" · porta "+n.porta;
+  $(e,".aviso").textContent=e.erro||s.aviso;const b=e.querySelectorAll("[data-a]");b[0].disabled=s.ligada;b[1].disabled=b[2].disabled=!s.ligada;
+  const q=[["Pessoas",pronto?n.pessoas:"–"],["Bots",pronto?n.participantes-j.length:"–"],["Vivos",pronto?n.vivos:"–"],["Ciclos por segundo",pronto?n.passos_s+" de 60":"–"],
+   ["Tempo por ciclo",pronto?n.passo_ms.toFixed(1)+" ms":"–"],["Pior ciclo",pronto?n.pior_ms.toFixed(0)+" ms":"–"],["Processador",s.cpu.toFixed(0)+"% de 1 núcleo"],["Memória",mb(s.ram)+" MB"],
+   ["Enviando",pronto?(n.envia*8/1e6).toFixed(2)+" Mbps":"–"],["Recebendo",pronto?(n.recebe*8/1e6).toFixed(2)+" Mbps":"–"],["Pacotes recusados",pronto?n.descartados:"–"],["Erros no registro",s.erros],["Partidas completas",s.partidas]];
+  $(e,".num").replaceChildren(...q.map(([a,v])=>{const x=document.createElement("div"),t=document.createElement("small"),m=document.createElement("b");t.textContent=a;m.textContent=v;x.append(t,m);return x}));
+  $(e,"table").replaceChildren(...(j.length?[linha("th",["Jogador","Situação","Ping","Variação","Perda"]),...j.map(x=>linha("td",[x.nome,x.ligado?(x.vivo?"jogando":"eliminado"):"caiu (lugar guardado)",x.ping===undefined?"–":x.ping+" ms",x.variacao===undefined?"–":x.variacao+" ms",x.perda===undefined?"–":(x.perda*100).toFixed(1)+"%"]))]:[]))}}
+ver();setInterval(ver,1500)
+</script></html>

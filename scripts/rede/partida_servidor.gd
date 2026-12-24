@@ -337,6 +337,8 @@ func _andar(p: Pessoa, delta: float) -> void:
 		p.seq = e[0]
 		if a.alive:
 			Protocolo.ler_entrada(e[2], 0, a)
+			if congelado:
+				a.travar_comandos()
 			a.atraso_mira = clampi(passo - int(e[1]), 0, mini(cfg.compensacao_ms * Protocolo.HZ / 1000, HISTORICO - 2))
 			a._physics_process(delta)
 	if n > 0 and p.fila.is_empty() and p.seco >= 0:
@@ -779,8 +781,7 @@ func _on_actor_died(victim: Actor, killer: Actor, source: String, headshot: bool
 	grade.tirar(victim)
 	victim.place = alive_count
 	alive_count -= 1
-	_para_todos(Protocolo.dic(Protocolo.Msg.MORTE, {"v": actors.find(victim), "k": actors.find(killer) if killer else -1, "f": source, "c": headshot,
-		"l": victim.place, "p": victim.global_position, "n": killer.kills if killer else 0}))
+	_para_todos(_pacote_morte(victim, killer, source, headshot))
 	if alive_count <= 1 and not finished:
 		finished = true
 		_fim_t = 0.0
@@ -790,6 +791,10 @@ func _on_actor_died(victim: Actor, killer: Actor, source: String, headshot: bool
 				a.place = 1
 				vencedor = a
 		_para_todos(Protocolo.dic(Protocolo.Msg.FIM, {"v": actors.find(vencedor)}))
+
+func _pacote_morte(victim: Actor, killer: Actor, source: String, headshot: bool) -> PackedByteArray:
+	return Protocolo.dic(Protocolo.Msg.MORTE, {"v": actors.find(victim), "k": actors.find(killer) if killer else -1, "f": source, "c": headshot,
+		"l": victim.place, "p": victim.global_position, "n": killer.kills if killer else 0})
 
 func _update_crown() -> void:
 	pass

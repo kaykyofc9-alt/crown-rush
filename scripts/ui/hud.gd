@@ -1024,14 +1024,14 @@ func _show_end(victory: bool, place: int) -> void:
 		_pause_panel.queue_free()
 		_pause_panel = null
 		get_tree().paused = false
-	if not victory:
+	if not victory and not arena.equipes:
 		# 1º a faixa "VOCÊ FOI ELIMINADO", depois o resultado
 		_elim_t = 0.0
 		Sfx.play("eliminado", -2.0)
 		await get_tree().create_timer(1.8).timeout
 	_ganho = Perfil.fim_de_partida(place, arena.player.kills, arena.player.survived_time, victory, arena.actors.size())
 	_lugar = place
-	_abrir_resultado("A COROA É SUA!" if victory else "VOCÊ FOI ELIMINADO", victory)
+	_abrir_resultado("A COROA É SUA!" if victory else ("DERROTA" if arena.equipes else "VOCÊ FOI ELIMINADO"), victory)
 	if victory:
 		Sfx.play("kill")
 
@@ -1069,7 +1069,7 @@ func _abrir_resultado(titulo: String, vitoria: bool) -> void:
 		return l
 	rot.call(titulo, 40, Tema.AMARELO if vitoria or arena.vencedor != null else Tema.VERMELHO)
 	_lbl_sub = rot.call("", 18, Tema.TEXTO_2)
-	rot.call("#%d de %d" % [_lugar, arena.actors.size()], 58, Tema.AMARELO if _lugar <= 3 else Tema.TEXTO)
+	rot.call("#%d de %d" % [_lugar, 2 if arena.equipes else arena.actors.size()], 58, Tema.AMARELO if _lugar <= 3 else Tema.TEXTO)
 	var linha := HBoxContainer.new()
 	linha.alignment = BoxContainer.ALIGNMENT_CENTER
 	linha.add_theme_constant_override("separation", 12)
@@ -1092,7 +1092,7 @@ func _abrir_resultado(titulo: String, vitoria: bool) -> void:
 	botoes.add_theme_constant_override("separation", 14)
 	box.add_child(botoes)
 	_btn_assistir = null
-	if not vitoria:
+	if not vitoria and not arena.equipes:
 		_btn_assistir = _botao_resultado(botoes, "ASSISTIR", "primario", _assistir)
 	_btn_lobby = _botao_resultado(botoes, "", "escuro", _go_menu)
 	# na vitória a volta automática espera a música acabar; o botão funciona o tempo todo
@@ -1140,6 +1140,18 @@ func _assistir() -> void:
 	_end_panel = null
 	arena.assistir()
 	_montar_barra_espectador()
+
+## 4x4: eliminado na rodada, assiste ao time até a próxima.
+func assistir_rodada() -> void:
+	_damage_t = 0.0
+	_tiros.clear()
+	arena.assistir()
+	_montar_barra_espectador()
+
+func voltar_a_jogar() -> void:
+	if _barra_esp:
+		_barra_esp.queue_free()
+		_barra_esp = null
 
 func _montar_barra_espectador() -> void:
 	_barra_esp = CenterContainer.new()

@@ -2225,7 +2225,7 @@ func take_damage(amount: float, attacker: Actor, headshot: bool, source: String,
 	if _lod > SIM.passo_combate_longe:
 		promover()
 	_hurt_timer = 4.0
-	if not alive or amount <= 0.0 or arena.get("aquecendo"):
+	if not alive or amount <= 0.0 or arena.get("aquecendo") or (arena.get("equipes") and attacker != null and attacker != self and attacker.team == team):
 		return 0.0
 	var left := amount
 	if not ignore_shield and shield > 0.0:
@@ -2618,6 +2618,32 @@ func reiniciar_para_balao(melee: WeaponData) -> void:
 	input.move = Vector2.ZERO
 	inventory_changed.emit()
 	vitals_changed.emit()
+
+## 4x4: volta à vida para a próxima rodada, com o inventário vazio.
+func renascer(pos: Vector3, melee: WeaponData) -> void:
+	if veiculo:
+		_sair_veiculo()
+	reiniciar_para_balao(melee)
+	alive = true
+	state = State.GROUND
+	visible = true
+	collision_layer = LAYER_ACTORS
+	global_position = pos
+	_peak_y = pos.y
+	_morto_t = 0.0
+	_slide_t = 0.0
+	_vault_t = -1.0
+	_arremesso_t = 0.0
+	_last_attacker = null
+	_set_stance(Stance.STAND)
+	reset_physics_interpolation()
+	if not fantoche:
+		set_physics_process(true)
+
+func travar_comandos() -> void:
+	input.clear_pulses()
+	input.move = Vector2.ZERO
+	input.fire = false
 
 # ------------------------------------------------------------------ escudo e drone
 ## Pega o Núcleo de Escudo (fora das casas da barra). Já tendo: enche a energia.

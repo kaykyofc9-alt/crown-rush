@@ -21,7 +21,7 @@ func comecar(p_arena: MatchController, primeiro: Actor) -> void:
 	arena = p_arena
 	arena.rig.espectador = true
 	arena.rig.olho_livre = false
-	_focar(primeiro if _serve(primeiro) else _mais_perto(arena.player.global_position))
+	_focar(primeiro if _serve(primeiro) and not arena.equipes else _mais_perto(arena.player.global_position))
 
 func _serve(a: Actor) -> bool:
 	return is_instance_valid(a) and a.alive and a != arena.player
@@ -31,7 +31,9 @@ func vivos() -> Array[Actor]:
 	for a in arena.actors:
 		if _serve(a):
 			out.append(a)
-	return out
+	# com times: primeiro os aliados; sem nenhum vivo, qualquer um
+	var aliados := out.filter(func(a: Actor) -> bool: return a.team == arena.player.team)
+	return aliados if arena.equipes and not aliados.is_empty() else out
 
 func _mais_perto(pos: Vector3) -> Actor:
 	var best: Actor = null
@@ -75,7 +77,7 @@ func _process(delta: float) -> void:
 	if _troca_em >= 0.0:
 		_troca_em -= delta
 		if _troca_em < 0.0:
-			_focar(_proximo if _serve(_proximo) else _mais_perto(alvo.global_position))
+			_focar(_proximo if _serve(_proximo) and not arena.equipes else _mais_perto(alvo.global_position))
 		return
 	_sem_arrastar += delta
 	if _sem_arrastar > VOLTA_S and alvo.alive:

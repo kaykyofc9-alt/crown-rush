@@ -11,8 +11,11 @@ title Servidor Crown Rush - %CFG%
 echo Enderecos deste PC na rede de casa:
 ipconfig | findstr /c:"IPv4"
 echo Feche esta janela (ou Ctrl+C) para desligar o servidor.
+if not exist "%~dp0dados" mkdir "%~dp0dados"
+del "%~dp0dados\avulso.json*" 2>nul
 :partida
-"%GODOT%" --headless --path . res://scenes/servidor.tscn -- --config=servidor/%CFG%
+"%GODOT%" --headless --path . res://scenes/servidor.tscn -- --config=servidor/%CFG% "--estado=%~dp0dados/avulso.json"
+if errorlevel 3 (echo Servidor desligado. & exit /b 0)
 if errorlevel 2 (echo O servidor nao conseguiu abrir a porta. & pause & exit /b 2)
 echo Partida encerrada: abrindo a proxima...
 timeout /t 2 /nobreak >nul
