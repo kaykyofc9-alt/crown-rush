@@ -1,0 +1,25 @@
+[gd_resource type="Resource" script_class="WaterProfile" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/water/water_profile.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+nome = "Pântano"
+tipo = 3
+cor_rasa = Color(0.36, 0.36, 0.19, 1)
+cor_media = Color(0.24, 0.27, 0.14, 1)
+cor_funda = Color(0.13, 0.17, 0.09, 1)
+cor_espuma = Color(0.45, 0.47, 0.32, 1)
+opacidade_rasa = 0.66
+opacidade_funda = 0.99
+profundidade_opaca = 1.2
+altura_onda = 0.03
+velocidade_onda = 0.35
+espuma = 0.35
+resistencia_rasa = 0.15
+resistencia_funda = 0.2
+intensidade_impacto = 0.8
+cor_submersa = Color(0.25, 0.28, 0.12, 1)
+visibilidade = 6.0
+som = "lama"
+reflexo = 0.3

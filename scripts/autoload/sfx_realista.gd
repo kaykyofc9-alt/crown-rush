@@ -4,7 +4,7 @@ class_name SfxRealista
 ## Devolve amostras (PackedFloat32Array); quem monta o AudioStreamWAV é o Sfx.
 
 const RATE := 22050
-const SUPERFICIES := ["grama", "terra", "areia", "neve", "pedra", "madeira", "metal", "gelo", "lama"]
+const SUPERFICIES := ["grama", "terra", "areia", "neve", "pedra", "madeira", "metal", "gelo", "lama", "agua"]
 
 # ---------------------------------------------------------------- utilidades
 static func _rz(n: int, rng: RandomNumberGenerator) -> PackedFloat32Array:
@@ -169,6 +169,15 @@ static func passo(sup: String, semente: int, forca := 0.5) -> PackedFloat32Array
 				var t := float(i) / RATE
 				vidro = sin(TAU * 2900.0 * t) * exp(-t * 45.0) * 0.12 + sin(TAU * 4700.0 * t) * exp(-t * 60.0) * 0.06
 				s[i] = clique[i] * exp(-t * 120.0) * 1.3 + vidro + chiado[i] * smoothstep(0.02, 0.06, t) * exp(-t * 14.0) * 0.12
+		"agua":
+			# o pé entra (chape curto) e puxa a água atrás (chuá agudo)
+			var chape := _pf(rz, rng.randf_range(700.0, 1000.0), 0.8)
+			var chua := _pf(_rz(n, rng), rng.randf_range(2300.0, 3200.0), 0.6)
+			for i in n:
+				var t := float(i) / RATE
+				var e1 := smoothstep(0.0, 0.004, t) * exp(-t * 26.0)
+				var e2 := smoothstep(0.02, 0.07, t) * exp(-maxf(t - 0.07, 0.0) * 17.0)
+				s[i] = chape[i] * e1 * 1.6 + chua[i] * e2 * 0.55 + sin(t * TAU * (120.0 - t * 200.0)) * e1 * 0.5
 		"lama":
 			var agua := _rz(n, rng)
 			var corte := 0.0
@@ -352,3 +361,115 @@ static func tiro_longe(perto: PackedFloat32Array, rate_origem: int, supersonico:
 			s[i] += estalo[i] * exp(-t * 900.0) * 1.8 + (0.9 if i < 3 else (-0.7 if i < 7 else 0.0))
 	_ecos(s, [[0.29, 0.34], [0.61, 0.22], [1.0, 0.12]])
 	return _normalizar(s, 0.75)
+
+# ---------------------------------------------------------------- água
+## Bolha: assobio curto que sobe de tom (o som real de uma bolha na água).
+static func _gota(s: PackedFloat32Array, t0: float, f0: float, dur: float, vol: float) -> void:
+	var i0 := int(t0 * RATE)
+	var fase := 0.0
+	for i in mini(int(dur * RATE), s.size() - i0):
+		var t := float(i) / RATE
+		fase += TAU * f0 * (1.0 + 0.9 * t / dur) / RATE
+		s[i0 + i] += sin(fase) * vol * minf(t * 400.0, 1.0) * exp(-t / dur * 4.0)
+
+## Corpo batendo na água. forca 0 = mão, 1 = carro. lama = grave, sem brilho.
+static func splash(forca: float, lama: bool, semente: int) -> PackedFloat32Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = semente
+	var dur := lerpf(0.45, 1.3, forca)
+	var n := int(RATE * dur)
+	var baque := _pb(_rz(n, rng), lerpf(420.0, 170.0, forca))
+	var corpo := _pf(_rz(n, rng), 520.0 if lama else lerpf(1150.0, 700.0, forca), 0.6)
+	var chuva := _pf(_rz(n, rng), 1200.0 if lama else 3300.0, 0.5)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var v := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		var e0 := minf(t * 300.0, 1.0) * exp(-t * lerpf(24.0, 10.0, forca))
+		var e1 := smoothstep(0.0, 0.03, t) * exp(-t * lerpf(9.0, 4.0, forca))
+		# os pingos caindo de volta: ruído picotado
+		if i % 180 == 0:
+			v = rng.randf()
+		var e2 := smoothstep(0.08, 0.25, t / dur) * (1.0 - t / dur) * (0.35 + 0.65 * v)
+		s[i] = baque[i] * e0 * lerpf(1.2, 4.0, forca) + corpo[i] * e1 * 1.3 + chuva[i] * e2 * (0.25 if lama else 0.6)
+	for k in int(lerpf(3.0, 12.0, forca)):
+		_gota(s, rng.randf_range(0.08, dur * 0.7), rng.randf_range(180.0, 420.0) if lama else rng.randf_range(420.0, 1300.0), rng.randf_range(0.03, 0.09), 0.16)
+	return _normalizar(s, lerpf(0.5, 0.92, forca))
+
+static func bolhas(dur: float, quantas: int, semente: int) -> PackedFloat32Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = semente
+	var s := PackedFloat32Array()
+	s.resize(int(RATE * dur))
+	for k in quantas:
+		_gota(s, rng.randf_range(0.0, dur * 0.82), rng.randf_range(210.0, 760.0), rng.randf_range(0.04, 0.12), rng.randf_range(0.15, 0.45))
+	return _normalizar(s, 0.6)
+
+## Braçada: a água é empurrada devagar.
+static func bracada(submersa: bool, semente: int) -> PackedFloat32Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = semente
+	var n := int(RATE * 0.6)
+	var a := _pf(_rz(n, rng), 330.0 if submersa else 900.0, 0.7)
+	var b := _pf(_rz(n, rng), 2600.0, 0.6)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	for i in n:
+		var u := float(i) / n
+		var e := sin(PI * pow(u, 0.6))
+		s[i] = a[i] * e * e + (0.0 if submersa else b[i] * e * smoothstep(0.35, 0.6, u) * 0.4)
+	if not submersa:
+		for k in 4:
+			_gota(s, rng.randf_range(0.2, 0.5), rng.randf_range(500.0, 1200.0), 0.05, 0.12)
+	return _normalizar(s, 0.5)
+
+## Puxada de ar depois de muito tempo sem respirar.
+static func respira(semente: int) -> PackedFloat32Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = semente
+	var n := int(RATE * 1.1)
+	var a := _pf(_rz(n, rng), 1500.0, 1.3)
+	var b := _pf(_rz(n, rng), 2700.0, 1.6)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	for i in n:
+		var t := float(i) / RATE
+		var puxa := smoothstep(0.0, 0.28, t) * (1.0 - smoothstep(0.42, 0.5, t))
+		var solta := smoothstep(0.58, 0.68, t) * (1.0 - smoothstep(0.7, 1.1, t))
+		s[i] = (a[i] * 0.8 + b[i] * 0.7) * puxa + a[i] * solta * 0.45
+	return _normalizar(s, 0.6)
+
+## Fundo d'água: rumor grave com bolhas soltas (para tocar em laço).
+static func fundo_agua() -> PackedFloat32Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 77
+	var n := int(RATE * 4.4)
+	var a := _pb(_pb(_rz(n, rng), 240.0), 240.0)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	for i in n:
+		var t := float(i) / RATE
+		s[i] = a[i] * 5.0 * (0.8 + 0.2 * sin(t * TAU / 2.0))
+	for k in 7:
+		_gota(s, rng.randf_range(0.3, 3.8), rng.randf_range(200.0, 520.0), 0.09, 0.08)
+	return _normalizar(s, 0.5)
+
+## Motor morrendo com água: tosse, engasga e para em bolhas.
+static func motor_afoga() -> PackedFloat32Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var n := int(RATE * 2.2)
+	var rz := _pf(_rz(n, rng), 380.0, 0.8)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var fase := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		var f := lerpf(62.0, 14.0, clampf(t / 1.5, 0.0, 1.0))
+		fase = fmod(fase + f / RATE, 1.0)
+		var pulso := exp(-fase * 9.0) * (1.0 - smoothstep(1.2, 1.6, t))
+		s[i] = (sin(TAU * 70.0 * t) * 0.6 + rz[i] * 1.3) * pulso
+	for k in 16:
+		_gota(s, rng.randf_range(0.5, 2.0), rng.randf_range(150.0, 420.0), 0.1, 0.22)
+	return _normalizar(s, 0.85)

@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="WaterProfile" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/water/water_profile.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+nome = "Lago"
+tipo = 1
+cor_rasa = Color(0.34, 0.76, 0.72, 1)
+cor_media = Color(0.1, 0.48, 0.6, 1)
+cor_funda = Color(0.03, 0.2, 0.36, 1)
+opacidade_rasa = 0.32
+opacidade_funda = 0.95
+profundidade_opaca = 5.0
+altura_onda = 0.07
+velocidade_onda = 0.6
+espuma = 0.45
+resistencia_rasa = 0.08
+resistencia_funda = 0.3
+cor_submersa = Color(0.1, 0.5, 0.55, 1)
+visibilidade = 22.0

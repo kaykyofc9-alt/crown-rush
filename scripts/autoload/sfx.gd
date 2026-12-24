@@ -52,6 +52,31 @@ func _ready() -> void:
 		add_child(p3)
 		_players_3d.append(p3)
 
+## Câmera debaixo d'água: abafa só o barramento de efeitos, com transição curta. É um filtro
+## no barramento: os volumes escolhidos pelo jogador não mudam.
+var _filtro: AudioEffectLowPassFilter
+var _filtro_i := -1
+var _abafado := false
+const DE_INTERFACE := ["ui", "contagem", "folego_baixo", "respira", "heal", "pickup"]
+
+func abafar(sim: bool) -> void:
+	if sim == _abafado:
+		return
+	_abafado = sim
+	var barra := AudioServer.get_bus_index("Efeitos")
+	if _filtro == null:
+		_filtro = AudioEffectLowPassFilter.new()
+		_filtro.cutoff_hz = 20000.0
+		_filtro_i = AudioServer.get_bus_effect_count(barra)
+		AudioServer.add_bus_effect(barra, _filtro)
+	AudioServer.set_bus_effect_enabled(barra, _filtro_i, true)
+	var tw := create_tween()
+	tw.tween_property(_filtro, "cutoff_hz", 650.0 if sim else 20000.0, 0.18)
+	if not sim:
+		tw.tween_callback(func() -> void:
+			if not _abafado:
+				AudioServer.set_bus_effect_enabled(AudioServer.get_bus_index("Efeitos"), _filtro_i, false))
+
 ## Toca um som "na cabeça" do jogador.
 func play(name: String, volume_db := 0.0, pitch_var := 0.06) -> void:
 	if not _streams.has(name):
@@ -59,6 +84,8 @@ func play(name: String, volume_db := 0.0, pitch_var := 0.06) -> void:
 	var p := _players_2d[_next_2d]
 	_next_2d = (_next_2d + 1) % _players_2d.size()
 	p.stream = _escolher(name)
+	# debaixo d'água os avisos e a interface não passam pelo filtro
+	p.bus = "Interface" if _abafado and name in DE_INTERFACE else "Efeitos"
 	p.volume_db = volume_db
 	p.pitch_scale = 1.0 + randf_range(-pitch_var, pitch_var)
 	p.play()
@@ -112,6 +139,20 @@ func _sintetizar_tudo() -> void:
 	st["capsula"] = va["capsula"][0]
 	st["ferrolho"] = _make(SfxRealista.ferrolho(71))
 	st["land_forte"] = _make(SfxRealista.pouso(true, 82))
+	va["splash"] = [_make(SfxRealista.splash(0.15, false, 501)), _make(SfxRealista.splash(0.2, false, 502)), _make(SfxRealista.splash(0.25, false, 503))]
+	va["splash_grande"] = [_make(SfxRealista.splash(0.8, false, 511)), _make(SfxRealista.splash(1.0, false, 512))]
+	va["lama_splash"] = [_make(SfxRealista.splash(0.3, true, 521)), _make(SfxRealista.splash(0.45, true, 522))]
+	va["nado"] = [_make(SfxRealista.bracada(false, 531)), _make(SfxRealista.bracada(false, 532)), _make(SfxRealista.bracada(false, 533))]
+	va["mergulho_braco"] = [_make(SfxRealista.bracada(true, 541)), _make(SfxRealista.bracada(true, 542))]
+	va["bolhas"] = [_make(SfxRealista.bolhas(0.9, 9, 551)), _make(SfxRealista.bolhas(1.2, 14, 552))]
+	for k: String in ["splash", "splash_grande", "lama_splash", "nado", "mergulho_braco", "bolhas"]:
+		st[k] = va[k][0]
+	st["mergulho"] = _make(SfxRealista.bolhas(0.7, 16, 561))
+	st["agua_sai"] = _make(SfxRealista.splash(0.05, false, 571))
+	st["respira"] = _make(SfxRealista.respira(581))
+	st["folego_baixo"] = _tone(140.0, 0.16, 0.7, 95.0)
+	st["agua_fundo"] = _laco(SfxRealista.fundo_agua(), int(RATE * 0.4))
+	st["motor_afoga"] = _make(SfxRealista.motor_afoga())
 	st["golpe_madeira"] = _golpe(170.0, 900.0, 0.18, 0.0)
 	st["golpe_pedra"] = _golpe(230.0, 2600.0, 0.12, 0.0)
 	st["golpe_metal"] = _golpe(150.0, 1800.0, 0.35, 1.0)

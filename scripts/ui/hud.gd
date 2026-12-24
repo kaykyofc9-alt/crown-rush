@@ -215,7 +215,7 @@ func _draw() -> void:
 		draw_rect(Rect2(Vector2.ZERO, s), Color(1, 0, 0, a * 0.35))
 
 	# Mira de quadril: círculo fino + ponto. O raio mostra a dispersão real.
-	if p.alive and p.state == Actor.State.GROUND and not scoped and not assistindo:
+	if p.alive and p.state == Actor.State.GROUND and not scoped and not assistindo and not p.agua.molhado():
 		var fov := deg_to_rad(arena.rig.camera.fov)
 		var spread := deg_to_rad(p.current_spread())
 		var rad := clampf(tan(spread) / tan(fov * 0.5) * s.y * 0.5, 4.0 * k, 120.0 * k) + _fire_kick * 4.0 * k
@@ -282,6 +282,7 @@ func _draw() -> void:
 		_text(Vector2(c.x, c.y + 54 * k), what, int(18 * k), Color.WHITE, true)
 
 	_draw_status(s, k, c, p)
+	_draw_folego(s, k, c, p)
 	_draw_armas(s, k, p)
 	_draw_topo(s, k, c, p)
 
@@ -684,6 +685,50 @@ func _draw_status(s: Vector2, k: float, c: Vector2, p: Actor) -> void:
 	var cor := Color(0.35, 0.9, 0.25) if frac > 0.25 else Color(0.95, 0.3, 0.25)
 	_barra_valor(Vector2(x0, y0 + 29 * k), 300 * k, 19 * k, p.health, p.max_health, cor, k)
 
+## Fôlego: aparece quando começa a faltar ar e some depois de encher. Ciano; amarelo abaixo
+## de 30%; vermelho piscando abaixo de 15%. Aviso do veículo afundando fica no alto.
+var _folego_a := 0.0
+var _folego_pos := {}
+func _draw_folego(s: Vector2, k: float, c: Vector2, p: Actor) -> void:
+	var f := p.agua.folego
+	var usa := p.alive and (f.submerso or not f.cheio())
+	_folego_a = move_toward(_folego_a, 1.0 if usa else 0.0, get_process_delta_time() * (6.0 if usa else 1.4))
+	if _folego_a > 0.01:
+		if _folego_pos.is_empty():
+			_folego_pos = {"pos": Vector2(22, -11), "esc": 1.0, "alfa": 1.0}
+			_folego_pos.merge(Settings.hud_layout.get("folego", {}), true)
+		var fr := f.fracao()
+		var cor := Color(0.25, 0.92, 1.0)
+		if fr < f.cfg.critico:
+			cor = Color(1.0, 0.24, 0.2)
+		elif fr < f.cfg.aviso:
+			cor = Color(1.0, 0.84, 0.2)
+		var t := Time.get_ticks_msec() * 0.001
+		var pulso := 0.0
+		if fr < f.cfg.aviso and f.submerso:
+			pulso = 0.5 + 0.5 * sin(t * (16.0 if fr < f.cfg.critico else 9.0))
+		var kk: float = k * float(_folego_pos.esc)
+		var a: float = _folego_a * float(_folego_pos.alfa)
+		var o := Vector2(_folego_pos.pos.x * k, s.y + _folego_pos.pos.y * k)
+		Icones.desenhar(self, "folego", o, (11.0 + 2.0 * pulso) * kk, Color(cor, a))
+		var r := Rect2(o + Vector2(18, -7) * kk, Vector2(242, 14) * kk)
+		draw_rect(r.grow(1.5 * kk + pulso * 1.5 * kk), Color(cor.lerp(Color.BLACK, 0.75 - 0.5 * pulso), 0.75 * a))
+		# gomos: se distingue da barra de escudo mesmo de relance
+		var n := 10
+		var lg := r.size.x / n
+		for i in n:
+			var cheio := clampf(fr * n - i, 0.0, 1.0)
+			if cheio > 0.0:
+				draw_rect(Rect2(r.position + Vector2(i * lg + 1.0 * kk, 1.5 * kk), Vector2((lg - 2.0 * kk) * cheio, r.size.y - 3.0 * kk)), Color(cor.lerp(Color.WHITE, pulso * 0.35), a))
+		if f.afogando:
+			_text(Vector2(c.x, c.y - 120 * k), "SEM AR! SUBA PARA RESPIRAR", int(26 * k), Color(1.0, 0.35, 0.3, 0.6 + 0.4 * pulso), true)
+	if p.alive and p.veiculo != null and p.veiculo.agua.apagado:
+		var b := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.012)
+		var w := 560.0 * k
+		var rr := Rect2(c.x - w * 0.5, 120 * k, w, 44 * k)
+		_painel(rr, Color(0.55 + 0.25 * b, 0.08, 0.06, 0.88), 8 * k)
+		_text(rr.position + Vector2(w * 0.5, 30 * k), "VEÍCULO AFUNDANDO — SAIA IMEDIATAMENTE!", int(22 * k), Color.WHITE, true)
+
 func _draw_armas(s: Vector2, k: float, p: Actor) -> void:
 	if DestruicaoDados.CONSTRUCAO_ATIVA:
 		_draw_materiais(s, k, p)
@@ -700,6 +745,8 @@ func _draw_armas(s: Vector2, k: float, p: Actor) -> void:
 		var r := Rect2(x0 + i * (sw + gap), y0, sw, sw)
 		var bg := Color(0.45, 0.45, 0.47)
 		var sel := inv.current == i - 1
+		# na água só o drone e o kit valem: o resto fica apagado
+		var apagado := p.agua.molhado() and not (i >= 1 and inv.drone_slot == i - 1) and not (i == 4 and inv.medkits > 0)
 		var arma_kind := -1
 		var cont := ""
 		var icone := ""
@@ -735,6 +782,8 @@ func _draw_armas(s: Vector2, k: float, p: Actor) -> void:
 		var vazio := arma_kind < 0 and icone == ""
 		# fundo transparente (só um véu escuro); a raridade/tipo vira uma faixa embaixo
 		draw_rect(r, Color(0, 0, 0, 0.16 if vazio else 0.3))
+		if apagado:
+			draw_rect(r, Color(0.02, 0.1, 0.16, 0.5))
 		if not vazio:
 			draw_rect(Rect2(r.position + Vector2(0, r.size.y - 5 * k), Vector2(r.size.x, 5 * k)), Color(bg, 0.95))
 		if arma_kind >= 0:

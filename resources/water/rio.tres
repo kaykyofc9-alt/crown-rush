@@ -1,0 +1,22 @@
+[gd_resource type="Resource" script_class="WaterProfile" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/water/water_profile.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+nome = "Rio"
+tipo = 2
+cor_rasa = Color(0.4, 0.8, 0.78, 1)
+cor_media = Color(0.14, 0.55, 0.66, 1)
+cor_funda = Color(0.05, 0.28, 0.44, 1)
+opacidade_rasa = 0.34
+opacidade_funda = 0.92
+profundidade_opaca = 3.5
+altura_onda = 0.05
+velocidade_onda = 1.2
+espuma = 0.8
+fluxo = 1.6
+resistencia_rasa = 0.1
+resistencia_funda = 0.35
+cor_submersa = Color(0.14, 0.52, 0.55, 1)
+visibilidade = 18.0

@@ -72,6 +72,8 @@ var _rng := RandomNumberGenerator.new()
 ## Núcleo de Escudo (null até pegar o item) e drone Crow Lift (null até pegar).
 var escudo: EscudoEnergia = null
 var drone: DroneElevacao = null
+## Água: nado, fôlego e o que pode ser feito molhado (scripts/water/).
+var agua: SwimmingController
 var hoodie_color := Color.WHITE   # cor da roupa (tinge a alma coletada pelo drone)
 
 func setup(p_movement: MovementConfig, p_rules: MatchConfig, p_arena: Node, p_name: String, player: bool, hoodie: Color, melee: WeaponData) -> void:
@@ -85,6 +87,7 @@ func setup(p_movement: MovementConfig, p_rules: MatchConfig, p_arena: Node, p_na
 	health = max_health
 	shield = rules.start_shield
 	inventory = Inventory.new(melee)
+	agua = SwimmingController.new(self, WaterManager.CONFIG)
 	_rng.randomize()
 	collision_layer = LAYER_ACTORS
 	collision_mask = MASCARA_MOVER
@@ -138,7 +141,14 @@ func _physics_process(delta: float) -> void:
 		else:
 			velocity.x = 0.0
 			velocity.z = 0.0
-		velocity.y -= movement.gravity * delta
+		if WaterManager.dentro(global_position + Vector3.UP * 0.3):
+			# na água o corpo afunda devagar (e para de simular depois de um tempo)
+			velocity = velocity.lerp(Vector3(0, -0.35, 0), 1.0 - exp(-4.0 * delta))
+			if _morto_t > 12.0:
+				set_physics_process(false)
+				return
+		else:
+			velocity.y -= movement.gravity * delta
 		_slide()
 		visual.vel_local = Vector3.ZERO
 		visual.update_pose(delta, 0.0, true, state, stance, 0.0, false, false, false)
@@ -158,6 +168,9 @@ func _physics_process(delta: float) -> void:
 	_hurt_timer -= delta
 	survived_time += delta
 	rotation.y = yaw
+	agua.atualizar(delta)
+	if not alive:
+		return   # afogou neste passo
 	_pedidos_escudo()
 	var no_drone := drone != null and drone.ativo() and drone.conduzir(delta)
 	if not no_drone:
@@ -165,7 +178,10 @@ func _physics_process(delta: float) -> void:
 			State.SKYDIVE, State.PARACHUTE:
 				_sky_move(delta)
 			State.GROUND:
-				_ground_move(delta)
+				if agua.nadando and _vault_t < 0.0:
+					agua.mover(delta)
+				else:
+					_ground_move(delta)
 	_update_weapon(delta)
 	_update_healing(delta)
 	_pickup_timer -= delta
@@ -207,10 +223,11 @@ func _atualizar_pose() -> void:
 	visual.vel_local = visual.global_basis.inverse() * v_anim
 	visual.vel_y = velocity.y
 	visual.sliding = _slide_t > 0.0
-	visual.segurando = inventory.held_item()
+	visual.segurando = inventory.held_item() if not agua.molhado() else ""
+	visual.nado = 0 if not agua.nadando else (2 if agua.cabeca_submersa() else 1)
 	visual.usando = using_item()
 	visual.recarga = reload_progress() if held and held.reloading > 0.0 else -1.0
-	visual.update_pose(_pose_acc, hs, is_on_floor(), state, stance, pitch, aiming, held != null and (not held.is_melee() or input.fire), true)
+	visual.update_pose(_pose_acc, hs, is_on_floor() or agua.nadando, state, stance, pitch, aiming, held != null and (not held.is_melee() or input.fire), true)
 	_pose_acc = 0.0
 
 var _pose_acc := 0.0
@@ -225,6 +242,9 @@ func _dirigir(delta: float) -> void:
 	var a := veiculo.assento()
 	global_transform = a
 	velocity = veiculo.velocity
+	agua.atualizar(delta)
+	if not alive or veiculo == null:
+		return
 	aiming = false
 	visual.dirigindo = true
 	visual.volante = veiculo.ester / float(Veiculo.CONFIG.ester_max)
@@ -254,7 +274,7 @@ func _sair_veiculo() -> void:
 	visual.dirigindo = false
 	rotation = Vector3(0, yaw, 0)
 	var held := inventory.held()
-	visual.set_weapon(held.data if held else null)
+	visual.set_weapon(held.data if held and not agua.molhado() else null)
 	inventory_changed.emit()
 var _tick_parity := false
 
@@ -389,12 +409,13 @@ func _sky_move(delta: float) -> void:
 		visual.banco_asa = 0.0
 		_was_on_floor = true
 		_peak_y = global_position.y
-		visual.land()
-		if arena.has_method("spawn_poeira"):
-			arena.spawn_poeira(global_position, 1.0, true)
+		if not WaterManager.sobre_agua(global_position):
+			visual.land()
+			if arena.has_method("spawn_poeira"):
+				arena.spawn_poeira(global_position, 1.0, true)
+			if is_player:
+				Sfx.play("land_forte")
 		landed_from_sky.emit()
-		if is_player:
-			Sfx.play("land_forte")
 	elif _auto_pendente and above <= movement.parachute_open_height:
 		_auto_pendente = false
 		if state == State.SKYDIVE and above > movement.glider_min_height:
@@ -464,7 +485,7 @@ func _ground_move(delta: float) -> void:
 	_slide_cd -= delta
 	var hs := Vector2(velocity.x, velocity.z).length()
 	var min_desl := movement.slide_min_speed if stance == Stance.STAND else movement.run_speed * movement.crouch_mult * 0.7
-	if input.slide_pressed and on_floor and stance != Stance.PRONE and hs >= min_desl and _slide_t <= 0.0 and _slide_cd <= 0.0:
+	if input.slide_pressed and not agua.na_agua() and on_floor and stance != Stance.PRONE and hs >= min_desl and _slide_t <= 0.0 and _slide_cd <= 0.0:
 		_iniciar_deslize()
 	if _slide_t > 0.0:
 		_deslizar(delta, on_floor)
@@ -476,7 +497,7 @@ func _ground_move(delta: float) -> void:
 	# Posturas: agachar alterna; deitar alterna; pular levanta.
 	if input.crouch_pressed:
 		_set_stance(Stance.STAND if stance == Stance.CROUCH else Stance.CROUCH)
-	if input.prone_pressed:
+	if input.prone_pressed and agua.imersao < 0.35:
 		_set_stance(Stance.STAND if stance == Stance.PRONE else Stance.PRONE)
 
 	var m := input.move.limit_length(1.0)
@@ -490,7 +511,7 @@ func _ground_move(delta: float) -> void:
 		_vault_cintura_alta = not _vault_cintura_alta
 		if _tentar_pular_obstaculo(false, VAULT_CINTURA_ALTA if _vault_cintura_alta else VAULT_CINTURA_BAIXA):
 			return
-	_sprinting = input.sprint and stance == Stance.STAND and m.y > 0.5 and not aiming and _use_left <= 0.0
+	_sprinting = input.sprint and agua.pode_correr() and stance == Stance.STAND and m.y > 0.5 and not aiming and _use_left <= 0.0
 	var speed := movement.run_speed
 	if _sprinting:
 		speed = movement.sprint_speed
@@ -505,6 +526,7 @@ func _ground_move(delta: float) -> void:
 		speed *= movement.aim_mult
 	if _use_left > 0.0:
 		speed *= movement.heal_mult
+	speed *= agua.mult_andar()
 	var target := _wish_dir() * speed * (1.0 if amount > 0.05 else 0.0)
 	var hv := Vector2(velocity.x, velocity.z)
 	var tv := Vector2(target.x, target.z)
@@ -612,11 +634,11 @@ func _ground_move(delta: float) -> void:
 		var drop := _peak_y - global_position.y
 		if drop < movement.roll_min_height or _arremesso_t > 0.0:
 			visual.land()
-		if drop > 1.6 and arena.has_method("spawn_poeira"):
+		if drop > 1.6 and not agua.na_agua() and arena.has_method("spawn_poeira"):
 			arena.spawn_poeira(global_position, clampf(drop / 10.0, 0.0, 1.0), true)
 		if drop > movement.fall_damage_min_height:
 			take_damage((drop - movement.fall_damage_min_height) * movement.fall_damage_per_meter, null, false, "Queda", true)
-		if drop >= movement.roll_min_height and alive and _arremesso_t <= 0.0:
+		if drop >= movement.roll_min_height and alive and not agua.na_agua() and _arremesso_t <= 0.0:
 			_iniciar_rolamento()
 		if is_player:
 			Sfx.play("land_forte" if drop > 5.0 else "land", -3.0)
@@ -624,9 +646,65 @@ func _ground_move(delta: float) -> void:
 		_peak_y = global_position.y
 	_was_on_floor = now_floor
 
-	# Abaixo do nível do mar: empurra de volta para cima (sem nado na v0.1).
-	if global_position.y < -1.5:
-		velocity.y = 4.0
+# ------------------------------------------------------------------ água
+## Chamados por SwimmingController. Entrou na água (qualquer profundidade): para tudo que é
+## de combate. Nada é gasto: a recarga interrompida não tira munição, a granada fica.
+func _guardar_na_agua() -> void:
+	aiming = false
+	_golpe_pendente = 0.0
+	_mira_parada = 0.0
+	modo_construir = false
+	if escudo and escudo.ligado():
+		escudo.desligar()
+	if _use_kind != "medkit":
+		_cancel_use()
+	var w := inventory.held()
+	if w:
+		w.reloading = 0.0
+	visual.set_weapon(null)
+	inventory_changed.emit()
+
+## Saiu da água: a arma que estava na mão volta. Se o botão de tiro continuou apertado,
+## só atira depois de soltar.
+func _sacar_fora_da_agua() -> void:
+	_soltar_gatilho = true
+	var w := inventory.held()
+	if veiculo == null and alive:
+		visual.set_weapon(w.data if w else null)
+	if w:
+		w.cooldown = maxf(w.cooldown, 0.3)
+	inventory_changed.emit()
+var _soltar_gatilho := false
+
+func _comecar_nado() -> void:
+	_slide_t = 0.0
+	_rolar_t = -1.0
+	visual.rolar = -1.0
+	_jump_hold = 0.0
+	_jump_buffer = 0.0
+	_coyote = 0.0
+	_sprinting = false
+	_capsula_nado()
+
+## Nadando o corpo fica quase deitado na superfície: cápsula curta, sem as pernas.
+const NADO_ALTURA := 1.15
+const NADO_CENTRO := 1.0
+func _capsula_nado() -> void:
+	if _capsule.height != NADO_ALTURA:
+		_capsule.height = NADO_ALTURA
+		_shape.position.y = NADO_CENTRO
+
+## Voltou a dar pé (ou saiu): cápsula normal, com os pés no chão.
+func _terminar_nado() -> void:
+	stance = Stance.PRONE     # força refazer a cápsula
+	_set_stance(Stance.STAND)
+	_peak_y = global_position.y
+	if _vault_t >= 0.0 or state != State.GROUND or not alive:
+		return
+	var falta := agua._chao_y - global_position.y
+	if falta > 0.0 and falta < 0.7:
+		global_position.y += falta + 0.01
+		visual.degrau(falta)
 
 ## Queda de muito alto: rola no chão na direção em que vinha. A velocidade é a do próprio
 ## clipe (os pés e o ombro não patinam) e o controle volta quando ele fica de pé.
@@ -1304,6 +1382,8 @@ func is_sprinting() -> bool:
 
 func eye_position() -> Vector3:
 	var h := 1.55 if _slide_t <= 0.0 else 0.95
+	if agua and agua.nadando:
+		return global_position + Vector3.UP * WaterManager.CONFIG.boca
 	match stance:
 		Stance.CROUCH:
 			h = 1.0
@@ -1312,6 +1392,8 @@ func eye_position() -> Vector3:
 	return global_position + Vector3.UP * h
 
 func head_line() -> float:
+	if agua and agua.nadando:
+		return 1.3
 	match stance:
 		Stance.CROUCH:
 			return movement.head_line_crouch
@@ -1329,10 +1411,20 @@ func ground_height_below() -> float:
 	var q := PhysicsRayQueryParameters3D.create(global_position, global_position + Vector3.DOWN * 400.0, LAYER_WORLD)
 	var hit := space.intersect_ray(q)
 	_ground_height_cache = hit.position.y if hit else 0.0
+	# sobre a água, a superfície é o "chão" de quem cai ou plana
+	if WaterManager.atual:
+		_ground_height_cache = maxf(_ground_height_cache, WaterManager.atual.superficie(global_position.x, global_position.z))
 	return _ground_height_cache
 
 # ------------------------------------------------------------------ armas
 func _update_weapon(delta: float) -> void:
+	if agua.molhado():
+		_itens_na_agua()
+		return
+	if input.drone_pressed and drone != null:
+		usar_drone()
+	if not input.fire:
+		_soltar_gatilho = false
 	if input.switch_to != -2:
 		modo_construir = false
 		_select_slot(input.switch_to)
@@ -1366,7 +1458,7 @@ func _update_weapon(delta: float) -> void:
 		if _golpe_pendente <= 0.0:
 			apply_pickaxe_hit()
 	w.bloom = move_toward(w.bloom, 0.0, w.data.spread_recovery * delta)
-	aiming = input.aim and state == State.GROUND and not w.is_melee()
+	aiming = input.aim and not _soltar_gatilho and state == State.GROUND and not w.is_melee()
 	var parado := Vector2(velocity.x, velocity.z).length() < 0.6 and is_on_floor()
 	_mira_parada = _mira_parada + delta if (aiming and parado) else 0.0
 	if w.reloading > 0.0:
@@ -1380,7 +1472,7 @@ func _update_weapon(delta: float) -> void:
 		start_reload()
 		return
 	var wants := input.fire_pressed or (input.fire and w.data.automatic)
-	if wants and w.cooldown <= 0.0 and _use_left <= 0.0:
+	if wants and not _soltar_gatilho and w.cooldown <= 0.0 and _use_left <= 0.0:
 		if w.is_melee():
 			_melee(w)
 		elif w.mag > 0:
@@ -1388,10 +1480,31 @@ func _update_weapon(delta: float) -> void:
 		else:
 			start_reload()
 
+## Dentro d'água: só o drone e o kit médico respondem (WaterActionPolicy).
+func _itens_na_agua() -> void:
+	aiming = false
+	var quer := input.switch_to
+	var usa := input.fire_pressed
+	if input.drone_pressed or (drone != null and (quer == inventory.drone_slot or (usa and inventory.current == inventory.drone_slot))):
+		usar_drone()
+	elif quer == Inventory.KIT or (usa and inventory.current == Inventory.KIT):
+		start_heal(Inventory.KIT)
+	elif (quer != -2 or usa or input.cycle_weapon or input.reload_pressed) and is_player:
+		_avisar_agua()
+
+var _aviso_agua_ate := 0
+func _avisar_agua() -> void:
+	var t := Time.get_ticks_msec()
+	if t < _aviso_agua_ate:
+		return
+	_aviso_agua_ate = t + 2500
+	if arena.get("hud") and arena.hud.has_method("toast"):
+		arena.hud.toast("Na água só dá para usar o drone e o kit médico")
+
 var _granada_cd := 0.0
 ## Arremessa uma granada na direção da mira (mesma regra para jogador e bots).
 func _arremessar_granada() -> void:
-	if state != State.GROUND or Time.get_ticks_msec() / 1000.0 < _granada_cd:
+	if state != State.GROUND or Time.get_ticks_msec() / 1000.0 < _granada_cd or not WaterActionPolicy.pode(self, WaterActionPolicy.Acao.GRANADA):
 		return
 	_granada_cd = Time.get_ticks_msec() / 1000.0 + 0.9
 	var dir := input.aim_dir.normalized() if input.aim_dir.length() > 0.1 else -global_basis.z
@@ -1477,6 +1590,8 @@ func _tocar_passo(hv: float, desce: float) -> void:
 
 ## Tipo de chão sob os pés (para o som do passo).
 func _superficie() -> String:
+	if agua.na_agua():
+		return "agua" if agua.corpo.perfil.som == "agua" else "lama"
 	if _piso == 1:
 		return "gelo"
 	for i in get_slide_collision_count():
@@ -1519,7 +1634,7 @@ var _build_cd := 0.0
 ## Levanta a peça escolhida na frente (mesma regra para jogador e bots). true = construiu.
 func construir_agora(forma := -1) -> bool:
 	var agora := Time.get_ticks_msec() / 1000.0
-	if agora < _build_cd or state != State.GROUND:
+	if agora < _build_cd or state != State.GROUND or not WaterActionPolicy.pode(self, WaterActionPolicy.Acao.CONSTRUIR):
 		return false
 	var f: int = Construcao.FORMAS[peca_construir] if forma < 0 else forma
 	var dir := input.aim_dir if input.aim_dir.length() > 0.1 else -global_basis.z
@@ -1602,14 +1717,14 @@ func _on_weapon_changed() -> void:
 		w.cooldown = maxf(w.cooldown, 0.25)
 	if w != inventory.melee:
 		_golpe_pendente = 0.0
-	visual.set_weapon(w.data if w else null)
+	visual.set_weapon(w.data if w and not agua.molhado() else null)
 	inventory_changed.emit()
 	if is_player:
 		Sfx.play("ui", -8.0)
 
 func start_reload() -> void:
 	var w := inventory.held()
-	if w == null or w.is_melee() or w.reloading > 0.0 or w.mag >= w.data.magazine:
+	if w == null or w.is_melee() or w.reloading > 0.0 or w.mag >= w.data.magazine or not WaterActionPolicy.pode(self, WaterActionPolicy.Acao.RECARREGAR):
 		return
 	if inventory.ammo.get(w.data.ammo_type, 0) <= 0:
 		return
@@ -1653,6 +1768,8 @@ func primeiro_tiro_pronto() -> bool:
 	return w != null and aiming and w.data.first_shot_time > 0.0 and w.data.pellets <= 1 and _mira_parada >= w.data.first_shot_time and w.bloom < 0.05
 
 func _fire(w: WeaponInstance) -> void:
+	if not WaterActionPolicy.pode(self, WaterActionPolicy.Acao.ATIRAR):
+		return
 	if escudo and escudo.ligado():
 		escudo.desligar()   # atirar desliga o escudo
 	w.cooldown = 1.0 / w.data.fire_rate
@@ -1820,6 +1937,8 @@ var _golpe_pendente := 0.0
 var _golpe_dados: WeaponData
 
 func _melee(w: WeaponInstance) -> void:
+	if not WaterActionPolicy.pode(self, WaterActionPolicy.Acao.CORPO_A_CORPO):
+		return
 	w.cooldown = 1.0 / w.data.fire_rate
 	visual.kick()
 	if is_player:
@@ -1832,7 +1951,7 @@ func _melee(w: WeaponInstance) -> void:
 ## também pode ser chamado por uma faixa "Call Method" de um AnimationPlayer).
 func apply_pickaxe_hit() -> void:
 	_golpe_pendente = 0.0
-	if not alive or _golpe_dados == null or state != State.GROUND:
+	if not alive or _golpe_dados == null or state != State.GROUND or not WaterActionPolicy.pode(self, WaterActionPolicy.Acao.CORPO_A_CORPO):
 		return
 	var hit := pickaxe_ray(_golpe_dados.effective_range)
 	if not EscudoEnergia.barreiras.is_empty():
@@ -1888,7 +2007,9 @@ func take_damage(amount: float, attacker: Actor, headshot: bool, source: String,
 	if attacker != null and attacker != self:
 		_last_attacker = attacker
 		_last_attacker_time = survived_time
-	_cancel_use()
+	# faltar ar não interrompe o kit (ele cura, mas não devolve fôlego)
+	if source != "Afogamento":
+		_cancel_use()
 	damaged.emit(amount, headshot, attacker)
 	vitals_changed.emit()
 	if health <= 0.0:
@@ -1925,6 +2046,16 @@ func _die(attacker: Actor, source: String, headshot: bool) -> void:
 ## Sem slot, a IA escolhe automaticamente. O jogador só usa o item selecionado.
 func start_heal(slot := -1) -> void:
 	if _use_left > 0.0 or state != State.GROUND or maos_ocupadas():
+		return
+	if agua.molhado():
+		# na água só o kit médico (nada de bandagem nem energético)
+		if WaterActionPolicy.pode(self, WaterActionPolicy.Acao.KIT) and inventory.medkits > 0 and health < max_health:
+			_use_kind = "medkit"
+			_use_left = rules.medkit_time
+			if is_player:
+				Sfx.play("heal", -6.0)
+		elif is_player and inventory.medkits <= 0:
+			_avisar_agua()
 		return
 	var bandage := slot != Inventory.ENERGETICO and inventory.bandages > 0 and health < rules.bandage_cap
 	if bandage and health < max_health * 0.75:
@@ -2229,6 +2360,8 @@ func reiniciar_para_balao(melee: WeaponData) -> void:
 	visual.set_weapon(inventory.held().data)
 	health = max_health
 	shield = rules.start_shield
+	agua.reiniciar()
+	_soltar_gatilho = false
 	stance = Stance.STAND
 	aiming = false
 	_use_left = 0.0
@@ -2290,7 +2423,7 @@ func _perder_drone() -> void:
 	inventory_changed.emit()
 
 func usar_drone() -> bool:
-	if drone == null:
+	if drone == null or not WaterActionPolicy.pode(self, WaterActionPolicy.Acao.DRONE):
 		return false
 	var motivo := drone.impedimento()
 	if motivo != "":
@@ -2302,6 +2435,10 @@ func usar_drone() -> bool:
 
 func _pedidos_escudo() -> void:
 	if input.escudo == 0:
+		return
+	if not WaterActionPolicy.pode(self, WaterActionPolicy.Acao.ESCUDO):
+		if is_player:
+			_avisar_agua()
 		return
 	if escudo == null:
 		if is_player and arena.get("hud") and arena.hud.has_method("toast"):

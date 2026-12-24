@@ -21,6 +21,12 @@ var dirigindo := false       # no veículo: mostra o botão de olhar para trás
 var construindo := false     # modo construir: mostra os botões das peças
 var tem_escudo := false      # pegou o Núcleo de Escudo: mostra os 3 botões de escudo
 var escudo_ligado := 0       # tipo ligado (destaca o botão)
+## Na água: some o que é de combate e aparecem o drone e o kit (os únicos que valem).
+var na_agua := false
+var nadando := false
+var tem_drone := false
+var tem_kit := false
+const DE_COMBATE := ["fire", "aim", "weapon", "reload", "slot_m", "prone", "slide"]
 var pode_mochila := false    # no chão e vivo: mostra o botão da mochila
 var sprint_lock := false     # botão CORRER: corrida travada (anda para frente sozinho)
 var font: Font
@@ -39,7 +45,7 @@ func _ready() -> void:
 			_buttons[nome].alfa = float(o.get("alfa", 1.0))
 
 ## Botões que o jogador pode mover no editor de HUD.
-const EDITAVEIS := ["sprint", "fire", "aim", "weapon", "crouch", "jump", "reload", "slot_m", "prone", "slide", "olho", "tras", "mochila", "e_guard", "e_bastion", "e_dome"]
+const EDITAVEIS := ["sprint", "fire", "aim", "weapon", "crouch", "jump", "reload", "slot_m", "prone", "slide", "olho", "tras", "mochila", "e_guard", "e_bastion", "e_dome", "a_drone", "a_kit", "folego"]
 
 ## Arte dos botões (recortada da referência de HUD do projeto). Sem arte: base vazia + ícone.
 const ARTE := {"sprint": "correr", "fire": "fogo", "aim": "mira", "weapon": "trocar", "crouch": "agachar",
@@ -98,6 +104,11 @@ static func layout_padrao() -> Dictionary:
 	add.call("e_bastion", Vector2(115, -440), 28, "escudo_bastion", Vector2(0, 1))
 	add.call("e_dome", Vector2(182, -410), 28, "escudo_dome", Vector2(0, 1))
 	add.call("mochila", Vector2(280, -58), 30, "mochila", Vector2(0.5, 1))
+	# na água: drone de emergência e kit médico no lugar do tiro
+	add.call("a_drone", Vector2(-174, -186), 58, "drone", Vector2(1, 1))
+	add.call("a_kit", Vector2(-290, -130), 46, "kit", Vector2(1, 1))
+	# barra de fôlego (só desenhada pelo HUD; aqui para o editor poder mover)
+	add.call("folego", Vector2(22, -11), 14, "folego", Vector2(0, 1))
 	# barra de itens (6 casas de 76 px, centrada)
 	for i in 6:
 		add.call("hot%d" % i, Vector2(-200 + i * 80, -58), 38, "", Vector2(0.5, 1))
@@ -125,7 +136,7 @@ func _is_visible(name: String) -> bool:
 		return name == "sprint" and not in_ship
 	if in_ship:
 		return name == "eject"
-	if name == "eject":
+	if name == "eject" or name == "folego":
 		return false
 	if name == "swap":
 		return context_swap != ""
@@ -133,6 +144,12 @@ func _is_visible(name: String) -> bool:
 		return dirigindo
 	if name == "mochila":
 		return not dirigindo and pode_mochila
+	if name.begins_with("a_"):
+		return na_agua and not dirigindo and (tem_drone if name == "a_drone" else tem_kit)
+	if na_agua and name in DE_COMBATE:
+		return false
+	if name.begins_with("e_") and na_agua:
+		return false
 	if name.begins_with("e_"):
 		return tem_escudo and not dirigindo
 	if name == "construir" or name.begins_with("b_"):
@@ -274,4 +291,8 @@ func _draw() -> void:
 			var w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 			draw_string(font, c + Vector2(-w * 0.5, fs * 0.35), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
 		else:
-			desenhar_botao(self, name, b.label, c, r, alfa, active)
+			# nadando, AGACHAR mergulha e PULAR sobe: o desenho do botão acompanha
+			if nadando and name in ["crouch", "jump"]:
+				desenhar_botao(self, "nado", "descer" if name == "crouch" else "subir", c, r, alfa, active)
+			else:
+				desenhar_botao(self, name, b.label, c, r, alfa, active)

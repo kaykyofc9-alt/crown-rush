@@ -18,7 +18,6 @@ var _n := 0
 var _h := PackedFloat32Array()
 var _mat_terreno: ShaderMaterial
 var _mat_estrada: ShaderMaterial
-var _mat_agua: ShaderMaterial
 var _ruido: Texture2D
 var _far: Array = []         # MeshInstance3D por bloco de 1 km
 var _near_nodes: Array = []  # Node3D por bloco de 1 km (filhos = blocos de 250 m)
@@ -166,26 +165,21 @@ func _extras_bioma() -> void:
 		mi.position = Vector3(c.x, height_at(c.x, c.y) + 0.02, c.y)
 		mi.name = "LagoGelo"
 		add_child(mi)
-	# água rasa e turva do brejo (mesmo shader da água, cores de pântano)
+	# água rasa e turva do brejo
 	var bc := L.px(L.BREJO_PX)
-	var am := _mat_agua.duplicate() as ShaderMaterial
-	am.set_shader_parameter("raso", Color(0.30, 0.40, 0.22))
-	am.set_shader_parameter("medio", Color(0.20, 0.30, 0.17))
-	am.set_shader_parameter("fundo", Color(0.13, 0.20, 0.12))
-	am.set_shader_parameter("espuma", Color(0.45, 0.52, 0.34))
 	var pm := CylinderMesh.new()
 	pm.top_radius = L.BREJO_RAIO
 	pm.bottom_radius = L.BREJO_RAIO
-	pm.height = 0.02
+	pm.height = 0.0
 	pm.radial_segments = 48
-	pm.rings = 1
+	pm.rings = 0
+	pm.cap_bottom = false
 	var brejo := MeshInstance3D.new()
 	brejo.mesh = pm
-	brejo.material_override = am
-	brejo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	brejo.position = Vector3(bc.x, L.BREJO_NIVEL, bc.y)
 	brejo.name = "Brejo"
-	add_child(brejo)
+	_pintar_agua(brejo, AGUA_PANTANO)
+	_plantas_brejo(bc)
 	# lava no fundo da cratera
 	var vc := L.px(L.VULCAO_PX)
 	# lago de lava cobre o fundo todo: nível do ponto mais alto do fundo da cratera
@@ -235,12 +229,6 @@ func _make_materials() -> void:
 	_mat_estrada = ShaderMaterial.new()
 	_mat_estrada.shader = load("res://shaders/yamato_estrada.gdshader")
 	_mat_estrada.set_shader_parameter("ruido", _ruido)
-	_mat_agua = ShaderMaterial.new()
-	_mat_agua.shader = load("res://shaders/yamato_agua.gdshader")
-	_mat_agua.set_shader_parameter("ruido", _ruido)
-	_mat_agua.set_shader_parameter("alturas", load(DIR + "alturas_tex.res"))
-	_mat_agua.set_shader_parameter("tamanho_mapa", L.MAP_SIZE)
-	_mat_agua.set_shader_parameter("ondas", 0.0 if quality == 0 else 0.25)
 
 func _apply_materials(mi: MeshInstance3D) -> void:
 	var m := mi.mesh
@@ -418,23 +406,124 @@ func preload_around(p: Vector3) -> void:
 
 # ---------------------------------------------------------------- água e céu
 func _water() -> void:
-	var lake := MeshInstance3D.new()
-	lake.name = "LagoRio"
-	lake.mesh = load(DIR + "agua.res")
-	lake.material_override = _mat_agua
-	lake.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(lake)
-	# Oceano: grade em anéis (mais densa perto da ilha) para as ondas.
-	var ocean := MeshInstance3D.new()
-	ocean.name = "Oceano"
-	var pm := PlaneMesh.new()
-	pm.size = Vector2(16000, 16000)
-	pm.subdivide_width = 160
-	pm.subdivide_depth = 160
-	ocean.mesh = pm
-	ocean.material_override = _mat_agua
-	ocean.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(ocean)
+	for par: Array in [["Lago", "lago.res", AGUA_LAGO], ["Rio", "rio.res", AGUA_RIO]]:
+		var mi := MeshInstance3D.new()
+		mi.name = par[0]
+		mi.mesh = load(DIR + par[1])
+		_pintar_agua(mi, par[2])
+	_oceano = MeshInstance3D.new()
+	_oceano.name = "Oceano"
+	_oceano.mesh = _malha_mar(quality)
+	_oceano.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	_oceano.custom_aabb = AABB(Vector3(-9000, -4, -9000), Vector3(18000, 8, 18000))
+	_pintar_agua(_oceano, AGUA_OCEANO)
+
+const AGUA_OCEANO := preload("res://resources/water/oceano.tres")
+const AGUA_LAGO := preload("res://resources/water/lago.tres")
+const AGUA_RIO := preload("res://resources/water/rio.tres")
+const AGUA_PANTANO := preload("res://resources/water/pantano.tres")
+var _oceano: MeshInstance3D
+var _mats_agua: Array[ShaderMaterial] = []
+
+func _pintar_agua(mi: MeshInstance3D, p: WaterProfile) -> void:
+	var m := p.criar_material(quality, _ruido, load(DIR + "alturas_tex.res"), L.MAP_SIZE)
+	_mats_agua.append(m)
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+
+## Mar em anéis em volta da câmera: triângulos pequenos perto (as ondas aparecem) e enormes
+## no horizonte. São 5 vezes menos triângulos que a grade fixa que existia antes.
+static func _malha_mar(q: int) -> ArrayMesh:
+	var lados: int = [40, 64, 80, 96][q]
+	var razao: float = [1.3, 1.16, 1.13, 1.11][q]
+	var raios := PackedFloat32Array()
+	var r := 3.0
+	while r < 9000.0:
+		raios.append(r)
+		r *= razao
+	raios.append(9000.0)
+	var vs := PackedVector3Array([Vector3.ZERO])
+	for rr in raios:
+		for k in lados:
+			var a := TAU * k / lados
+			vs.append(Vector3(cos(a) * rr, 0.0, sin(a) * rr))
+	var ix := PackedInt32Array()
+	for k in lados:
+		ix.append_array([0, 1 + k, 1 + (k + 1) % lados])
+	for i in raios.size() - 1:
+		for k in lados:
+			var a0 := 1 + i * lados + k
+			var a1 := 1 + i * lados + (k + 1) % lados
+			ix.append_array([a0, a0 + lados, a1, a1, a0 + lados, a1 + lados])
+	var ns := PackedVector3Array()
+	ns.resize(vs.size())
+	ns.fill(Vector3.UP)
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = vs
+	arr[Mesh.ARRAY_NORMAL] = ns
+	arr[Mesh.ARRAY_INDEX] = ix
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return m
+
+## Vitórias-régias e folhas boiando no pântano: um MultiMesh só, some além de 90 m.
+func _plantas_brejo(c: Vector2) -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in 11:                      # disco com um recorte, borda levantada
+		for a: float in [-1.0, i, i + 1.0]:
+			var ang := 0.28 + a / 11.0 * (TAU - 0.56)
+			st.set_color(Color(0.16, 0.34, 0.12) if a < 0.0 else Color(0.32, 0.5, 0.18))
+			st.set_normal(Vector3.UP)
+			st.add_vertex(Vector3.ZERO if a < 0.0 else Vector3(cos(ang), 0.06, sin(ang)))
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.roughness = 0.8
+	st.set_material(mat)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 41
+	var xfs: Array[Transform3D] = []
+	for t in 900:
+		if xfs.size() >= [30, 70, 110, 150][quality]:
+			break
+		var a := rng.randf() * TAU
+		var d := sqrt(rng.randf()) * L.BREJO_RAIO
+		var p := Vector2(c.x + cos(a) * d, c.y + sin(a) * d)
+		var prof := L.BREJO_NIVEL - height_at(p.x, p.y)
+		if prof > 0.1:
+			var e := rng.randf_range(0.12, 0.6)
+			xfs.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(e, e, e)), Vector3(p.x, L.BREJO_NIVEL + 0.03, p.y)))
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = st.commit()
+	mm.instance_count = xfs.size()
+	for i in xfs.size():
+		mm.set_instance_transform(i, xfs[i])
+	var mi := MultiMeshInstance3D.new()
+	mi.name = "PlantasBrejo"
+	mi.multimesh = mm
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visibility_range_end = L.BREJO_RAIO + 90.0
+	add_child(mi)
+
+func malha_oceano() -> MeshInstance3D:
+	return _oceano
+
+func materiais_agua() -> Array[ShaderMaterial]:
+	return _mats_agua
+
+## Onde fica cada água: as mesmas medidas das malhas (YamatoLayout).
+func corpos_agua() -> Array[WaterBody]:
+	var rio: Array = L.eixo_rio()
+	return [
+		WaterBody.plano(AGUA_OCEANO, L.SEA_LEVEL),
+		WaterBody.elipse(AGUA_LAGO, L.px(L.LAKE_PX), Vector2(L.LAKE_RX, L.LAKE_RZ) * 1.13, L.LAKE_LEVEL),
+		WaterBody.faixa(AGUA_RIO, rio[0], rio[1], L.RIO_MEIA),
+		WaterBody.elipse(AGUA_PANTANO, L.px(L.BREJO_PX), Vector2.ONE * L.BREJO_RAIO, L.BREJO_NIVEL),
+	]
 
 func _clouds() -> void:
 	var st := SurfaceTool.new()

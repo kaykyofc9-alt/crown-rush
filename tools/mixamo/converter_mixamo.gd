@@ -77,6 +77,9 @@ const CLIPES := {
 	"p_andar_tras": ["pacotes/pistola/pistol walk backward.fbx", 2, true],
 	"p_correr": ["pacotes/pistola/pistol run.fbx", 2, true],
 	"p_correr_tras": ["pacotes/pistola/pistol run backward.fbx", 2, true],
+	# --- água ---
+	"nadar": ["Swimming.fbx", 0, true],
+	"boiar": ["Treading Water.fbx", 0, true],
 	# --- obstáculos ---
 	"vault": ["Vault Over Box.fbx", 0, false],
 	"vault_obstaculo": ["mx6/Jump Over Obstacle.fbx", 2, false],

@@ -29,6 +29,7 @@ const GAIOLA := [[Vector3(0, 1.33, -0.8), Vector3(1.5, 0.56, 2.3)], [Vector3(0, 
 
 var arena: Node
 var motorista: Actor
+var agua: VehicleWaterController
 ## Câmera de perseguição deste veículo (distância/FOV por velocidade, atraso, curvas).
 var perfil_camera: PerfilCameraVeiculo = preload("res://resources/camera/buggy.tres")
 var vida: float = CONFIG.vida
@@ -61,6 +62,7 @@ func _ready() -> void:
 	collision_mask = Actor.LAYER_WORLD
 	motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
 	add_to_group("veiculos")
+	agua = VehicleWaterController.new(self, WaterManager.CONFIG)
 	var cs := CollisionShape3D.new()
 	var caixa := BoxShape3D.new()
 	caixa.size = Vector3(1.95, 0.67, 3.95)
@@ -121,7 +123,7 @@ func comandar(move: Vector2, freio: bool) -> void:
 	_freio_mao = freio
 
 func pode_entrar(a: Actor) -> bool:
-	return not destruido and motorista == null and a.alive and a.state == Actor.State.GROUND \
+	return not destruido and not agua.apagado and motorista == null and a.alive and a.state == Actor.State.GROUND \
 		and a.global_position.distance_to(global_position) < 3.4
 
 func entrar(a: Actor) -> void:
@@ -157,11 +159,12 @@ func _ponto_saida(a: Actor) -> Vector3:
 	q.collision_mask = Actor.MASCARA_CORPO
 	q.exclude = [a.get_rid()]
 	for local in [SAIDA, Vector3(-SAIDA.x, SAIDA.y, SAIDA.z), Vector3(0, 0, 2.75), Vector3(0, 0, -2.75),
-			Vector3(-2.2, 0, 1.6), Vector3(2.2, 0, 1.6), Vector3(-2.2, 0, -1.4), Vector3(2.2, 0, -1.4)]:
+			Vector3(-2.2, 0, 1.6), Vector3(2.2, 0, 1.6), Vector3(-2.2, 0, -1.4), Vector3(2.2, 0, -1.4), Vector3(0, 1.75, 0)]:
 		var p: Vector3 = global_transform * local
 		# assenta no chão do ponto (rampa, meio-fio)
 		var r := space.intersect_ray(PhysicsRayQueryParameters3D.create(p + Vector3.UP * 1.5, p + Vector3.DOWN * 2.0, Actor.LAYER_WORLD, [get_rid()]))
-		if not r.is_empty():
+		# (nadando sai na altura do banco, não no fundo)
+		if not r.is_empty() and not (agua.molhado() and agua.superficie - r.position.y > 1.6):
 			p.y = r.position.y
 		q.transform = Transform3D(Basis(), p + Vector3(0, cap.height * 0.5 + 0.08, 0))
 		if not space.intersect_shape(q, 1).is_empty():
@@ -172,6 +175,33 @@ func _ponto_saida(a: Actor) -> Vector3:
 			continue
 		return p + Vector3.UP * 0.05
 	return global_transform * Vector3(0, 1.75, 0)
+
+## Motor morto em água funda: o carro boia um pouco, embica e desce até o fundo.
+func _afundar(dt: float) -> void:
+	var apoios := _sondar_rodas()
+	var chao_y: float = apoios[4]
+	if agua.assentado(chao_y) and motorista == null and _som.playing == false:
+		if int(_t * 4.0) == int((_t - dt) * 4.0):
+			return
+	if _som.playing:
+		_som.pitch_scale = maxf(_som.pitch_scale - dt * 0.8, 0.3)
+		_som.volume_db -= dt * 26.0
+		if _som.volume_db < -40.0:
+			_som.stop()
+	agua.mover(dt, chao_y)
+	_vy = velocity.y
+	_no_chao = chao_y > -INF and global_position.y < chao_y + 0.12
+	move_and_slide()
+	if chao_y > -INF:
+		global_position.y = maxf(global_position.y, chao_y)
+	if _no_chao:
+		_animar(dt, apoios)
+		return
+	# descendo: a frente (motor e peso do motorista) vai antes
+	var k := smoothstep(0.7, 2.4, agua.fundo)
+	var alvo := global_basis.orthonormalized() * Basis.from_euler(Vector3(-0.3 * k, 0, sin(_t * 1.3) * 0.05))
+	var b := _visual.global_basis.orthonormalized().slerp(alvo, clampf(dt * 1.6, 0.0, 1.0))
+	_visual.global_transform = Transform3D(b, global_position)
 
 func assento() -> Transform3D:
 	return _visual.global_transform * Transform3D(Basis(), ASSENTO)
@@ -196,15 +226,19 @@ func _physics_process(dt: float) -> void:
 			_parado = 0.0
 	else:
 		_parado = 0.0
+	if agua.atualizar(dt):
+		_afundar(dt)
+		return
 	var c: Dictionary = CONFIG
 	# ---- chão (4 raios): plano das rodas e inclinação
 	var apoios := _sondar_rodas()
 	_normal = _normal_apoios(apoios) if _no_chao else _normal.lerp(Vector3.UP, clampf(dt * 2.0, 0.0, 1.0)).normalized()
 	var tracao := smoothstep(c.tracao_zero, c.tracao_cheia, _normal.y) if _no_chao else 0.0
 	# ---- motor / freio
-	if destruido:
+	if destruido or agua.apagado:
 		_acel_in = 0.0
-	var quer := _acel_in
+		_freio_mao = _freio_mao or agua.apagado
+	var quer := _acel_in * agua.forca_motor()
 	if quer > 0.05:
 		if velocidade < -0.3:
 			velocidade = move_toward(velocidade, 0.0, c.freio * dt)
@@ -216,6 +250,7 @@ func _physics_process(dt: float) -> void:
 		else:
 			velocidade = maxf(velocidade + c.acel * tracao * 0.6 * quer * dt, -c.vel_re * 1.6)
 	velocidade = move_toward(velocidade, 0.0, (c.arrasto + 0.012 * velocidade * velocidade) * dt)
+	velocidade *= agua.resistencia(dt)
 	if _freio_mao:
 		velocidade = move_toward(velocidade, 0.0, c.freio * 0.8 * dt)
 	# encosta: a gravidade puxa o carro morro abaixo (freio de mão segura em rampa leve)
@@ -363,7 +398,7 @@ func _som_motor(dt: float) -> void:
 	var alvo := 0.8 + dentro * 0.9 + marcha * 0.12 + carga * 0.15
 	_som.pitch_scale = lerpf(_som.pitch_scale, alvo, clampf(dt * 6.0, 0.0, 1.0))
 	_som.volume_db = lerpf(_som.volume_db, -10.0 + carga * 5.0 + rot * 3.0, clampf(dt * 5.0, 0.0, 1.0))
-	if motorista == null and absf(velocidade) < 0.3:
+	if (motorista == null and absf(velocidade) < 0.3) or agua.apagado:
 		_som.stop()
 
 func _bater(perda: float) -> void:

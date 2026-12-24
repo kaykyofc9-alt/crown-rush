@@ -75,6 +75,11 @@ var aiming := false
 var alive := true
 var arma := -1                    # WeaponData.Kind ou -1
 var sliding := false
+## Na água: 0 = não nada, 1 = na superfície, 2 = mergulhado.
+var nado := 0
+var _w_nada := 0.0          # 0 = boiando em pé, 1 = braçadas
+var _nado_ang := 0.0        # o corpo vira para onde nada (de lado, de costas)
+var _nado_inc := 0.0        # mergulhando: aponta para baixo/cima
 var dirigindo := false           # sentado ao volante (Buggy)
 var volante := 0.0                # -1..1 esterço (mãos giram o volante)
 var vault := -1.0                 # pulo de obstáculo 0..1 (negativo = não)
@@ -326,7 +331,7 @@ func atualizar(dt: float) -> void:
 	dt = minf(dt, 0.1)
 	# rolando ou pendurado no drone a arma vai para as costas (some): corpo de mãos livres
 	var arma_mao := arma
-	if rolar >= 0.0 or drone > 0.0:
+	if rolar >= 0.0 or drone > 0.0 or nado > 0:
 		arma = -1
 	_atualizar(dt)
 	arma = arma_mao
@@ -1208,6 +1213,30 @@ const PULO_FAIXA := {
 	"pulo_frente": Vector2(0.08, 0.68),
 }
 
+## Nadando: braçadas (clipe Swimming) quando anda, boiando em pé (Treading Water) parado.
+## Os dois são clipes do Mixamo; a altura e a inclinação vêm do estado na água.
+const NADO_QUADRIL := 1.24      # deitado na superfície (a linha d'água fica em 1,44)
+const BOIA_QUADRIL := 0.93
+func _mx_nadar(dt: float, md: Vector3) -> bool:
+	var vh := Vector2(vel_local.x, vel_local.z).length()
+	var quer := smoothstep(0.5, 1.8, maxf(vh, absf(vel_y) * 0.8 if nado == 2 else 0.0)) if usando == "" and drone <= 0.0 else 0.0
+	_w_nada = lerpf(_w_nada, quer, 1.0 - exp(-dt * 5.0))
+	var alvo := atan2(md.x, md.z) if md.length() > 0.1 and vh > 0.5 and drone <= 0.0 else 0.0
+	_nado_ang = lerp_angle(_nado_ang, alvo, 1.0 - exp(-dt * 6.0))
+	var inc := clampf(-vel_y / 3.0, -1.0, 1.0) * lerpf(1.1, 0.55, clampf(vh / 3.0, 0.0, 1.0)) if nado == 2 else 0.0
+	_nado_inc = lerpf(_nado_inc, inc, 1.0 - exp(-dt * 4.0))
+	var cn := _clipe("nadar")
+	_mx_fase = fposmod(_mx_fase + dt * lerpf(0.6, 1.35, clampf(vh / 5.5, 0.0, 1.0)) / cn.duracao(), 1.0)
+	var acc := _mx_somar("boiar", _mx_t, 1.0 - _w_nada, 0.0)
+	acc = _mx_somar("nadar", _mx_fase * cn.duracao(), _w_nada, acc)
+	var balanco := sin(_mx_fase * TAU) * 0.03 * _w_nada
+	_mx_quadril = Vector3(0.0, lerpf(BOIA_QUADRIL, NADO_QUADRIL, _w_nada) + balanco, 0.0)
+	if absf(_nado_ang) > 0.01 or absf(_nado_inc) > 0.01:
+		var g := Quaternion(Vector3.UP, _nado_ang) * Quaternion(Vector3.RIGHT, _nado_inc)
+		for i in 22:
+			_mx[i] = g * (_mx[i] as Quaternion)
+	return acc > 0.0
+
 ## Monta a pose Mixamo do quadro conforme velocidade e direção. Devolve false se não há clipe.
 func _mx_amostrar(dt: float, agach: bool, md: Vector3) -> bool:
 	if _mx.is_empty():
@@ -1235,6 +1264,8 @@ func _mx_amostrar(dt: float, agach: bool, md: Vector3) -> bool:
 			for i in 22:
 				_mx[i] = gq * (_mx[i] as Quaternion)
 		return acc > 0.0
+	if nado > 0 and _clipe("nadar") != null and _clipe("boiar") != null:
+		return _mx_nadar(dt, md)
 	if stance == Actor.Stance.PRONE:
 		var cd := _clipe("deitado_frente")
 		if cd != null and speed > 0.05:

@@ -52,6 +52,7 @@ var banco_asa := 0.0
 var tempo_abertura := 0.4
 var abertura := 0.0
 var sliding := false
+var nado := 0                      # 0 = não, 1 = na superfície, 2 = mergulhado
 ## Pulo de obstáculo: progresso 0..1 (negativo = não), onde a mão apoia (espaço local) e se sobe em cima.
 var vault := -1.0
 var vault_mao := Vector3.ZERO     # no mundo
@@ -578,6 +579,7 @@ func _pose_rig(delta: float, speed: float, on_floor: bool, state: int, stance: i
 	rig.aiming = aiming
 	rig.alive = alive
 	rig.sliding = sliding
+	rig.nado = nado
 	rig.dirigindo = dirigindo
 	rig.volante = volante
 	rig.vault = vault

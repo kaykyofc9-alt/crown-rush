@@ -13,6 +13,7 @@ var vida := D.DRONE_VIDA
 var recarga_ate := 0.0
 var _t := 0.0
 var _y_alvo := 0.0
+var _t_max := 0.0
 var _modelo: Node3D
 var _helices: Array[Node3D] = []
 var usos := 0
@@ -79,7 +80,9 @@ func conduzir(delta: float) -> bool:
 		_segurar(clampf(_t / D.DRONE_ATIVACAO, 0.05, 1.0))
 		if _t >= D.DRONE_ATIVACAO:
 			fase = Fase.SUBINDO
-			_y_alvo = dono.global_position.y + D.DRONE_ALTURA
+			# debaixo d'água: primeiro puxa até a superfície, e a subida conta a partir dela
+			_y_alvo = maxf(dono.global_position.y, dono.agua.superficie) + D.DRONE_ALTURA
+			_t_max = _t + (_y_alvo - dono.global_position.y) / D.DRONE_VELOCIDADE + 1.0
 		return false   # armando: o personagem ainda está no chão
 	# subindo: vertical fixa; na horizontal vai para a frente e obedece ao analógico
 	var dir := dono._wish_dir()
@@ -98,7 +101,7 @@ func conduzir(delta: float) -> bool:
 		var cabeca := dono.global_position + Vector3.UP * 2.6
 		var q := PhysicsRayQueryParameters3D.create(cabeca, cabeca + Vector3.UP * 0.5, Actor.LAYER_WORLD, [dono.get_rid()])
 		bateu = not dono.get_world_3d().direct_space_state.intersect_ray(q).is_empty()
-	if dono.global_position.y >= _y_alvo or bateu or _t > D.DRONE_ATIVACAO + D.DRONE_ALTURA / D.DRONE_VELOCIDADE + 1.0:
+	if dono.global_position.y >= _y_alvo or bateu or _t > _t_max:
 		_encerrar(true)
 	return true
 

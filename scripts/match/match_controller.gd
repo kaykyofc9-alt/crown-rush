@@ -102,6 +102,10 @@ func _ready() -> void:
 	effects.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(effects)
 	Vidracas.efeitos = effects
+	agua = WaterManager.new()
+	agua.name = "Agua"
+	add_child(agua)
+	agua.setup(island, self, Settings.quality)
 	ponto_fraco = PontoFraco.new()
 	ponto_fraco.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(ponto_fraco)
@@ -791,6 +795,7 @@ func has_line_of_sight(a: Actor, b: Actor) -> bool:
 
 # ---------------------------------------------------------------- efeitos
 ## Buggies nas vagas escolhidas pelo mapa (Yamatō); a ilha antiga não tem veículos.
+var agua: WaterManager
 var veiculos: Array[Veiculo] = []
 func _spawn_veiculos() -> void:
 	if not island.has_method("vagas_veiculos"):
@@ -954,6 +959,8 @@ func _on_actor_died(victim: Actor, killer: Actor, source: String, headshot: bool
 			causa_morte = "Eliminado por %s (%s)" % [killer.display_name, source]
 		elif source == "Tempestade":
 			causa_morte = "Eliminado pela tempestade"
+		elif source == "Afogamento":
+			causa_morte = "Você se afogou"
 		elif source == "Queda":
 			causa_morte = "Eliminado por dano de queda"
 		else:
@@ -1072,7 +1079,7 @@ func _process(delta: float) -> void:
 	if player.state == Actor.State.GROUND and bau_perto(player.global_position) != null:
 		touch.context_swap = "Abrir baú"
 	if player.veiculo:
-		touch.context_swap = "Sair do buggy"
+		touch.context_swap = "SAIR" if player.veiculo.agua.apagado else "Sair do buggy"
 	elif player.veiculo_perto():
 		touch.context_swap = "Dirigir"
 	hud.swap_hint = touch.context_swap

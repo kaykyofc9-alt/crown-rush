@@ -21,6 +21,8 @@ var dive := false
 var switch_to := -2             # -2 = nada, -1 = corpo a corpo, 0..2 = slot
 var cycle_weapon := false
 var exit_ship := false
+var mergulhar := false          # segurado: desce nadando
+var drone_pressed := false      # pulso: usa o drone direto (sem escolher a casa dele)
 var escudo := 0                 # pulso: 1..3 = alternar esse escudo, -1 = alternar o último
 var aim_origin := Vector3.ZERO  # origem do raio de mira (câmera ou olhos)
 var aim_dir := Vector3.FORWARD
@@ -38,4 +40,5 @@ func clear_pulses() -> void:
 	switch_to = -2
 	cycle_weapon = false
 	exit_ship = false
+	drone_pressed = false
 	escudo = 0

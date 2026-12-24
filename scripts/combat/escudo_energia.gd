@@ -48,6 +48,8 @@ static func agora() -> float:
 	return Time.get_ticks_msec() / 1000.0
 
 func pode_ligar(t: int) -> bool:
+	if not WaterActionPolicy.pode(dono, WaterActionPolicy.Acao.ESCUDO):
+		return false
 	return dono.alive and t != D.Tipo.NENHUM and energia >= D.ENERGIA_MIN_ATIVAR \
 		and agora() >= bloqueado_ate and agora() >= _troca_ate and integridade > 1.0 \
 		and dono.state == Actor.State.GROUND and dono.veiculo == null \

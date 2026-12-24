@@ -91,7 +91,7 @@ func _montar_visual(c: Vector3) -> void:
 	var caixa := AABB(c - Vector3(raio + 2, 400, raio + 2), Vector3(raio * 2 + 4, 800, raio * 2 + 4))
 	for mi in _malhas(mapa):
 		var nome := String(mi.get_path()).replace("/root/", "")
-		var agua := nome.contains("LagoRio") or nome.contains("Oceano") or nome.contains("Nuv")
+		var agua := nome.contains("/Lago") or nome.contains("/Rio") or nome.contains("Brejo") or nome.contains("Oceano") or nome.contains("Nuv")
 		if agua or not mi.is_visible_in_tree() or mi.mesh == null:
 			continue
 		var gaabb := mi.global_transform * mi.get_aabb()

@@ -91,6 +91,20 @@ static func desenhar(ci: CanvasItem, nome: String, c: Vector2, r: float, cor: Co
 			ci.draw_arc(c + Vector2(0, r * 0.05), r * 0.5, PI * 1.05, PI * 2.1, 14, cor, w * 1.3)
 			var p := c + Vector2(-r * 0.5, r * 0.12)
 			ci.draw_colored_polygon(PackedVector2Array([p + Vector2(-r * 0.22, -r * 0.05), p + Vector2(r * 0.22, -r * 0.05), p + Vector2(0, r * 0.3)]), cor)
+		"subir", "descer":   # seta sobre a linha d'água
+			var s := -1.0 if nome == "subir" else 1.0
+			var y0 := c.y - s * r * 0.45
+			ci.draw_line(Vector2(c.x, y0), Vector2(c.x, c.y + s * r * 0.5), cor, w * 1.6)
+			ci.draw_colored_polygon(PackedVector2Array([Vector2(c.x - r * 0.42, c.y + s * r * 0.3), Vector2(c.x + r * 0.42, c.y + s * r * 0.3), Vector2(c.x, c.y + s * r * 0.85)]), cor)
+			var ond := PackedVector2Array()
+			for i in 13:
+				ond.append(Vector2(c.x + (i / 6.0 - 1.0) * r * 0.85, y0 - s * r * 0.2 + sin(i * 1.05) * r * 0.1))
+			ci.draw_polyline(ond, cor, w)
+		"folego":   # bolhas de ar
+			for b: Vector3 in [Vector3(-0.2, 0.25, 0.5), Vector3(0.45, -0.15, 0.32), Vector3(0.05, -0.62, 0.22)]:
+				var bc := c + Vector2(b.x, b.y) * r
+				ci.draw_arc(bc, b.z * r, 0, TAU, 20, cor, w)
+				ci.draw_arc(bc, b.z * r * 0.6, PI, PI * 1.5, 6, cor, w * 0.8)
 		"engrenagem":
 			for i in 8:
 				var d := Vector2.from_angle(TAU * i / 8.0)

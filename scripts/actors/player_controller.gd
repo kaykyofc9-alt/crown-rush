@@ -43,8 +43,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_V:
 				actor.input.escudo = -1                      # liga/desliga o último escudo
 			KEY_G:
-				# G: vai direto para a casa da granada (se tiver)
-				if actor.inventory.granada_slot != Inventory.SEM_CASA:
+				# G: vai direto para a casa da granada (se tiver); na água, usa o drone
+				if actor.agua.molhado():
+					actor.input.drone_pressed = true
+				elif actor.inventory.granada_slot != Inventory.SEM_CASA:
 					actor.input.switch_to = actor.inventory.granada_slot
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		_mouse_look += event.relative
@@ -128,8 +130,17 @@ func _process(delta: float) -> void:
 		if touch.pressed("jump"):
 			inp.jump_pressed = true
 			inp.exit_ship = true
-		if touch.pressed("crouch"):
+		touch.na_agua = actor.agua.molhado() and actor.veiculo == null and actor.state == Actor.State.GROUND
+		touch.nadando = actor.agua.nadando
+		touch.tem_drone = actor.drone != null
+		touch.tem_kit = actor.inventory.medkits > 0
+		inp.mergulhar = actor.agua.nadando and touch.is_down("crouch")
+		if touch.pressed("crouch") and not actor.agua.nadando:
 			inp.crouch_pressed = true
+		if touch.pressed("a_drone"):
+			inp.drone_pressed = true
+		if touch.pressed("a_kit"):
+			inp.switch_to = Inventory.KIT
 		if touch.pressed("prone"):
 			inp.prone_pressed = true
 		if touch.pressed("slide"):
@@ -192,7 +203,8 @@ func _process(delta: float) -> void:
 		if Input.is_action_just_pressed("jump"):
 			inp.jump_pressed = true
 			inp.exit_ship = true
-		if Input.is_action_just_pressed("crouch"):
+		inp.mergulhar = actor.agua.nadando and Input.is_action_pressed("crouch")
+		if Input.is_action_just_pressed("crouch") and not actor.agua.nadando:
 			inp.crouch_pressed = true
 		if Input.is_action_just_pressed("prone"):
 			inp.prone_pressed = true
@@ -220,6 +232,8 @@ func _process(delta: float) -> void:
 			else:
 				inp.switch_to = -1
 
+	if actor.agua.molhado():
+		_aim_toggle = false     # saiu da água: não volta mirando sozinho
 	if arena.mochila != null and arena.mochila.aberta:
 		# mexendo na mochila: anda, mas não atira, não mira e não gira a câmera
 		inp.fire = false

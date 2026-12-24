@@ -13,6 +13,18 @@ func build(_rules: MatchConfig, _seed_value: int, _quality: int) -> void:
 func height_at(_x: float, _z: float) -> float:
 	return 0.0
 
+## Regiões de água do mapa (WaterManager consulta). Padrão: mar na altura zero.
+func corpos_agua() -> Array[WaterBody]:
+	return [WaterBody.plano(preload("res://resources/water/oceano.tres"), 0.0)]
+
+## Materiais de água que recebem o relógio das ondas e a cor do céu.
+func materiais_agua() -> Array[ShaderMaterial]:
+	return []
+
+## Malha do mar que acompanha a câmera (null = fixa).
+func malha_oceano() -> MeshInstance3D:
+	return null
+
 func is_land(x: float, z: float) -> bool:
 	return height_at(x, z) > 1.2
 

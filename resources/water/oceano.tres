@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="WaterProfile" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/water/water_profile.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+nome = "Oceano"
+tipo = 0
+cor_rasa = Color(0.25, 0.86, 0.8, 1)
+cor_media = Color(0.05, 0.55, 0.7, 1)
+cor_funda = Color(0.015, 0.13, 0.34, 1)
+opacidade_rasa = 0.28
+opacidade_funda = 0.97
+profundidade_opaca = 7.0
+altura_onda = 0.42
+velocidade_onda = 1.0
+espuma = 1.0
+resistencia_rasa = 0.08
+resistencia_funda = 0.3
+cor_submersa = Color(0.06, 0.52, 0.64, 1)
+visibilidade = 28.0

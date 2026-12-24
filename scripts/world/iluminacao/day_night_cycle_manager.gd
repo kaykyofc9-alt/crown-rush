@@ -145,6 +145,14 @@ func _cor(k: String) -> Color:
 	var t: PackedColorArray = _tab_cor[k]
 	return t[i].lerp(t[i + 1], x - i)
 
+## Cor do céu desta hora ("ceu_topo", "ceu_horizonte"...): a água usa no reflexo.
+func cor_ceu(k: String) -> Color:
+	return _cor(k)
+
+## Mostra ou esconde a cúpula do céu (câmera debaixo d'água).
+func mostrar_ceu(sim: bool) -> void:
+	_cupula.visible = sim
+
 func _val(k: String) -> float:
 	var x := normalized_time * N
 	var i := int(x)

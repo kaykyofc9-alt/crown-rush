@@ -165,6 +165,8 @@ func update(delta: float) -> void:
 	_granada_cd -= delta
 	_slide_cd -= delta
 	_farm_cd -= delta
+	if _na_agua(delta):
+		return
 	_think -= delta
 	if _think <= 0.0:
 		_think = 0.25 + _rng.randf() * 0.1
@@ -290,6 +292,68 @@ func _act(delta: float) -> void:
 	if w != null and mode != Mode.FIGHT and not w.is_melee() and w.mag < w.data.magazine / 2:
 		inp.reload_pressed = true
 	_escudo_e_drone(delta)
+
+## Água: as mesmas regras do jogador (sem arma, sem escudo). Ordem: sair do carro que afunda,
+## respirar, usar o drone se está longe da margem, nadar até a terra, curar se ninguém ataca.
+## A margem é procurada por amostras de altura do terreno (sem malha de navegação).
+var _margem := Vector3.INF
+var _margem_t := 0.0
+func _na_agua(delta: float) -> bool:
+	var g := actor.agua
+	if actor.veiculo != null:
+		if actor.veiculo.agua.apagado:
+			actor.swap_with_nearest()
+		return false
+	if not g.na_agua():
+		_margem = Vector3.INF
+		return false
+	if not g.nadando and g.imersao < 0.9:
+		return false                    # água rasa: segue andando para onde ia
+	var inp := actor.input
+	inp.fire = false
+	inp.aim = false
+	inp.sprint = true
+	inp.mergulhar = false
+	inp.jump_held = g.cabeca_submersa()
+	var pos := actor.global_position
+	_margem_t -= delta
+	if _margem_t <= 0.0:
+		_margem_t = 1.5
+		_margem = _achar_margem(pos)
+	var longe := 999.0
+	if _margem != Vector3.INF:
+		var d := _margem - pos
+		d.y = 0.0
+		longe = d.length()
+		_face(d)
+		inp.move = Vector2(0, 1)
+	else:
+		var z: ZoneController = arena.zone
+		_face(Vector3(z.center.x, 0, z.center.y) - Vector3(pos.x, 0, pos.z))
+		inp.move = Vector2(0, 1)
+	# batendo num barranco ou píer: tenta subir
+	if actor.is_on_wall() and _rng.randf() < delta * 3.0:
+		inp.jump_pressed = true
+	var dr := actor.drone
+	if dr != null and (longe > 45.0 or g.folego.fracao() < 0.3) and dr.impedimento() == "" and actor.usar_drone():
+		if _margem != Vector3.INF:
+			landing = _margem
+			_avaliou_pouso = true
+	elif actor.health < actor.max_health * 0.5 and actor.inventory.medkits > 0 and _dano_rec < 1.0 and not g.cabeca_submersa():
+		inp.heal_pressed = true
+	return true
+
+func _achar_margem(pos: Vector3) -> Vector3:
+	var m := WaterManager.atual
+	var ini := _rng.randf() * TAU
+	for r: float in [6.0, 12.0, 22.0, 38.0, 60.0, 95.0, 150.0, 240.0]:
+		for i in 12:
+			var a := ini + TAU * i / 12.0
+			var x := pos.x + cos(a) * r
+			var z := pos.z + sin(a) * r
+			if m.superficie(x, z) == -INF:
+				return Vector3(x, arena.island.height_at(x, z), z)
+	return Vector3.INF
 
 ## Escudo: liga quando está vulnerável em combate (recarregando, curando, atrás da cobertura
 ## levando tiro). Dome para curar, Guard contra inimigo de frente e longe, Bastion perto.
