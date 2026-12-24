@@ -112,7 +112,7 @@ func _geral() -> void:
 	_secao("ASSISTÊNCIA DE MIRA")
 	_opcoes("No toque", MODOS_ASSIST, Settings.assist_toque, func(i: int) -> void: Settings.assist_toque = i)
 	_opcoes("No mouse", MODOS_ASSIST, Settings.assist_mouse, func(i: int) -> void: Settings.assist_mouse = i)
-	_nota("Padrão: atirando, a mira gruda no peito de quem você já está mirando; puxe para cima para acertar a capa. Precisão: metade da força. Controle total: sem ajuda. Snipers e a mira 8x são sempre manuais.")
+	_nota("Padrão: segure o tiro e a mira gruda no peito de quem você já está mirando; puxe para cima para acertar a capa. Precisão: metade da força. Controle total: sem ajuda. Snipers e a mira 8x são sempre manuais.")
 	_secao("CÂMERA E COMBATE")
 	_opcoes("Curva da câmera", ["Linear", "Exponencial"], Settings.curva_mira, func(i: int) -> void: Settings.curva_mira = i)
 	_nota("Linear: o dedo/mouse move a câmera do jeito que vier (bom para acompanhar de perto). Exponencial: movimentos pequenos ficam mais suaves (microajustes de longe) e os grandes, rápidos.")

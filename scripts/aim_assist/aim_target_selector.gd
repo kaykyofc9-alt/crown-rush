@@ -30,7 +30,7 @@ func atualizar(dt: float, eu: Actor, arena: Node, cam: Vector3, frente: Vector3,
 		if not is_instance_valid(alvo) or not alvo.alive:
 			esperando_intencao = true
 			soltar()
-		elif not _serve(alvo, eu) or _angulo(alvo, cam, frente) > p.angulo_aquisicao + _cfg.angulo_manter_mais or alvo.global_position.distance_to(eu.global_position) > alcance * 1.05:
+		elif not _serve(alvo, eu) or _angulo(alvo, cam, frente) > _cone(p, alvo.ponto_peito().distance_to(cam)) + _cfg.angulo_manter_mais or alvo.global_position.distance_to(eu.global_position) > alcance * 1.05:
 			soltar()
 		elif _visao_t <= 0.0:
 			_visao_t = _cfg.conferir_visao
@@ -52,12 +52,13 @@ func atualizar(dt: float, eu: Actor, arena: Node, cam: Vector3, frente: Vector3,
 		var para := a.ponto_peito() - cam
 		var d := para.length()
 		var cosseno := para.dot(frente) / maxf(d, 0.01)
-		if cosseno < 0.98:
+		if cosseno < 0.96:
 			continue
 		var ang := rad_to_deg(acos(minf(cosseno, 1.0)))
-		if ang > p.angulo_aquisicao:
+		var cone := _cone(p, d)
+		if ang > cone:
 			continue
-		var nota := ang / p.angulo_aquisicao + 0.25 * d / alcance
+		var nota := ang / cone + 0.25 * d / alcance
 		if a == alvo:
 			nota -= _cfg.vantagem_atual
 		if manual.length_squared() > 0.0025:
@@ -82,6 +83,10 @@ func atualizar(dt: float, eu: Actor, arena: Node, cam: Vector3, frente: Vector3,
 		return
 	visivel = true
 	_visao_t = _cfg.conferir_visao
+
+## Abertura (graus) em que a mira pega alguém: de perto o corpo ocupa mais ângulo.
+func _cone(p: AimAssistProfile, dist: float) -> float:
+	return clampf(rad_to_deg(atan(_cfg.raio_pega / maxf(dist, 0.5))), p.angulo_aquisicao, _cfg.angulo_maximo)
 
 func _serve(a: Actor, eu: Actor) -> bool:
 	return a.alive and a.team != eu.team and a.state == Actor.State.GROUND and a.visible and a.veiculo == null and not a.agua.mergulhado

@@ -4,7 +4,7 @@
 
 [resource]
 script = ExtResource("1")
-intensidade = 0.7
+intensidade = 0.95
 alcance = 65.0
-angulo_aquisicao = 4.0
+angulo_aquisicao = 5.5
 

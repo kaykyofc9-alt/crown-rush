@@ -72,6 +72,11 @@ func _ready() -> void:
 	for k in 3:
 		await _por(20.0)          # a câmera termina de chegar à plataforma
 		await _quadros(0.5)
+	if "--combate" in OS.get_cmdline_user_args():
+		await _combate()
+		print("MIRA_FIM falhas=%d" % falhas)
+		get_tree().quit()
+		return
 	await _atracao()
 	await _capa()
 	if "--foto" in OS.get_cmdline_user_args():
@@ -117,6 +122,8 @@ func _atirar(on: bool) -> void:
 ## Pede ao toque um giro em graus (antes da resistência).
 func _arrastar(lado: float, cima: float) -> void:
 	var g := PlayerController.LOOK_DEG_PER_PIXEL * Settings.sensitivity
+	if eu.aiming:
+		g *= Settings.sens_mira(m.rig.zoom) * m.rig.escala_sens_mira()
 	m.touch._look_accum += Vector2(lado / g, -cima / (g * 0.85)) * m.touch._scale
 
 ## Coloca todos no lugar e aponta com um desvio (graus) do peito do alvo.
@@ -180,7 +187,7 @@ func _atracao() -> void:
 	await _quadros(0.6, func(t: float, _d: float) -> void:
 		if marcas.size() < 3 and t >= [0.1, 0.25, 0.5][marcas.size()]:
 			marcas.append(_erro().length()))
-	_ok(_erro().length() < e0.length() * 0.45 and marcas[0] > e0.length() * 0.6, "atirando a mira vai ao peito aos poucos: %.2f° -> %.2f / %.2f / %.2f" % [e0.length(), marcas[0], marcas[1], marcas[2]])
+	_ok(marcas[1] < 0.35 and marcas[0] > e0.length() * 0.1, "atirando a mira gruda no peito em 1/4 de segundo, sem teleportar: %.2f° -> %.2f / %.2f / %.2f" % [e0.length(), marcas[0], marcas[1], marcas[2]])
 	print("CURVA %.3f %.3f %.3f" % marcas)
 	_ok(_altura() < alvo.head_line(), "a atração não passa do pescoço (%.2f m)" % _altura())
 	await _por(20.0, 9.0, 0.0)
@@ -254,9 +261,78 @@ func _capa() -> void:
 		_atirar(true)
 		await _quadros(0.5)
 		subida.append(rad_to_deg(m.rig.pitch - p0))
-	_ok(subida[1] > subida[0] * 0.8, "o recuo continua: sobe %.2f° sem e %.2f° com assistência" % subida)
+	_ok(subida[1] < subida[0] * 0.25, "grudada, o coice não tira a mira do peito: sobe %.2f° sem e %.2f° com assistência" % subida)
+	await _por(20.0, 25.0, 0.0)
+	var p1 := m.rig.pitch
+	_atirar(true)
+	await _quadros(0.5)
+	_ok(rad_to_deg(m.rig.pitch - p1) > subida[0] * 0.8, "sem ninguém na mira o coice é o normal da arma (%.2f°)" % rad_to_deg(m.rig.pitch - p1))
+	await _por(20.0)
+	_atirar(true)
+	await _quadros(0.3)
 	_ok(pc.assist.puxada.fator < 0.05, "recuo não conta como puxada do jogador (fator %.2f)" % pc.assist.puxada.fator)
 	_sem_recuo(true)
+
+## O mesmo controlador, com os números do mouse (sem tela o mouse não pode ser capturado).
+class ComoMouse extends AimAssistController:
+	func aplicar(dx: float, dy: float, d: float, a: Actor, rig: CameraRig, arena: Node, atirando: bool, _t: bool) -> Vector2:
+		return super(dx, dy, d, a, rig, arena, atirando, false)
+
+## Troca de tiros de verdade: com o recuo da arma e o alvo indo de um lado para o outro como os
+## bots. Só segurar o gatilho tem que dar peito; puxar para cima tem que dar capa.
+func _combate() -> void:
+	var antes := pc.assist
+	for entrada in ["toque", "mouse", "mouse mirando"]:
+		pc.assist = AimAssistController.new() if entrada == "toque" else ComoMouse.new()
+		m.controller._aim_toggle = false
+		for arma in ([0, 1] if entrada != "mouse mirando" else [0]):
+			await _arma(arma)
+			for dist: float in [8.0, 15.0, 25.0, 40.0]:
+				var linha := []
+				for puxao: float in [0.0, 1.4, 2.5]:
+					m.controller._aim_toggle = entrada == "mouse mirando"
+					await _por(dist, 1.2, -0.6)
+					eu.inventory.held().mag = 999
+					alvo.yaw = -PI * 0.5
+					acertos = 0
+					capas = 0
+					var s := {"puxou": 0.0, "vira": 0.0, "lado": 1.0, "e": 0.0, "n": 0, "h": 0.0, "hn": 0, "ant": 0.0, "mag": 999}
+					var cabeca := rad_to_deg(atan((alvo.head_line() * 0.2 + 0.17) / (dist + 2.0)))
+					_atirar(true)
+					await _quadros(2.0, func(t: float, d: float) -> void:
+						s.vira -= d
+						if s.vira <= 0.0:
+							s.vira = 0.8
+							s.lado = -s.lado
+						alvo.input.move = Vector2(0, s.lado * 0.8)
+						if puxao > 0.0 and t > 0.4 and s.puxou < cabeca * puxao:
+							var g := cabeca * puxao * d / 0.14
+							s.puxou += g
+							_arrastar(0.0, g)
+						if t > 0.4:
+							s.e += absf(_erro().x)
+							s.n += 1
+						# altura da mira no instante de cada tiro (depois da puxada)
+						var mag := eu.inventory.held().mag
+						if mag < s.mag and t > 0.7:
+							s.h += s.ant
+							s.hn += 1
+						s.mag = mag
+						s.ant = _altura())
+					var tiros := 999 - eu.inventory.held().mag
+					linha.append([acertos * 100.0 / maxi(tiros, 1), capas * 100.0 / maxi(acertos, 1), s.h / maxi(s.hn, 1), s.e / s.n])
+				if dist <= 25.0:
+					var nome := "%s, %s, %d m" % [entrada, m.weapons[arma].display_name, dist]
+					_ok(linha[0][2] > 1.0 and linha[0][2] < 1.4, "%s: só segurando fica no peito (%.2f m)" % [nome, linha[0][2]])
+					_ok(linha[0][3] < 1.0, "%s: acompanha o alvo andando (atraso %.1f°)" % [nome, linha[0][3]])
+					_ok(linha[1][2] > 1.45 and linha[1][2] < 1.8, "%s: puxar leva à cabeça (%.2f m)" % [nome, linha[1][2]])
+					_ok(linha[2][2] > 1.45 and linha[2][2] < 1.85, "%s: puxar forte também (%.2f m)" % [nome, linha[2][2]])
+				print("COMBATE %-5s %-10s %2d m | segurar: %3d%% acertam, %3d%% capa, mira %.2f m, atraso %.1f° | puxar: %3d%% / %3d%% capa %.2f m | puxar forte: %3d%% / %3d%% capa %.2f m" % [entrada, m.weapons[arma].display_name, dist,
+					linha[0][0], linha[0][1], linha[0][2], linha[0][3], linha[1][0], linha[1][1], linha[1][2], linha[2][0], linha[2][1], linha[2][2]])
+	pc.assist = antes
+	m.controller._aim_toggle = false
+	alvo.input.move = Vector2.ZERO
+	await _arma(0)
 
 func _foto(nome: String) -> void:
 	await RenderingServer.frame_post_draw
@@ -339,7 +415,7 @@ func _movimento() -> void:
 				s.n += 1)
 		r.append(s.e / s.n)
 	Settings.assist_toque = 0
-	_ok(r[1] < r[0] * 0.8 and r[1] > 0.4, "alvo correndo de lado: atraso médio %.1f° sem e %.1f° com (ajuda, mas não gruda sozinha)" % r)
+	_ok(r[1] < 1.0, "alvo correndo de lado: atraso médio %.1f° sem e %.1f° com assistência (gruda e acompanha)" % r)
 	alvo.input.move = Vector2.ZERO
 
 func _dois() -> void:

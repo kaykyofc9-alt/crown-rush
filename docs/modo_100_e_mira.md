@@ -19,13 +19,15 @@ Partida inteira: `res://tests/teste_partida_cheia.tscn -- --sem-espera --autopil
 
 ## Assistência de mira
 - `scripts/aim_assist/` (controller, seletor, puxada, perfil, config, painel de desenvolvimento) e `resources/aim_assist/*.tres` (tudo ajustável no Inspector).
-- Atirando, a câmera vai aos poucos ao **peito** (80% da altura do pescoço da postura atual). Nunca à cabeça.
+- Atirando, a mira gruda no **peito** (80% da altura do pescoço da postura atual) em 1/4 de segundo e acompanha o alvo. Nunca vai sozinha à cabeça.
+- Com alvo, a assistência segura o coice da arma. Sem alvo, o coice é o normal.
+- Na altura da cabeça há atrito para cima: a puxada para ali. Se passar da cabeça e o jogador parar de puxar, a mira volta ao peito em 0,25 s.
 - Puxar para cima: soma o arrasto do jogador (antes da resistência, sem o recuo) em 0,15 s, ou um arrasto longo e lento. Passou do limite, a atração vertical solta e só volta quando a mira desce ao tronco ou o gatilho é solto.
 - Sniper e mira 8x: nenhuma ajuda, nem resistência. Desliga também com kit, escudo, drone, água, veículo, olho livre, giroscópio, mochila e picareta.
 - Paredes, árvores, veículos e escudos bloqueiam (câmera -> peito e olhos -> peito).
 - Configurações > ASSISTÊNCIA DE MIRA: Padrão, Precisão e Controle total, separados para toque e mouse. O jogo não lê controle físico, por isso não há essa opção.
 - Comparar com o sistema antigo: `--mira-original`. Painel: `--debug-mira` (só em build de desenvolvimento).
-- Teste: `res://tests/teste_mira.tscn -- --sem-espera`.
+- Teste: `res://tests/teste_mira.tscn -- --sem-espera`; com `--combate` simula trocas de tiro (alvo andando, coice, segurar e puxar).
 
 ## Voltar atrás
 - Antes do modo de 100: tag `cinquenta-original`. Antes da mira (já com o modo de 100): tag `mira-original`.
@@ -46,4 +48,4 @@ PC de desenvolvimento (Celeron 6305, Intel UHD, 3,8 GB), Godot de editor, 1280x6
 - Partida inteira simulada: 100 em 18min25s e 50 em 15min44s, sem teleporte e sem erro de script.
 - 5 partidas de 100 seguidas: +0,4 MB entre a 2ª e a 5ª (`tests/teste_seguidas.tscn`).
 - Bots parados: de 48% das amostras de 30 s para 2% (`tests/teste_partida_cheia.tscn`).
-- Assistência de mira: 0,11 a 0,15 ms por quadro em média; mesmo comportamento a 30/60/90/120 FPS.
+- Assistência de mira: 0,14 a 0,17 ms por quadro em média; mesmo comportamento a 30/60/90/120 FPS.
