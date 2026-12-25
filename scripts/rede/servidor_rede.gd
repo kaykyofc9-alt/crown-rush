@@ -49,8 +49,9 @@ func _ready() -> void:
 	partida.cfg = cfg
 	partida.rede = self
 	add_child(partida)
-	if _busca.bind(cfg.porta + BuscaRede.SOMA, cfg.endereco) != OK:
-		print("AVISO: a busca na rede local ficou desligada (porta %d ocupada)" % (cfg.porta + BuscaRede.SOMA))
+	var pb := cfg.porta_busca if cfg.porta_busca > 0 else cfg.porta + BuscaRede.SOMA
+	if _busca.bind(pb, cfg.endereco) != OK:
+		print("AVISO: a busca na rede local ficou desligada (porta %d ocupada)" % pb)
 	print("SERVIDOR pronto porta=%d modo=%s participantes=%d carga_ms=%d" % [cfg.porta, cfg.modo, cfg.participantes, Time.get_ticks_msec() - _inicio])
 
 func _physics_process(_delta: float) -> void:

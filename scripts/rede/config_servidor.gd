@@ -4,6 +4,7 @@ extends RefCounted
 ## --nome=valor. Nada de endereço, porta ou senha dentro do código.
 
 var porta := 7350
+var porta_busca := 0             # responde a "tem servidor nesta rede?" (0 = porta + 10)
 var endereco := "*"              # interface onde escuta ("*" = todas; "127.0.0.1" = só este PC)
 var publico := ""                # endereço divulgado aos jogadores (o do túnel, por exemplo)
 var modo := "battle_royale"      # battle_royale | 4x4

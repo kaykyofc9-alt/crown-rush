@@ -7,8 +7,10 @@ só manda os comandos e mostra a partida. Sem servidor, o jogo solo continua igu
 
 1. Abra `servidor/painel.bat`. O painel abre no navegador (`http://127.0.0.1:7399`), só neste PC.
 2. Clique em **Ligar** no Battle Royale ou no 4x4.
-3. No jogo: **ONLINE** → endereço do PC, por exemplo `192.168.0.10:7350` → **CONECTAR**.
-   Battle Royale usa a porta 7350 e 4x4 a 7351. Se o Windows perguntar, permita o Godot em rede privada.
+3. No jogo: **JOGAR**. Ele procura o servidor na rede de casa e depois nos endereços de
+   `config/servidores.json` (lidos da página do projeto: trocar o endereço não exige APK novo).
+   Achou outra pessoa em 20 s: partida online. Senão: partida com bots. O 4x4 ainda entra só por
+   **ONLINE** → endereço. Battle Royale usa a porta 27185 e 4x4 a 27186.
 4. Para desligar: botão **Desligar** ou feche a janela do painel.
 
 Sem painel: `servidor/iniciar_servidor.bat [arquivo.cfg]` e `servidor/parar_servidor.bat`.
