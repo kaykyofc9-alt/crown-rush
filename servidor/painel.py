@@ -33,6 +33,8 @@ if WIN:
     from ctypes import wintypes as w
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
     k32.GetCurrentProcess.restype = w.HANDLE
+    k32.SetThreadExecutionState.argtypes = [w.DWORD]
+    k32.SetThreadExecutionState.restype = w.DWORD
     k32.CreateJobObjectW.restype = w.HANDLE
     k32.CreateJobObjectW.argtypes = [w.LPVOID, w.LPCWSTR]
     k32.SetInformationJobObject.argtypes = [w.HANDLE, ctypes.c_int, w.LPVOID, w.DWORD]
@@ -258,6 +260,9 @@ def vigia():
     ant = tempos_cpu()
     while True:
         time.sleep(1)
+        if WIN:
+            # com sala ligada o PC não dorme por falta de uso (a tela ainda pode apagar)
+            k32.SetThreadExecutionState(0x80000001 if any(s.viva() for s in SALAS.values()) else 0x80000000)
         a = tempos_cpu()
         PC["cpu"] = 100.0 * (1 - (a[0] - ant[0]) / max(a[1] - ant[1], 1))
         ant = a

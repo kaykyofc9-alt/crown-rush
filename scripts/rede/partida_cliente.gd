@@ -870,6 +870,13 @@ func _nave(d: Dictionary) -> void:
 		return
 	if aquecendo:
 		_fechar_sala()
+		for a in actors:
+			if not a.alive:
+				# voltou depois de eliminado: sair da sala não devolve a vida de ninguém
+				a.state = Actor.State.DEAD
+				a.health = 0.0
+				a.visible = false
+				a.collision_layer = 0
 	if not d.has("de"):
 		return
 	if not is_instance_valid(ship):

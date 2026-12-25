@@ -4,9 +4,10 @@ extends Node
 
 signal mudou(texto: String)              # andamento, para a tela
 signal falhou(motivo: String)
+signal na_fila                           # o servidor está ligado, falta outra pessoa
 signal comecou                           # o servidor aceitou: já dá para carregar a partida
 
-enum Estado { FORA, CONECTANDO, ENTRANDO, DENTRO }
+enum Estado { FORA, CONECTANDO, ENTRANDO, DENTRO, FILA }
 
 const TENTAR_POR := 8000                 # ms
 
@@ -20,6 +21,11 @@ var _peer: ENetMultiplayerPeer
 var _guardados: Array = []               # chegaram antes de a partida existir
 var _desde := 0
 var _ficha := ""
+var recusado := false                    # a última falha foi resposta do servidor
+var _modo := ""
+var _tentar_por := TENTAR_POR
+var _dns := -1                           # endereço por nome sendo resolvido (sem travar a tela)
+var _porta := 0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -30,8 +36,12 @@ func ativa() -> bool:
 	return estado == Estado.DENTRO
 
 ## destino = "endereço:porta" (sem porta: 7350).
-func conectar(p_destino: String) -> void:
+## Com "modo", entra na fila: a partida só começa quando houver outra pessoa.
+func conectar(p_destino: String, modo := "", tentar_por := TENTAR_POR) -> void:
 	sair()
+	recusado = false
+	_modo = modo
+	_tentar_por = tentar_por
 	destino = p_destino.strip_edges()
 	var host := destino
 	var porta := 7350
@@ -45,15 +55,23 @@ func conectar(p_destino: String) -> void:
 	if _ficha == "":
 		# segredo só desta sessão do jogo: serve para voltar ao mesmo lugar se a conexão cair
 		_ficha = Crypto.new().generate_random_bytes(16).hex_encode()
-	_peer = ENetMultiplayerPeer.new()
-	if _peer.create_client(host, porta, Protocolo.CANAIS) != OK:
-		_peer = null
-		falhou.emit("Não foi possível abrir a conexão.")
-		return
 	estado = Estado.CONECTANDO
 	_desde = Time.get_ticks_msec()
 	set_process(true)
 	mudou.emit("Conectando...")
+	if host.is_valid_ip_address():
+		_abrir(host, porta)
+	else:
+		_porta = porta
+		_dns = IP.resolve_hostname_queue_item(host, IP.TYPE_IPV4)
+		if _dns == IP.RESOLVER_INVALID_ID:
+			_caiu("Endereço não encontrado.")
+
+func _abrir(host: String, porta: int) -> void:
+	_peer = ENetMultiplayerPeer.new()
+	if _peer.create_client(host, porta, Protocolo.CANAIS) != OK:
+		_peer = null
+		_caiu("Não foi possível abrir a conexão.")
 
 func sair() -> void:
 	if _peer:
@@ -61,6 +79,9 @@ func sair() -> void:
 			_peer.get_peer(1).peer_disconnect_now()
 		_peer.close()
 	_peer = null
+	if _dns != -1:
+		IP.erase_resolve_item(_dns)
+		_dns = -1
 	estado = Estado.FORA
 	inicio = {}
 	partida = null
@@ -90,6 +111,16 @@ func ping() -> int:
 	return int(_peer.get_peer(1).get_statistic(ENetPacketPeer.PEER_ROUND_TRIP_TIME))
 
 func _process(_delta: float) -> void:
+	if _dns != -1:
+		var st_dns := IP.get_resolve_item_status(_dns)
+		if st_dns == IP.RESOLVER_STATUS_DONE:
+			var ip := IP.get_resolve_item_address(_dns)
+			IP.erase_resolve_item(_dns)
+			_dns = -1
+			_abrir(ip, _porta)
+		elif st_dns != IP.RESOLVER_STATUS_WAITING or Time.get_ticks_msec() - _desde > _tentar_por:
+			_caiu("Endereço não encontrado.")
+		return
 	if _peer == null:
 		return
 	_peer.poll()
@@ -100,9 +131,9 @@ func _process(_delta: float) -> void:
 	if estado == Estado.CONECTANDO and st == MultiplayerPeer.CONNECTION_CONNECTED:
 		estado = Estado.ENTRANDO
 		_peer.get_peer(1).set_timeout(0, 60000, 90000)
-		enviar(Protocolo.dic(Protocolo.Msg.OLA, {"versao": Protocolo.VERSAO, "nome": Perfil.nome, "personagem": Perfil.personagem, "ficha": _ficha}))
+		enviar(Protocolo.dic(Protocolo.Msg.OLA, {"versao": Protocolo.VERSAO, "nome": Perfil.nome, "personagem": Perfil.personagem, "ficha": _ficha, "modo": _modo, "fila": _modo != ""}))
 		mudou.emit("Entrando na sala...")
-	if estado in [Estado.CONECTANDO, Estado.ENTRANDO] and Time.get_ticks_msec() - _desde > TENTAR_POR:
+	if estado in [Estado.CONECTANDO, Estado.ENTRANDO] and Time.get_ticks_msec() - _desde > _tentar_por:
 		_caiu("O servidor não respondeu.")
 		return
 	while _peer != null and _peer.get_available_packet_count() > 0:
@@ -113,7 +144,12 @@ func _process(_delta: float) -> void:
 
 func _chegou(b: PackedByteArray) -> void:
 	match b[0]:
+		Protocolo.Msg.FILA:
+			if estado == Estado.ENTRANDO:
+				estado = Estado.FILA
+				na_fila.emit()
 		Protocolo.Msg.RECUSADO:
+			recusado = true
 			_caiu(str(Protocolo.ler_dic(b).get("motivo", "O servidor recusou a entrada.")))
 		Protocolo.Msg.INICIO:
 			inicio = Protocolo.ler_dic(b)

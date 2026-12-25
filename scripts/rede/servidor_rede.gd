@@ -11,6 +11,7 @@ const VERSAO_JOGO := preload("res://scripts/rede/protocolo.gd").VERSAO
 var cfg: ConfigServidor
 var partida: PartidaServidor
 var peer := ENetMultiplayerPeer.new()
+var _busca := PacketPeerUDP.new()    # responde a quem procura servidor na mesma rede
 var _con := {}                   # peer -> {t, n (pacotes neste segundo), faltas, ola}
 var _estado_t := 0.0
 var _enviados := 0
@@ -48,6 +49,8 @@ func _ready() -> void:
 	partida.cfg = cfg
 	partida.rede = self
 	add_child(partida)
+	if _busca.bind(cfg.porta + BuscaRede.SOMA, cfg.endereco) != OK:
+		print("AVISO: a busca na rede local ficou desligada (porta %d ocupada)" % (cfg.porta + BuscaRede.SOMA))
 	print("SERVIDOR pronto porta=%d modo=%s participantes=%d carga_ms=%d" % [cfg.porta, cfg.modo, cfg.participantes, Time.get_ticks_msec() - _inicio])
 
 func _physics_process(_delta: float) -> void:
@@ -66,6 +69,8 @@ func _physics_process(_delta: float) -> void:
 			if c.faltas > FALTAS_MAX:
 				derrubar(de, "excesso de pacotes")
 			continue
+		if c.has("fila"):
+			continue                     # esperando outra pessoa: nada a dizer ainda
 		if not c.ola:
 			_ola(de, c, b)
 		else:
@@ -80,12 +85,49 @@ func _ola(de: int, c: Dictionary, b: PackedByteArray) -> void:
 	if d.get("versao") != Protocolo.VERSAO:
 		motivo = "Versão do jogo diferente da do servidor. Atualize o jogo."
 	else:
-		motivo = partida.entrar(de, d)
+		var quer := str(d.get("modo", ""))
+		if quer != "" and quer != cfg.modo:
+			motivo = "Esse servidor é de outro modo de jogo."
+		elif not partida.aquecendo and d.get("fila") == true:
+			motivo = "Já há uma partida em andamento."
+		elif d.get("fila") == true:
+			c.fila = d
+			c.ola = true
+			if not _formar_partida():
+				enviar(de, PackedByteArray([Protocolo.Msg.FILA]))
+			return
+		else:
+			motivo = partida.entrar(de, d)
 	if motivo != "":
-		enviar(de, Protocolo.dic(Protocolo.Msg.RECUSADO, {"motivo": motivo}))
-		peer.get_peer(de).peer_disconnect_later()
+		_recusar(de, motivo)
 		return
 	c.ola = true
+	_formar_partida()
+
+func _recusar(de: int, motivo: String) -> void:
+	enviar(de, Protocolo.dic(Protocolo.Msg.RECUSADO, {"motivo": motivo}))
+	peer.get_peer(de).peer_disconnect_later()
+
+## Quem procura jogadores espera aqui, fora da sala, até haver gente suficiente.
+func _formar_partida() -> bool:
+	var fila := _con.keys().filter(func(id: int) -> bool: return _con[id].has("fila"))
+	if fila.is_empty() or fila.size() + partida.conectadas() < cfg.minimo_pessoas:
+		return false
+	for id: int in fila:
+		var d: Dictionary = _con[id].fila
+		_con[id].erase("fila")
+		var motivo := partida.entrar(id, d)
+		if motivo != "":
+			_recusar(id, motivo)
+	return true
+
+func _responder_busca() -> void:
+	for i in mini(_busca.get_available_packet_count(), 20):
+		var b := _busca.get_packet()
+		if b.size() != BuscaRede.TAM_PERGUNTA or not b.get_string_from_ascii().begins_with(BuscaRede.PERGUNTA):
+			continue
+		_busca.set_dest_address(_busca.get_packet_ip(), _busca.get_packet_port())
+		_busca.put_packet(JSON.stringify({"jogo": "crownrush", "porta": cfg.porta, "modo": cfg.modo}).to_utf8_buffer())
 
 func enviar(id: int, b: PackedByteArray, canal := 0) -> void:
 	if id == 0 or not _con.has(id):
@@ -102,6 +144,7 @@ func derrubar(id: int, motivo: String) -> void:
 		peer.get_peer(id).peer_disconnect_later()
 
 func _process(delta: float) -> void:
+	_responder_busca()
 	_estado_t += delta
 	if _estado_t < 1.0:
 		return

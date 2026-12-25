@@ -4,7 +4,7 @@ extends RefCounted
 ## Canal 0: confiável e em ordem (entrar, itens, abates). Canal 1: rápido, pode perder
 ## (comandos, posições). Canal 2: rápido, efeitos (tiros).
 
-const VERSAO := 3                 # muda quando o formato muda: versões diferentes não se misturam
+const VERSAO := 4                 # muda quando o formato muda: versões diferentes não se misturam
 const CANAIS := 3
 const HZ := 60                    # passos da simulação por segundo (igual nos dois lados)
 const MAX_DO_CLIENTE := 512       # bytes: pacote maior que isto vindo de um jogador é lixo
@@ -14,7 +14,7 @@ enum Msg {
 	OLA, PRONTO, ENTRADA, ACAO, MARCA,
 	# servidor -> cliente
 	RECUSADO, INICIO, ESTADO, PARTICIPANTE, FOTO, INVENTARIO, ITEM_NOVO, ITEM_FORA, BAU,
-	TIRO, DANO_FEITO, DANO_LEVADO, MORTE, NAVE, ZONA, MARCA_VISTA, CENARIO, VEICULOS, RODADA, FIM,
+	TIRO, DANO_FEITO, DANO_LEVADO, MORTE, NAVE, ZONA, MARCA_VISTA, CENARIO, VEICULOS, RODADA, FILA, FIM,
 }
 enum Acao { TROCAR_CASAS, DESCARTAR_CASA, DESCARTAR_MUNICAO, INTERAGIR, SALTAR, ASSISTIR }
 

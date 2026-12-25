@@ -10,6 +10,7 @@ var modo := "battle_royale"      # battle_royale | 4x4
 var participantes := 50          # pessoas + bots
 var max_pessoas := 50
 var completar_com_bots := true
+var minimo_pessoas := 2          # quem vem do botão JOGAR só entra quando há esse número
 var espera := 45.0               # segundos de sala depois que a primeira pessoa entra
 var fotos_por_segundo := 20      # posições enviadas (a simulação interna é sempre 60)
 var raio_perto := 160.0          # m: todas as fotos

@@ -851,4 +851,4 @@ func _sons_perto(_d: float) -> void:
 
 ## Acabou (com um tempo para as pessoas verem o resultado) ou todo mundo foi embora.
 func terminou() -> bool:
-	return _fim_t > 20.0 or (not aquecendo and por_peer.is_empty() and (_fim_t >= 0.0 or pessoas.all(func(p: Pessoa) -> bool: return passo / 60.0 - p.caiu_em > cfg.tempo_reconexao)))
+	return _fim_t > 20.0 or (not aquecendo and por_peer.is_empty() and (_fim_t >= 0.0 or pessoas.all(func(p: Pessoa) -> bool: return (not equipes and not p.ator.alive) or passo / 60.0 - p.caiu_em > cfg.tempo_reconexao)))

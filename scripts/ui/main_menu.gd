@@ -186,6 +186,7 @@ func _montar_ui() -> void:
 	_ui.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(_ui)
+	BuscaRede.atualizar_lista(self)
 	_montar_topo()
 	_montar_menu_lateral()
 	_montar_direita()
@@ -412,7 +413,7 @@ func _montar_direita() -> void:
 	_cartoes_br.add_theme_constant_override("separation", 8)
 	col.add_child(_cartoes_br)
 	_montar_cartoes_br()
-	var on := _cartao_modo("ONLINE", "ENTRAR EM UM SERVIDOR", true, Color(0.1, 0.42, 0.36))
+	var on := _cartao_modo("ONLINE", "DIGITAR O ENDEREÇO DO SERVIDOR", true, Color(0.1, 0.42, 0.36))
 	on.name = "Online"
 	on.pressed.connect(func() -> void: _ui.add_child(TelaOnline.new()))
 	col.add_child(on)
@@ -619,14 +620,22 @@ func fechar_tela() -> void:
 func mostrar_personagem(on: bool) -> void:
 	_palco.visible = on
 
+## Procura jogadores; sem servidor ou sem ninguém, vira a partida com bots (ver BuscaPartida).
+## O modo de 100 e a Ilha da Coroa só existem com bots.
 func _jogar() -> void:
-	TelaCarregando.iniciar(get_tree(), "res://scenes/match.tscn")
+	if Settings.participantes == 50 and Settings.map_id == "yamato":
+		_ui.add_child(BuscaPartida.new())
+	else:
+		TelaCarregando.iniciar(get_tree(), "res://scenes/match.tscn")
 
 ## Botão voltar do Android: fecha a aba aberta; no lobby, sai do jogo.
 func voltar() -> void:
 	for c in _ui.get_children():
 		if c is TelaOnline:
 			c.fechar()
+			return
+		if c is BuscaPartida:
+			c.cancelar()
 			return
 	if _tela:
 		fechar_tela()
