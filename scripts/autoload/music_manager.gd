@@ -122,6 +122,12 @@ func fade_in_music(tempo: float) -> void:
 	_vez += 1
 	_novo_tween().tween_method(_por_fade, _fade, 1.0, tempo)
 
+## Abaixa a música sem parar (cena com som próprio); fade_in_music devolve.
+func duck_music(quanto: float, tempo: float) -> void:
+	if _tocando != "":
+		_vez += 1
+		_novo_tween().tween_method(_por_fade, _fade, quanto, tempo)
+
 ## Some com a música e a tira da memória; depois chama `fim`, se houver.
 func fade_out_music(tempo: float, fim := Callable()) -> void:
 	_vez += 1

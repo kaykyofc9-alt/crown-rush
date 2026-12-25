@@ -16,6 +16,7 @@ const TELAS := {
 }
 
 var personagem: CharacterVisual
+var entrada: EntradaBenny
 var _palco: Node3D
 var _cam: Camera3D
 var _ui: Control
@@ -155,6 +156,14 @@ func aplicar_cosmeticos() -> void:
 		_retrato.texture = Retratos.jogador()
 	personagem.rebuild(cor, cor.darkened(0.15), Perfil.personagem)
 	personagem.set_weapon(null)
+
+## Personagens com entrada própria (por enquanto, o Benny). Só ao selecionar, nunca ao abrir o jogo.
+func entrada_personagem() -> void:
+	if entrada != null and is_instance_valid(entrada):
+		entrada.queue_free()
+		entrada = null
+	if Perfil.personagem == "benny" and personagem.rig != null:
+		entrada = EntradaBenny.tocar(self)
 
 ## Fração horizontal da tela onde o personagem fica (0,5 = centro).
 func posicionar_personagem(fracao: float) -> void:
@@ -632,6 +641,9 @@ func _jogar_4x4() -> void:
 
 ## Botão voltar do Android: fecha a aba aberta; no lobby, sai do jogo.
 func voltar() -> void:
+	if is_instance_valid(entrada) and not entrada._acabou:
+		entrada.pular()
+		return
 	for c in _ui.get_children():
 		if c is BuscaPartida:
 			c.cancelar()

@@ -37,7 +37,8 @@ func _categoria(id: String) -> void:
 				Perfil.personagem = pid
 				Perfil.salvar()
 				lobby.aplicar_cosmeticos()
-				escolher(id))
+				escolher(id)
+				lobby.entrada_personagem())
 			grade.add_child(g)
 	for i in (2 if id == "todos" else 1):
 		var c := cartao("Em breve", 0, "pessoa", Color(0.4, 0.4, 0.45), false, true, Vector2(120, 140))
