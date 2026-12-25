@@ -867,7 +867,7 @@ func _draw_topo(s: Vector2, k: float, c: Vector2, p: Actor) -> void:
 	draw_colored_polygon(tri, Color(1, 1, 1, 0.9))
 	draw_polyline(PackedVector2Array([tri[0], tri[1], tri[2], tri[0]]), Color(0, 0, 0, 0.6), 1.5)
 	# zona (texto) abaixo da bússola
-	var zs := arena.zone.status_text()
+	var zs := "" if arena.equipes else arena.zone.status_text()     # no 4x4, aí fica o placar
 	if zs != "":
 		var zc := Color(0.85, 0.6, 1) if arena.zone.phase == ZoneController.Phase.SHRINK else Color(1, 1, 1, 0.9)
 		_text(Vector2(c.x, r.end.y + 20 * k), zs, int(15 * k), zc, true)
@@ -1029,7 +1029,8 @@ func _show_end(victory: bool, place: int) -> void:
 		_elim_t = 0.0
 		Sfx.play("eliminado", -2.0)
 		await get_tree().create_timer(1.8).timeout
-	_ganho = Perfil.fim_de_partida(place, arena.player.kills, arena.player.survived_time, victory, arena.actors.size())
+	# no 4x4 só há 1º e 2º: perder não conta como 2º lugar de um battle royale
+	_ganho = Perfil.fim_de_partida(50 if arena.equipes and not victory else place, arena.player.kills, arena.player.survived_time, victory, arena.actors.size())
 	_lugar = place
 	_abrir_resultado("A COROA É SUA!" if victory else ("DERROTA" if arena.equipes else "VOCÊ FOI ELIMINADO"), victory)
 	if victory:
@@ -1158,8 +1159,9 @@ func _montar_barra_espectador() -> void:
 	_barra_esp.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_barra_esp)
 	_barra_esp.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	_barra_esp.offset_top = 70
-	_barra_esp.offset_bottom = 126
+	var y := 134.0 if arena.equipes else 70.0      # no 4x4, embaixo do placar
+	_barra_esp.offset_top = y
+	_barra_esp.offset_bottom = y + 56.0
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 8)
 	_barra_esp.add_child(h)

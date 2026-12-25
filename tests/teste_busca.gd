@@ -30,7 +30,10 @@ func _rodar() -> void:
 	get_tree().current_scene = m
 	await get_tree().create_timer(2.0).timeout
 	_t0 = Time.get_ticks_msec()
-	m._jogar()
+	if "--quatro" in OS.get_cmdline_user_args():
+		m._ui.find_child("Quatro", true, false).pressed.emit()     # o cartão 4x4 do lobby
+	else:
+		m._jogar()
 	if "--sem-rede-local" in OS.get_cmdline_user_args():
 		# como quem está no 4G: só a lista publicada
 		var b: BuscaPartida = m._ui.get_children().filter(func(n: Node) -> bool: return n is BuscaPartida)[0]

@@ -9,6 +9,7 @@ var _t := 0.0
 var _texto := ""
 var _aviso: Label
 var _aviso_t := 0.0
+var _etiquetas := {}             # aliado -> nome em cima
 
 func _ready() -> void:
 	mouse_filter = MOUSE_FILTER_IGNORE
@@ -51,7 +52,25 @@ func _process(delta: float) -> void:
 	_t = maxf(_t - delta, 0.0)
 	_meio.text = "%s\n%d:%02d" % [_texto, int(_t) / 60, int(_t) % 60]
 	_aviso_t -= delta
+	for a: Actor in _etiquetas:
+		_etiquetas[a].visible = a.alive
 	_aviso.visible = _aviso_t > 0.0
 	if _aviso.visible:
 		_aviso.size = Vector2(get_viewport_rect().size.x, 50)
 		_aviso.position = Vector2(0, get_viewport_rect().size.y * 0.27)
+
+## Nome azul em cima de cada aliado, visível através das paredes.
+func etiquetar(a: Actor) -> void:
+	var l := Label3D.new()
+	l.text = a.display_name + "\n▼"
+	l.font = Tema.fonte()
+	l.font_size = 26
+	l.outline_size = 8
+	l.modulate = Color(0.45, 0.78, 1.0)
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.fixed_size = true
+	l.pixel_size = 0.0011
+	l.no_depth_test = true
+	l.position.y = 2.25
+	a.add_child(l)
+	_etiquetas[a] = l

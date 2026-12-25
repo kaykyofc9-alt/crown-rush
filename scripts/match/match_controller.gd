@@ -98,7 +98,7 @@ func _ready() -> void:
 		CenarioRede.limpar()
 	_semear()
 	var seed_value := _rng.randi()
-	var yamato := Settings.map_id == "yamato"
+	var yamato := so_yamato or Settings.map_id == "yamato"
 	rules = load("res://config/match_yamato.tres" if yamato else "res://config/match_default.tres")
 	rules = rules.duplicate()
 	modo = load(MODOS[100 if _total() > 50 else 50])
@@ -419,6 +419,7 @@ func info_destrutivel(hit: Dictionary) -> Dictionary:
 
 ## Torres de vigia de madeira em pontos planos e livres do mapa (esperam 1 quadro de física
 ## para os raios enxergarem as casas e não montar torre dentro de nenhuma).
+var so_yamato := false           # 4x4: sempre no Yamatō, qualquer que seja o mapa escolhido
 var equipes := false             # há times: aliados não se ferem e o espectador fica no time
 var tregua := false              # entre as rodadas: ninguém se machuca
 var congelado := false           # começo de rodada: ninguém anda nem atira
@@ -1139,7 +1140,64 @@ func assistir() -> void:
 	add_child(espectador)
 	espectador.comecar(self, algoz)
 
+# ---------------------------------------------------------------- 4x4 (online e offline)
+var _placar: PlacarRodadas
+## Placar, avisos e sons de cada mudança de rodada ("d" = Rodadas4x4.dados()).
+func mostrar_rodada(d: Dictionary) -> void:
+	if _placar == null:
+		_placar = PlacarRodadas.new()
+		hud.add_child(_placar)
+		abates.medalha.abaixo = 60.0
+		rig.follow_actor(player)
+		touch.in_ship = false
+		for a in actors:
+			if a != player and a.team == player.team:
+				_placar.etiquetar(a)
+	var meu := player.team
+	_placar.mostrar(d.p[meu], d.p[1 - meu], "RODADA %d" % d.r, d.t)
+	congelado = d.f == Rodadas4x4.Fase.PREPARO
+	match int(d.f):
+		Rodadas4x4.Fase.PREPARO:
+			_placar.avisar("PREPARE-SE!  Primeiro a %d vence" % d.meta, d.t)
+			Sfx.play("contagem")
+		Rodadas4x4.Fase.LUTA:
+			if not player.alive and espectador == null:
+				hud.assistir_rodada()    # voltou já eliminado nesta rodada
+				return
+			_placar.avisar("LUTE!", 1.2)
+			Sfx.play("vai", -2.0)
+		Rodadas4x4.Fase.FIM:
+			_placar.avisar("EMPATE" if d.v < 0 else ("RODADA VENCIDA!" if d.v == meu else "RODADA PERDIDA"), 3.5)
+
+## O jogador voltou à vida: sai do modo espectador.
+func voltar_da_plateia() -> void:
+	if espectador:
+		espectador.queue_free()
+		espectador = null
+		rig.espectador = false
+		hud.voltar_a_jogar()
+		controller.process_mode = Node.PROCESS_MODE_INHERIT
+		touch.visible = Settings.is_touch()
+		if not Settings.is_touch():
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	foco = player
+	rig.follow_actor(player)
+
+func _morte_na_rodada(victim: Actor, killer: Actor, source: String, headshot: bool) -> void:
+	grade.tirar(victim)
+	kill_feed.emit(("%s eliminou %s (%s)" % [killer.display_name, victim.display_name, source]) if killer else "%s foi eliminado (%s)" % [victim.display_name, source], headshot)
+	abates.registrar(victim, killer, source, headshot, match_time)
+	if espectador:
+		espectador.ao_cair(victim, killer)
+	if victim == player:
+		await get_tree().create_timer(1.6).timeout
+		if is_inside_tree() and not player.alive and not finished and espectador == null:
+			hud.assistir_rodada()
+
 func _on_actor_died(victim: Actor, killer: Actor, source: String, headshot: bool) -> void:
+	if equipes:
+		_morte_na_rodada(victim, killer, source, headshot)
+		return
 	grade.tirar(victim)
 	victim.place = alive_count
 	_coletar_alma(victim)
@@ -1303,6 +1361,8 @@ func _process(delta: float) -> void:
 
 ## O líder de abates usa a coroa (visível a todos).
 func _update_crown() -> void:
+	if equipes:
+		return                   # no 4x4 o placar já diz quem está ganhando
 	var best: Actor = null
 	for a in actors:
 		if a.alive and a.kills > 0 and (best == null or a.kills > best.kills):

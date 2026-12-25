@@ -1,7 +1,8 @@
 class_name BuscaPartida
 extends Control
 ## JOGAR: procura o servidor e outra pessoa. Achou: partida online (bots completam). Servidor
-## desligado, partida já rolando ou ninguém em TEMPO segundos: partida normal com bots.
+## desligado, partida já rolando ou ninguém em TEMPO segundos: a mesma partida só com bots,
+## neste aparelho (vale para o Battle Royale e para o 4x4).
 
 const TEMPO := 20.0
 const SEM_SERVIDOR := 4.0                # s até desistir quando nenhum servidor responde
@@ -12,6 +13,8 @@ var _t := 0.0
 var _fila: Array[String] = []            # endereços a tentar
 var _tentados := {}
 var _tentando := false
+var _atual := ""
+var _atual_t := 0.0
 var _na_fila := false                    # o servidor aceitou: esperando outra pessoa
 var _acabou := false
 var _tempo: Label
@@ -32,7 +35,7 @@ func _ready() -> void:
 	v.custom_minimum_size = Vector2(480, 0)
 	v.add_theme_constant_override("separation", 12)
 	p.add_child(v)
-	for l: Array in [["PROCURANDO JOGADORES", 28, Color.WHITE], ["0:00", 46, Tema.AMARELO], ["Procurando o servidor...", 18, Tema.TEXTO_2]]:
+	for l: Array in [["PROCURANDO JOGADORES" + ("  •  4x4" if modo == "4x4" else ""), 28, Color.WHITE], ["0:00", 46, Tema.AMARELO], ["Procurando o servidor...", 18, Tema.TEXTO_2]]:
 		var r := Tema.rotulo(l[0], l[1], l[2])
 		r.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		v.add_child(r)
@@ -84,6 +87,8 @@ func _process(delta: float) -> void:
 			var e: String = _fila.pop_front()
 			_tentados[e] = true
 			_tentando = true
+			_atual = e
+			_atual_t = _t
 			Rede.conectar(e, modo, POR_ENDERECO)
 		elif _fila.is_empty() and _t > SEM_SERVIDOR:
 			com_bots()
@@ -101,6 +106,10 @@ func _falhou(motivo: String) -> void:
 	_na_fila = false
 	if Rede.recusado:
 		_aviso.text = motivo
+	elif _t - _atual_t > POR_ENDERECO / 1000.0 - 0.5:
+		# não respondeu nada: o endereço reserva do mesmo túnel (mesma porta) também não vai
+		var porta := _atual.get_slice(":", _atual.get_slice_count(":") - 1)
+		_fila = _fila.filter(func(e: String) -> bool: return not e.ends_with(":" + porta))
 
 func _comecou() -> void:
 	_acabou = true
@@ -112,7 +121,7 @@ func com_bots() -> void:
 		return
 	_acabou = true
 	Rede.sair()
-	TelaCarregando.iniciar(get_tree(), "res://scenes/match.tscn")
+	TelaCarregando.iniciar(get_tree(), "res://scenes/partida_4x4.tscn" if modo == "4x4" else "res://scenes/match.tscn")
 
 func cancelar() -> void:
 	if _acabou:
