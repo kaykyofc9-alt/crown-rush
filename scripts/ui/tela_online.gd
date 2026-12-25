@@ -1,5 +1,6 @@
 class_name TelaOnline
 extends Control
+## Fora do lobby desde a 0.10.9 (JOGAR e 4x4 procuram o servidor sozinhos); guardada para uso futuro.
 ## Janela "Jogar online": endereço do servidor, andamento da conexão e motivo quando falha.
 
 var _campo: LineEdit

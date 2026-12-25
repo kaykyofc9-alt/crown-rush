@@ -61,8 +61,6 @@ func _ready() -> void:
 	add_child(busca)
 	for e: String in BuscaRede.enderecos(modo):
 		_juntar(e)
-	if modo == "battle_royale":
-		_juntar(Settings.servidor_online)
 
 ## O mesmo servidor responde por mais de um caminho (rede local e 127.0.0.1): basta o primeiro.
 func _juntar(e: String, primeiro := false) -> void:
