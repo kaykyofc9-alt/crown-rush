@@ -6,7 +6,8 @@ signal changed
 
 const PATH := "user://crown_settings.cfg"
 const QUALITY_NAMES := ["Baixo", "Médio", "Alto", "Ultra"]
-const MAPS := {"yamato": "Yamatō", "coroa": "Ilha da Coroa"}
+## A Ilha da Coroa (o mapa antigo, "coroa") saiu do jogo; quem a tinha escolhida passa ao Yamatō.
+const MAPS := {"yamato": "Yamatō"}
 
 var fps_limit := 90           # 60 / 90 / 120
 var quality := 1              # 0 Baixo, 1 Médio, 2 Alto, 3 Ultra

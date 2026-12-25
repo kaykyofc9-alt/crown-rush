@@ -25,7 +25,6 @@ func _ready() -> void:
 	t.add_theme_color_override("font_color", Color(1, 0.79, 0.24))
 	box.add_child(t)
 	_options(box, "FPS máximo", ["60", "90", "120"], [60, 90, 120].find(Settings.fps_limit), func(i: int) -> void: Settings.fps_limit = [60, 90, 120][i])
-	_options(box, "Mapa", Settings.MAPS.values(), Settings.MAPS.keys().find(Settings.map_id), func(i: int) -> void: Settings.map_id = Settings.MAPS.keys()[i])
 	_options(box, "Gráficos", Settings.QUALITY_NAMES, Settings.quality, func(i: int) -> void: Settings.quality = i)
 	_slider(box, "Escala 3D", 0.75, 1.0, 0.05, Settings.render_scale, func(v: float) -> void: Settings.render_scale = v)
 	_slider(box, "Sensibilidade", 0.3, 2.5, 0.05, Settings.sensitivity, func(v: float) -> void: Settings.sensitivity = v)

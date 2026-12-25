@@ -622,7 +622,7 @@ func mostrar_personagem(on: bool) -> void:
 	_palco.visible = on
 
 ## Procura jogadores; sem servidor ou sem ninguém, vira a partida com bots (ver BuscaPartida).
-## O modo de 100 e a Ilha da Coroa só existem com bots.
+## O modo de 100 só existe com bots.
 func _jogar() -> void:
 	if Settings.participantes == 50 and Settings.map_id == "yamato":
 		_ui.add_child(BuscaPartida.new())
