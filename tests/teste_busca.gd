@@ -23,6 +23,8 @@ func _s() -> float:
 
 func _rodar() -> void:
 	get_tree().current_scene = null       # o teste sobrevive à troca de cenas
+	if "--lista-vazia" in OS.get_cmdline_user_args():
+		BuscaRede.lista = {"battle_royale": [], "4x4": []}   # como o APK 0.10.7: depende da lista baixada
 	var m: Node = load("res://scenes/main_menu.tscn").instantiate()
 	get_tree().root.add_child(m)
 	get_tree().current_scene = m
