@@ -417,8 +417,9 @@ func _montar_direita() -> void:
 	on.name = "Online"
 	on.pressed.connect(func() -> void: _ui.add_child(TelaOnline.new()))
 	col.add_child(on)
-	var c4 := _cartao_modo("4x4", "MODO COMPETITIVO • EM BREVE", false, Color(0.15, 0.3, 0.68))
-	c4.pressed.connect(func() -> void: mostrar_toast("O modo 4x4 competitivo ainda está em desenvolvimento."))
+	var c4 := _cartao_modo("4x4", "DOIS TIMES DE 4 • TOQUE PARA JOGAR", true, Color(0.15, 0.3, 0.68))
+	c4.name = "Quatro"
+	c4.pressed.connect(_jogar_4x4)
 	col.add_child(c4)
 	_seletor = Tema.botao("", "escuro", 17)
 	_seletor.custom_minimum_size = Vector2(250, 52)
@@ -627,6 +628,11 @@ func _jogar() -> void:
 		_ui.add_child(BuscaPartida.new())
 	else:
 		TelaCarregando.iniciar(get_tree(), "res://scenes/match.tscn")
+
+func _jogar_4x4() -> void:
+	var b := BuscaPartida.new()
+	b.modo = "4x4"
+	_ui.add_child(b)
 
 ## Botão voltar do Android: fecha a aba aberta; no lobby, sai do jogo.
 func voltar() -> void:

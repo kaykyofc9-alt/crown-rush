@@ -1029,7 +1029,8 @@ func _show_end(victory: bool, place: int) -> void:
 		_elim_t = 0.0
 		Sfx.play("eliminado", -2.0)
 		await get_tree().create_timer(1.8).timeout
-	_ganho = Perfil.fim_de_partida(place, arena.player.kills, arena.player.survived_time, victory, arena.actors.size())
+	# no 4x4 só há 1º e 2º: perder não conta como 2º lugar de um battle royale
+	_ganho = Perfil.fim_de_partida(50 if arena.equipes and not victory else place, arena.player.kills, arena.player.survived_time, victory, arena.actors.size())
 	_lugar = place
 	_abrir_resultado("A COROA É SUA!" if victory else ("DERROTA" if arena.equipes else "VOCÊ FOI ELIMINADO"), victory)
 	if victory:
